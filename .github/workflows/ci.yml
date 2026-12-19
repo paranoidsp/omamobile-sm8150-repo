@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: MIT
+# Free GitHub Actions (public repository). Nothing here signs anything:
+# the repository key never leaves the publisher (tools/repo-publish.sh in
+# the mobile-os project).
+#  - packages: shellcheck the scripts, check the key files agree, and
+#    makepkg (with check()) the keyring and snapshot packages (arch=any).
+#  - repo-health: verify the published testing and stable channels as a
+#    phone's pacman would (database and package signatures by the
+#    repository key, SHA-256 against the database); also daily, so a
+#    broken or tampered release shows up without a push.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    timeout-minutes: 15
+    steps:
+      - name: Packages
+        run: pacman -Syu --noconfirm --needed base-devel git shellcheck gnupg
+      - uses: actions/checkout@v5
+      - name: shellcheck
+        run: |
+          shellcheck -S warning -s bash packages/omamobile-sm8150-keyring/omamobile-sm8150-repo-enable \
+            packages/omamobile-sm8150-snapshot/pacman-snapshot ci/repo-health
+      - name: Key files agree (asc, keyring .gpg, trusted, README)
+        run: |
+          fpr() { gpg --show-keys --with-colons "$1" | awk -F: '$1=="fpr"{print $10; exit}'; }
+          a=$(fpr omamobile-sm8150.asc)
+          k=$(fpr packages/omamobile-sm8150-keyring/omamobile-sm8150.gpg)
+          t=$(cut -d: -f1 packages/omamobile-sm8150-keyring/omamobile-sm8150-trusted)
+          echo "asc $a / keyring $k / trusted $t"
+          [ -n "$a" ] && [ "$a" = "$k" ] && [ "$a" = "$t" ]
+          grep -q "$a" README.md
+      - name: makepkg (with check)
+        run: |
+          useradd -m ci && chown -R ci: "$GITHUB_WORKSPACE"
+          for p in packages/*/; do
+            (cd "$p" && runuser -u ci -- makepkg -f --nodeps --noconfirm)
+          done
+          ls -l packages/*/*.pkg.tar.*
+
+  repo-health:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [testing, stable]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libarchive-tools >/dev/null
+      - name: ci/repo-health ${{ matrix.channel }}
+        run: ci/repo-health ${{ matrix.channel }}
