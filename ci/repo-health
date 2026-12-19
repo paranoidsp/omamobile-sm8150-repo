@@ -17,7 +17,7 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 export GNUPGHOME=$tmp/gnupg; mkdir -m700 "$GNUPGHOME"; gpg -q --batch --import "$key"
 fail=0; bad() { echo "not ok - $*"; fail=1; }
 verify() {  # file sig: VALIDSIG must name the repository key
-  gpg --batch --status-fd 1 --verify "$2" "$1" 2>/dev/null | grep -Eq "^\[GNUPG:\] VALIDSIG .* $fpr\$"
+  grep -Eq "^\[GNUPG:\] VALIDSIG .* $fpr\$" <<<"$(gpg --batch --status-fd 1 --verify "$2" "$1" 2>/dev/null || true)"
 }
 if ! curl -fsSL --retry 3 --retry-all-errors -o "$tmp/db" "$base/omamobile-sm8150.db"; then
   echo "note: no $ch channel yet ($base/omamobile-sm8150.db not found)"; exit 0
