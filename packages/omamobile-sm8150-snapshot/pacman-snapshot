@@ -1,0 +1,61 @@
+#!/bin/bash
+# omamobile-sm8150-snapshot: btrfs snapshots of / around package updates, and the way back.
+#
+#   omamobile-sm8150-snapshot pre        (the pacman hook) ro snapshot / -> /.snapshots/pacman-<UTC ts>,
+#                                        keep the newest $KEEP (default 5) pacman-* snapshots. Skips (exit 0)
+#                                        when / is not btrfs, /.snapshots is not a mounted btrfs, or
+#                                        OMAMOBILE_SNAPSHOT=off.
+#   omamobile-sm8150-snapshot list
+#   omamobile-sm8150-snapshot rollback <name> [--yes]
+#                                        writable copy of /.snapshots/<name> made the btrfs DEFAULT
+#                                        subvolume. The phones' boot images carry no subvol=, so the next
+#                                        boot mounts it. /home and other subvolumes are not rolled back.
+#                                        Same mechanism as mobile-os-change rollback and omamobile-switch.
+# Kernel (boot_b) rollback is separate: omamobile-sm8150-boot-update (linux-sm8150-oneplus) keeps the
+# previous boot image.
+set -euo pipefail
+KEEP=${OMAMOBILE_SNAPSHOT_KEEP:-5}
+SNAP=/.snapshots
+log() { echo "omamobile-sm8150-snapshot: $*"; logger -t omamobile-sm8150-snapshot -- "$*" 2>/dev/null || true; }
+
+usable() {
+  [[ ${OMAMOBILE_SNAPSHOT:-on} != off ]] || { log "OMAMOBILE_SNAPSHOT=off: skipped"; return 1; }
+  [[ $(findmnt -no FSTYPE / 2>/dev/null) == btrfs ]] || { log "/ is not btrfs: skipped"; return 1; }
+  [[ $(findmnt -no FSTYPE "$SNAP" 2>/dev/null) == btrfs ]] || { log "$SNAP is not a mounted btrfs: skipped"; return 1; }
+}
+
+case ${1:-} in
+pre)
+  usable || exit 0
+  name=pacman-$(date -u +%Y%m%dT%H%M%SZ)
+  if btrfs subvolume snapshot -r / "$SNAP/$name" >/dev/null; then
+    log "snapshot $SNAP/$name"
+  else
+    log "WARNING: snapshot failed; the transaction goes on without one"; exit 0
+  fi
+  mapfile -t old < <(ls -1d "$SNAP"/pacman-* 2>/dev/null | sort | head -n -"$KEEP")
+  for s in "${old[@]}"; do btrfs subvolume delete "$s" >/dev/null 2>&1 && log "pruned $s" || true; done
+  ;;
+list)
+  ls -1d "$SNAP"/pacman-* 2>/dev/null | sort || true
+  ;;
+rollback)
+  name=${2:?usage: rollback <snapshot name from list> [--yes]}; name=${name##*/}
+  [[ $(id -u) == 0 ]] || exec sudo "$0" "$@"
+  [[ -d $SNAP/$name ]] || { echo "no $SNAP/$name" >&2; exit 1; }
+  if [[ ${3:-} != --yes ]]; then
+    read -r -p "Make a writable copy of $name the default root for the next boot? [y/N] " a; [[ $a == [yY]* ]] || exit 1
+  fi
+  dev=$(findmnt -no SOURCE / | sed 's/\[.*//'); top=/run/omamobile-sm8150-top; mkdir -p "$top"
+  mountpoint -q "$top" || mount -t btrfs -o subvolid=5 "$dev" "$top"
+  trap 'umount "$top" 2>/dev/null || true' EXIT
+  # the snapshot's path relative to the top level
+  rel=$(btrfs subvolume show "$SNAP/$name" | awk 'NR==1{print $1}')
+  new=@rollback-$name
+  btrfs subvolume snapshot "$top/$rel" "$top/$new" >/dev/null
+  id=$(btrfs subvolume show "$top/$new" | awk '/Subvolume ID:/{print $3}')
+  btrfs subvolume set-default "$id" "$top"
+  log "default subvolume is now $new (id $id): reboot to use it; undo with 'btrfs subvolume set-default <old id> /'"
+  ;;
+*) sed -n '2,17p' "$0"; exit 2 ;;
+esac

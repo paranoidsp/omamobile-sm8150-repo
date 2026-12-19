@@ -1,0 +1,13 @@
+# Runs before every install/upgrade/remove, ahead of other hooks (05-). Never blocks the transaction:
+# a failed snapshot is reported and pacman goes on (no AbortOnFail), so a full disk can't wedge updates.
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Type = Package
+Target = *
+
+[Action]
+Description = Snapshotting / before the transaction (omamobile-sm8150-snapshot)...
+When = PreTransaction
+Exec = /usr/bin/omamobile-sm8150-snapshot pre

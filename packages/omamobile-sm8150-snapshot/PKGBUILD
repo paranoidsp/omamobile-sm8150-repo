@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MIT
+# A read-only btrfs snapshot of / before every pacman transaction, on phones whose root is a btrfs subvolume
+# with /.snapshots mounted (the mobile-os layout). Rollback = boot that snapshot (see the README).
+pkgname=omamobile-sm8150-snapshot
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Read-only btrfs snapshot of / before each pacman transaction (keeps the newest 5), with rollback"
+arch=(any)
+url="https://github.com/paranoidsp/omamobile-sm8150-repo"
+license=(MIT)
+depends=(btrfs-progs util-linux)
+
+check() {
+  bash -n "$startdir/pacman-snapshot"
+}
+
+package() {
+  install -Dm755 "$startdir/pacman-snapshot" "$pkgdir/usr/bin/omamobile-sm8150-snapshot"
+  install -Dm644 "$startdir/05-omamobile-sm8150-snapshot.hook" "$pkgdir/usr/share/libalpm/hooks/05-omamobile-sm8150-snapshot.hook"
+  install -Dm644 "$startdir/../../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

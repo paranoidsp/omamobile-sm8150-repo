@@ -1,0 +1,5 @@
+# Where pacman gets [omamobile-sm8150]. One active Server line = the channel this phone follows.
+# testing: every publish lands here first. stable: promoted from testing after the conformance suite passes
+# on both phones (tools/repo-publish.sh promote in the mobile-os repo).
+Server = https://github.com/paranoidsp/omamobile-sm8150-repo/releases/download/testing
+#Server = https://github.com/paranoidsp/omamobile-sm8150-repo/releases/download/stable

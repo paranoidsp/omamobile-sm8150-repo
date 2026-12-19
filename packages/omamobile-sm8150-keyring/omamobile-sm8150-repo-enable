@@ -1,0 +1,22 @@
+#!/bin/bash
+# omamobile-sm8150-repo-enable [--disable]: add (or remove) the one line in /etc/pacman.conf that pulls in
+# [omamobile-sm8150]: `Include = /etc/pacman.d/omamobile-sm8150*.conf` as the last line of the [omamobile]
+# section, so the repository order is [omamobile], [omamobile-sm8150], [omarchy], Arch Linux ARM.
+# Idempotent; keeps a copy of pacman.conf as pacman.conf.pre-omamobile-sm8150.
+set -euo pipefail
+C=${PACMAN_CONF:-/etc/pacman.conf}
+LINE='Include = /etc/pacman.d/omamobile-sm8150*.conf'
+[[ $(id -u) == 0 || -n ${PACMAN_CONF:-} ]] || exec sudo "$0" "$@"
+if [[ ${1:-} == --disable ]]; then
+  sed -i '\#^Include = /etc/pacman.d/omamobile-sm8150\*\.conf$#d' "$C"; echo "disabled"; exit 0
+fi
+if grep -qxF "$LINE" "$C"; then echo "already enabled"; exit 0; fi
+grep -q '^\[omamobile\]' "$C" || { echo "no [omamobile] section in $C" >&2; exit 1; }
+cp -a "$C" "$C.pre-omamobile-sm8150"
+# insert before the first section header that follows [omamobile] (or at the end)
+awk -v line="$LINE" '
+  /^[[:space:]]*\[/ { if (inoma && !done) { print line; done=1 } inoma = ($0 ~ /^[[:space:]]*\[omamobile\]/) }
+  { print }
+  END { if (!done) print line }' "$C.pre-omamobile-sm8150" > "$C.new"
+mv "$C.new" "$C"
+pacman-conf --config "$C" --repo-list | tr '\n' ' '; echo

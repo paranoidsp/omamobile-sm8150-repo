@@ -1,0 +1,12 @@
+post_install() {
+  if [[ -d /etc/pacman.d/gnupg ]]; then
+    pacman-key --populate omamobile-sm8150
+  fi
+  if ! grep -qE '^[[:space:]]*Include[[:space:]]*=[[:space:]]*/etc/pacman.d/omamobile-sm8150\*?\.conf' /etc/pacman.conf; then
+    echo ">> [omamobile-sm8150] is not in /etc/pacman.conf yet: run 'sudo omamobile-sm8150-repo-enable'"
+  fi
+}
+
+post_upgrade() {
+  post_install
+}

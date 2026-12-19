@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: MIT
+# The key that signs the [omamobile-sm8150] repository, its pacman.conf section and its mirrorlist.
+# Phones install it once by hand (see the repository README); after that it updates itself like any package.
+pkgname=omamobile-sm8150-keyring
+pkgver=20261219
+pkgrel=1
+pkgdesc="Signing key, pacman.conf section and mirrorlist for the [omamobile-sm8150] repository (OnePlus 7 / 7T)"
+arch=(any)
+url="https://github.com/paranoidsp/omamobile-sm8150-repo"
+license=(MIT)
+install=$pkgname.install
+# the mirrorlist picks the channel (testing or stable): the owner's edit survives upgrades
+backup=(etc/pacman.d/omamobile-sm8150-mirrorlist)
+
+package() {
+  install -Dm644 "$startdir/omamobile-sm8150.gpg" "$pkgdir/usr/share/pacman/keyrings/omamobile-sm8150.gpg"
+  install -Dm644 "$startdir/omamobile-sm8150-trusted" "$pkgdir/usr/share/pacman/keyrings/omamobile-sm8150-trusted"
+  install -Dm644 "$startdir/omamobile-sm8150-revoked" "$pkgdir/usr/share/pacman/keyrings/omamobile-sm8150-revoked"
+  # pulled into /etc/pacman.conf by one line, `Include = /etc/pacman.d/omamobile-sm8150*.conf`, placed as
+  # the last line of the [omamobile] section (a glob: no file, no error, so removing this package is safe)
+  install -Dm644 "$startdir/omamobile-sm8150.conf" "$pkgdir/etc/pacman.d/omamobile-sm8150.conf"
+  install -Dm644 "$startdir/omamobile-sm8150-mirrorlist" "$pkgdir/etc/pacman.d/omamobile-sm8150-mirrorlist"
+  install -Dm755 "$startdir/omamobile-sm8150-repo-enable" "$pkgdir/usr/bin/omamobile-sm8150-repo-enable"
+  install -Dm644 "$startdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
