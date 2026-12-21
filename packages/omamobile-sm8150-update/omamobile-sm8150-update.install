@@ -1,0 +1,3 @@
+post_install() { systemctl enable omamobile-sm8150-update-verify.service >/dev/null 2>&1 || true; }
+post_upgrade() { post_install; }
+pre_remove() { systemctl disable omamobile-sm8150-update-verify.service >/dev/null 2>&1 || true; }

@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MIT
+# Update the phone, check it after the reboot, keep the update or roll it back on its own.
+pkgname=omamobile-sm8150-update
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Snapshot, update, reboot, health check, then keep or roll back unattended"
+arch=(any)
+url="https://github.com/paranoidsp/omamobile-sm8150-repo"
+license=(MIT)
+depends=(bash btrfs-progs util-linux pacman systemd omamobile-sm8150-snapshot)
+optdepends=('qbootctl: mark the slot successful after a kept update')
+install=omamobile-sm8150-update.install
+
+check() {
+  bash -n "$startdir/omamobile-sm8150-update"
+  "$startdir/test/all"
+}
+
+package() {
+  install -Dm755 "$startdir/omamobile-sm8150-update" "$pkgdir/usr/bin/omamobile-sm8150-update"
+  install -Dm644 "$startdir/omamobile-sm8150-update-verify.service" "$pkgdir/usr/lib/systemd/system/omamobile-sm8150-update-verify.service"
+  install -dm755 "$pkgdir/usr/lib/omamobile/update-health.d"
+  install -Dm644 "$startdir/../../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

@@ -1,0 +1,239 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# omamobile-sm8150-update: an update the phone keeps only if it comes back healthy.
+#
+#   omamobile-sm8150-update run [--syu | --files DIR] [--no-reboot] [--force]
+#        as root: baseline health -> copy of boot_b -> read-only btrfs snapshot /.snapshots/update-<UTC>
+#        -> pacman -Syu (default) or pacman -U DIR/*.pkg.tar.zst -> mark pending -> reboot.
+#   omamobile-sm8150-update verify   (omamobile-sm8150-update-verify.service, every boot) when an update
+#        is pending: run the health gate against the baseline. Pass: keep it (and qbootctl -m).
+#        Fail, or 3 boots without a verdict: roll back (/ to the snapshot through
+#        omamobile-sm8150-snapshot rollback, boot_b from the copy if it changed) and reboot.
+#        One rollback at most: the boot after it only records its health.
+#   omamobile-sm8150-update health    the gate now, against the phone as it is (exit 1 on a FAIL)
+#   omamobile-sm8150-update status    the pending update and the history
+#
+# State: /.snapshots/omamobile-update (the @snapshots subvolume, so a rollback of / keeps it).
+# Gate, each part against the baseline taken just before the update: the boot finishes
+# (is-system-running running|degraded); no failed unit that was not failed before (minus the names in
+# /etc/omamobile/update-health-ignore); a sound card if there was one (150 s: the OP7 card guard's own
+# reboot fits); sshd active if it was; Hyprland running if it was; every executable in
+# /usr/lib/omamobile/update-health.d exits 0.
+set -uo pipefail
+STATE=${OMAMOBILE_UPDATE_STATE:-/.snapshots/omamobile-update}
+SNAP=${OMAMOBILE_UPDATE_SNAPDIR:-/.snapshots}
+SYSTEMCTL=${OMAMOBILE_UPDATE_SYSTEMCTL:-systemctl}
+PACMAN=${OMAMOBILE_UPDATE_PACMAN:-pacman}
+BTRFS=${OMAMOBILE_UPDATE_BTRFS:-btrfs}
+SNAPTOOL=${OMAMOBILE_UPDATE_SNAPTOOL:-omamobile-sm8150-snapshot}
+REBOOT=${OMAMOBILE_UPDATE_REBOOT:-systemctl reboot}
+QBOOTCTL=${OMAMOBILE_UPDATE_QBOOTCTL:-qbootctl}
+BOOT_B=${OMAMOBILE_UPDATE_BOOT_B:-/dev/disk/by-partlabel/boot_b}
+CARDS=${OMAMOBILE_UPDATE_CARDS:-/proc/asound/cards}
+HEALTHD=${OMAMOBILE_UPDATE_HEALTHD:-/usr/lib/omamobile/update-health.d}
+IGNORE=${OMAMOBILE_UPDATE_IGNORE:-/etc/omamobile/update-health-ignore}
+WAIT=${OMAMOBILE_UPDATE_WAIT_PERCENT:-100}   # tests shrink every wait
+KEEP=${OMAMOBILE_UPDATE_KEEP:-3}
+MAX_ATTEMPTS=3
+: "${STATE:?}" "${SNAP:?}"
+
+log() { echo "omamobile-sm8150-update: $*"; logger -t omamobile-sm8150-update -- "$*" 2>/dev/null || true; }
+die() { log "error: $*"; exit 1; }
+hist() { mkdir -p "$STATE"; printf '%s\t%s\n' "$(date -Iseconds)" "$*" >> "$STATE/history"; }
+getp() { sed -n "s/^$1=//p" "$STATE/pending" 2>/dev/null | tail -n1; }
+setp() {
+  local t; t=$(mktemp "$STATE/.pending.XXXXXX")
+  grep -v "^$1=" "$STATE/pending" > "$t" 2>/dev/null; echo "$1=$2" >> "$t"; mv "$t" "$STATE/pending"; sync
+}
+secs() { local s=$(( $1 * WAIT / 100 )); (( s > 0 )) && echo "$s" || echo 1; }
+
+ncards() { grep -cE '^ *[0-9]+ \[' "$CARDS" 2>/dev/null; true; }
+failed_units() { $SYSTEMCTL --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | sort -u; }
+active() { [[ $($SYSTEMCTL is-active "$1" 2>/dev/null) == active ]]; }
+hypr() { pgrep -x Hyprland >/dev/null 2>&1; }
+
+baseline() {
+  echo "card=$( (( $(ncards) > 0 )) && echo 1 || echo 0)"
+  echo "sshd=$(active sshd.service && echo 1 || echo 0)"
+  echo "hyprland=$(hypr && echo 1 || echo 0)"
+  echo "failed=$(failed_units | paste -sd, -)"
+}
+
+health() { # $1 = baseline file; prints "ok ..." / "FAIL ..." lines; returns 1 on any FAIL
+  local b=$1 bad=0 st f i
+  bv() { sed -n "s/^$1=//p" "$b" 2>/dev/null | tail -n1; }
+  st=$(timeout "$(secs 300)" $SYSTEMCTL is-system-running --wait 2>/dev/null); st=${st:-unknown}
+  case $st in running|degraded) echo "ok boot: $st" ;; *) echo "FAIL boot: system state $st"; bad=1 ;; esac
+  local was=",$(bv failed)," new=()
+  while read -r f; do
+    [[ -z $f || $was == *",$f,"* ]] && continue
+    grep -qxF "$f" "$IGNORE" 2>/dev/null && continue
+    new+=("$f")
+  done < <(failed_units)
+  if ((${#new[@]})); then echo "FAIL units: newly failed ${new[*]}"; bad=1; else echo "ok units: no newly failed unit"; fi
+  if [[ $(bv card) == 1 ]]; then
+    for ((i = 0; i < $(secs 150); i++)); do (( $(ncards) > 0 )) && break; sleep 1; done
+    if (( $(ncards) > 0 )); then echo "ok sound: card present"; else echo "FAIL sound: no sound card (there was one before)"; bad=1; fi
+  fi
+  if [[ $(bv sshd) == 1 ]]; then
+    for ((i = 0; i < $(secs 60); i++)); do active sshd.service && break; sleep 1; done
+    if active sshd.service; then echo "ok sshd: active"; else echo "FAIL sshd: not active (it was before)"; bad=1; fi
+  fi
+  if [[ $(bv hyprland) == 1 ]]; then
+    for ((i = 0; i < $(secs 120); i++)); do hypr && break; sleep 1; done
+    if hypr; then echo "ok session: Hyprland running"; else echo "FAIL session: Hyprland not running (it was before)"; bad=1; fi
+  fi
+  if [[ -d $HEALTHD ]]; then
+    for f in "$HEALTHD"/*; do
+      [[ -x $f ]] || continue
+      if timeout "$(secs 120)" "$f" >/dev/null 2>&1; then echo "ok check ${f##*/}"; else echo "FAIL check ${f##*/}"; bad=1; fi
+    done
+  fi
+  return $bad
+}
+
+prune() { # keep the newest $KEEP update snapshots; drop older boot_b copies (the records stay)
+  local s
+  mapfile -t old < <(ls -1d "$SNAP"/update-* 2>/dev/null | sort | head -n -"$KEEP")
+  for s in "${old[@]}"; do
+    $BTRFS subvolume delete "$s" >/dev/null 2>&1 && log "pruned $s"
+    rm -f -- "$STATE/${s##*/}/boot_b.img"
+  done
+}
+
+boot_b_sha() { head -c "$(stat -c %s "$1")" "$BOOT_B" | sha256sum | cut -d' ' -f1; }
+
+rollback() { # boot_b from the copy if it changed, / to the snapshot, reboot
+  local id snap img sha want
+  id=$(getp id); snap=$(getp snapshot); img=$STATE/$id/boot_b.img; want=$(getp boot_b_sha)
+  if [[ -f $img && -e $BOOT_B && -n $want ]]; then
+    sha=$(boot_b_sha "$img")
+    if [[ $sha != "$want" ]]; then
+      dd if="$img" of="$BOOT_B" bs=4M conv=nocreat,fsync status=none || log "WARNING: boot_b restore failed"
+      sha=$(boot_b_sha "$img")
+      if [[ $sha == "$want" ]]; then log "boot_b restored (${sha:0:12})"; else log "WARNING: boot_b reads ${sha:0:12}, expected ${want:0:12}"; fi
+    fi
+  fi
+  if ! $SNAPTOOL rollback "$snap" --yes; then
+    log "rollback of / to $snap failed: the phone stays on the update"
+    setp state rollback-failed; hist "$id rollback-failed $snap"; return 1
+  fi
+  setp state rolled-back; hist "$id rolled-back to $snap"
+  log "rolled back to $snap; rebooting"
+  $REBOOT
+}
+
+cmd_run() {
+  local mode=syu dir='' reboot=1 force=0
+  while (($#)); do
+    case $1 in
+      --syu) mode=syu ;;
+      --files) mode=files; dir=${2:?--files DIR}; shift ;;
+      --no-reboot) reboot=0 ;;
+      --force) force=1 ;;
+      *) die "unknown option $1" ;;
+    esac; shift
+  done
+  [[ $(id -u) == 0 || -n ${OMAMOBILE_UPDATE_TEST:-} ]] || die "run as root"
+  mkdir -p "$STATE"
+  if [[ -f $STATE/pending && $force == 0 ]]; then
+    die "update $(getp id) is pending ($(getp state)): 'verify' finishes it; --force starts anew"
+  fi
+  if [[ -z ${OMAMOBILE_UPDATE_TEST:-} ]]; then
+    [[ $(findmnt -no FSTYPE / 2>/dev/null) == btrfs && $(findmnt -no FSTYPE "$SNAP" 2>/dev/null) == btrfs ]] \
+      || die "/ and $SNAP must be btrfs (no way back): not updating"
+  fi
+  local files=()
+  if [[ $mode == files ]]; then
+    shopt -s nullglob; files=("$dir"/*.pkg.tar.zst); shopt -u nullglob
+    ((${#files[@]})) || die "no packages in $dir"
+  fi
+  local id; id=update-$(date -u +%Y%m%dT%H%M%SZ)
+  local d=$STATE/$id; mkdir -p "$d"
+  baseline > "$d/baseline"; $PACMAN -Q > "$d/packages.before" 2>/dev/null
+  log "$id baseline: $(paste -sd' ' "$d/baseline")"
+  local bsha=''
+  if [[ -e $BOOT_B ]]; then
+    dd if="$BOOT_B" of="$d/boot_b.img" bs=4M status=none || die "could not copy boot_b"
+    bsha=$(sha256sum < "$d/boot_b.img" | cut -d' ' -f1)
+  fi
+  $BTRFS subvolume snapshot -r / "$SNAP/$id" >/dev/null || die "snapshot failed: not updating"
+  rm -f -- "$STATE/pending"
+  setp id "$id"; setp snapshot "$id"; setp boot_b_sha "$bsha"; setp attempts 0; setp mode "$mode"; setp state upgrading
+  hist "$id start $mode${dir:+ $dir}"
+  local rc=0
+  # the pacman hook's own snapshot would be a copy of the one just made
+  if [[ $mode == files ]]; then
+    OMAMOBILE_SNAPSHOT=off $PACMAN -U --noconfirm "${files[@]}" || rc=$?
+  else
+    OMAMOBILE_SNAPSHOT=off $PACMAN -Syu --noconfirm || rc=$?
+  fi
+  $PACMAN -Q > "$d/packages.after" 2>/dev/null
+  if cmp -s "$d/packages.before" "$d/packages.after"; then
+    if ((rc)); then log "pacman failed (rc $rc) and changed nothing"; hist "$id pacman-failed unchanged"
+    else log "nothing to update"; hist "$id nothing"; fi
+    rm -f -- "$STATE/pending" "$d/boot_b.img"
+    $BTRFS subvolume delete "$SNAP/$id" >/dev/null 2>&1
+    return "$rc"
+  fi
+  diff "$d/packages.before" "$d/packages.after" | sed -n 's/^> /  now /p'
+  if ((rc)); then
+    log "pacman failed (rc $rc) after changing packages: rolling back"; hist "$id pacman-failed changed"
+    rollback; return 1
+  fi
+  setp state pending-reboot
+  if ((reboot)); then log "$id installed; rebooting into the health check"; $REBOOT
+  else log "$id installed; the health check runs at the next boot"; fi
+}
+
+cmd_verify() {
+  [[ -f $STATE/pending ]] || exit 0
+  local id state a out rc
+  id=$(getp id); state=$(getp state)
+  case $state in
+    rolled-back)
+      out=$(health "$STATE/$id/baseline" 2>&1)
+      echo "$out" > "$STATE/$id/health.after-rollback"
+      log "boot after the rollback of $id: $(grep -c '^ok' <<<"$out") ok, $(grep -c '^FAIL' <<<"$out") FAIL"
+      hist "$id rollback-booted $(grep '^FAIL' <<<"$out" | paste -sd';' -)"
+      mv "$STATE/pending" "$STATE/$id/pending.done"; exit 0 ;;
+    pending-reboot|checking) ;;
+    upgrading)
+      # pacman never finished: the phone rebooted (or lost power) mid-transaction
+      log "$id: the phone restarted during the upgrade: rolling back"; hist "$id interrupted"
+      rollback; exit 1 ;;
+    *) log "update $id is $state: nothing to verify"; exit 0 ;;
+  esac
+  a=$(( $(getp attempts) + 1 )); setp attempts "$a"; setp state checking
+  if (( a > MAX_ATTEMPTS )); then
+    log "$id: $((a - 1)) boots without a verdict: rolling back"; hist "$id no-verdict"
+    rollback; exit 1
+  fi
+  out=$(health "$STATE/$id/baseline" 2>&1); rc=$?
+  echo "$out" > "$STATE/$id/health"
+  while read -r l; do log "$l"; done <<<"$out"
+  if ((rc == 0)); then
+    log "$id kept"; hist "$id kept"
+    mv "$STATE/pending" "$STATE/$id/pending.done"
+    if command -v "$QBOOTCTL" >/dev/null 2>&1; then
+      $QBOOTCTL -m >/dev/null 2>&1 && log "qbootctl: this slot marked successful" || log "WARNING: qbootctl -m failed"
+    fi
+    prune; exit 0
+  fi
+  log "$id failed the health check: rolling back"; hist "$id failed: $(grep '^FAIL' <<<"$out" | paste -sd';' -)"
+  rollback; exit 1
+}
+
+cmd_status() {
+  if [[ -f $STATE/pending ]]; then echo "pending:"; sed 's/^/  /' "$STATE/pending"; else echo "pending: none"; fi
+  echo "history:"; tail -n 10 "$STATE/history" 2>/dev/null | sed 's/^/  /'
+}
+
+case ${1:-} in
+  run) shift; cmd_run "$@" ;;
+  verify) cmd_verify ;;
+  health)
+    b=$(mktemp); baseline > "$b"; health "$b"; rc=$?; rm -f -- "$b"; exit $rc ;;
+  status) cmd_status ;;
+  *) sed -n '3,22p' "$0"; exit 2 ;;
+esac

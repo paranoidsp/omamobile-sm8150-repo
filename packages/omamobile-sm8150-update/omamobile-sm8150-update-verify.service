@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT
+# After an omamobile-sm8150-update: health check, then keep the update or roll it back.
+# Type=simple so the check can wait for the boot to finish without being part of it.
+[Unit]
+Description=Check the pending omamobile-sm8150 update, keep it or roll it back
+ConditionPathExists=/.snapshots/omamobile-update/pending
+After=multi-user.target
+RequiresMountsFor=/.snapshots
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/omamobile-sm8150-update verify
+
+[Install]
+WantedBy=multi-user.target

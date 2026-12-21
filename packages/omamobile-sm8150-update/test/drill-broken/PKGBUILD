@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MIT
+# Test fixture for the OTA rollback drill (never published): a unit, enabled by the package itself, that
+# fails at every boot. omamobile-sm8150-update must see the new failed unit and roll the update back.
+pkgname=omamobile-update-drill-broken
+pkgver=1
+pkgrel=1
+pkgdesc="DRILL ONLY: a unit that fails at boot, to test omamobile-sm8150-update rollback"
+arch=(any)
+license=(MIT)
+
+package() {
+  install -dm755 "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+  cat > "$pkgdir/usr/lib/systemd/system/omamobile-update-drill-broken.service" <<'UNIT'
+[Unit]
+Description=omamobile-sm8150-update rollback drill: fails on purpose
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/false
+UNIT
+  ln -s ../omamobile-update-drill-broken.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/omamobile-update-drill-broken.service"
+}

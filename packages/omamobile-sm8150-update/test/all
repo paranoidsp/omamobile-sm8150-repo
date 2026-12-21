@@ -1,0 +1,171 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Offline tests for omamobile-sm8150-update: every outside command is a fake that logs its call.
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd); tool=$here/../omamobile-sm8150-update
+pass=0; fail=0
+ok() { echo "ok   $1"; pass=$((pass + 1)); }
+no() { echo "FAIL $1"; fail=$((fail + 1)); [[ -n ${2:-} ]] && sed 's/^/     /' <<<"$2"; }
+check() { if eval "$2"; then ok "$1"; else no "$1" "${3:-}"; fi; }
+
+setup() {
+  T=$(mktemp -d "${TMPDIR:-/tmp}/omamobile-update-test.XXXXXX"); mkdir -p "$T/bin" "$T/snap" "$T/healthd" "$T/pkgs"
+  : > "$T/calls"; echo "a 1" > "$T/installed"; : > "$T/failed"; echo " 0 [O7 ]: card" > "$T/cards"
+  head -c 65536 /dev/urandom > "$T/boot_b"; echo active > "$T/sshd"; echo running > "$T/sysstate"
+  cat > "$T/bin/systemctl" <<EOF
+#!/bin/bash
+echo "systemctl \$*" >> $T/calls
+case \$1 in
+  --failed) cat $T/failed ;;
+  is-active) cat $T/sshd ;;
+  is-system-running) cat $T/sysstate ;;
+  reboot) echo REBOOT >> $T/calls ;;
+esac
+EOF
+  cat > "$T/bin/pacman" <<EOF
+#!/bin/bash
+echo "pacman \$* OMAMOBILE_SNAPSHOT=\${OMAMOBILE_SNAPSHOT:-}" >> $T/calls
+case \$1 in
+  -Q) cat $T/installed ;;
+  -U|-Syu) [[ -f $T/pacman-changes ]] && cp $T/pacman-changes $T/installed; exit \$(cat $T/pacman-rc 2>/dev/null || echo 0) ;;
+esac
+EOF
+  cat > "$T/bin/btrfs" <<EOF
+#!/bin/bash
+echo "btrfs \$*" >> $T/calls
+[[ \$2 == snapshot ]] && mkdir -p "\${@: -1}"
+[[ \$2 == delete ]] && rmdir "\$3"
+exit 0
+EOF
+  cat > "$T/bin/snaptool" <<EOF
+#!/bin/bash
+echo "snaptool \$*" >> $T/calls; exit \$(cat $T/snap-rc 2>/dev/null || echo 0)
+EOF
+  printf '#!/bin/bash\necho "qbootctl $*" >> %s/calls\n' "$T" > "$T/bin/qbootctl"
+  chmod +x "$T"/bin/*
+  export PATH=$T/bin:$PATH OMAMOBILE_UPDATE_TEST=1 OMAMOBILE_UPDATE_STATE=$T/snap/omamobile-update \
+    OMAMOBILE_UPDATE_SNAPDIR=$T/snap OMAMOBILE_UPDATE_SNAPTOOL=snaptool OMAMOBILE_UPDATE_REBOOT="systemctl reboot" \
+    OMAMOBILE_UPDATE_BOOT_B=$T/boot_b OMAMOBILE_UPDATE_CARDS=$T/cards OMAMOBILE_UPDATE_HEALTHD=$T/healthd \
+    OMAMOBILE_UPDATE_IGNORE=$T/ignore OMAMOBILE_UPDATE_WAIT_PERCENT=1 OMAMOBILE_UPDATE_QBOOTCTL=qbootctl
+  S=$T/snap/omamobile-update
+}
+teardown() { rm -r -- "${T:?}"; }
+st() { sed -n "s/^state=//p" "$S/pending" 2>/dev/null; }
+
+# 1: an update that comes back healthy is kept, qbootctl marks the slot
+setup
+echo "a 2" > "$T/pacman-changes"; touch "$T/pkgs/a-2-1-any.pkg.tar.zst"
+out=$("$tool" run --files "$T/pkgs" 2>&1); rc=$?
+check "run: exit 0" "[[ $rc == 0 ]]" "$out"
+check "run: snapshot before pacman" "grep -n 'btrfs subvolume snapshot -r /' $T/calls | cut -d: -f1 | head -1 | { read s; p=\$(grep -n '^pacman -U' $T/calls | cut -d: -f1); (( s < p )); }" "$(cat $T/calls)"
+check "run: pacman hook snapshot off" "grep -q '^pacman -U .*OMAMOBILE_SNAPSHOT=off' $T/calls"
+check "run: boot_b copied" "cmp -s $T/boot_b $S/update-*/boot_b.img"
+check "run: rebooted" "grep -q REBOOT $T/calls"
+check "run: pending-reboot" "[[ \$(st) == pending-reboot ]]"
+: > "$T/calls"
+out=$("$tool" verify 2>&1); rc=$?
+check "verify healthy: exit 0, kept" "[[ $rc == 0 ]] && grep -q kept $S/history && [[ ! -f $S/pending ]]" "$out"
+check "verify healthy: qbootctl -m, no reboot, no rollback" "grep -q 'qbootctl -m' $T/calls && ! grep -qE 'REBOOT|snaptool' $T/calls" "$(cat $T/calls)"
+check "verify with nothing pending: no-op" "$tool verify && [[ ! -s $T/calls ]] || ! grep -q REBOOT $T/calls"
+teardown
+
+# 2: a new failed unit rolls back; the boot after the rollback records and clears
+setup
+echo "a 2" > "$T/pacman-changes"; echo "old-broken.service loaded failed failed x" > "$T/failed"
+"$tool" run --syu >/dev/null 2>&1
+check "syu: pacman -Syu" "grep -q '^pacman -Syu' $T/calls"
+printf 'old-broken.service loaded failed failed x\ndrill-broken.service loaded failed failed x\n' > "$T/failed"
+: > "$T/calls"
+out=$("$tool" verify 2>&1); rc=$?
+check "broken unit: exit 1" "[[ $rc == 1 ]]" "$out"
+check "broken unit: names only the new one" "grep -q 'FAIL units: newly failed drill-broken.service\$' $S/update-*/health" "$(cat $S/update-*/health)"
+check "broken unit: rollback to the snapshot + reboot" "grep -q 'snaptool rollback update-.* --yes' $T/calls && grep -q REBOOT $T/calls" "$(cat $T/calls)"
+check "broken unit: no qbootctl" "! grep -q qbootctl $T/calls"
+check "broken unit: state rolled-back" "[[ \$(st) == rolled-back ]]"
+: > "$T/calls"; echo "old-broken.service loaded failed failed x" > "$T/failed"
+out=$("$tool" verify 2>&1); rc=$?
+check "after rollback: exit 0, no second rollback" "[[ $rc == 0 ]] && ! grep -qE 'snaptool|REBOOT' $T/calls && [[ ! -f $S/pending ]]" "$out"
+check "after rollback: history" "grep -q 'rollback-booted' $S/history"
+teardown
+
+# 3: ignored units, lost sound card, lost sshd, a failing health.d check
+setup
+echo "a 2" > "$T/pacman-changes"; "$tool" run --syu >/dev/null 2>&1
+echo "flaky.service loaded failed failed x" > "$T/failed"; echo flaky.service > "$T/ignore"
+out=$("$tool" verify 2>&1); check "ignored unit: kept" "grep -q kept $S/history" "$out"
+teardown
+setup
+echo "a 2" > "$T/pacman-changes"; "$tool" run --syu >/dev/null 2>&1; : > "$T/cards"
+"$tool" verify >/dev/null 2>&1; check "lost sound card: rolled back" "grep -q 'FAIL sound' $S/update-*/health && [[ \$(st) == rolled-back ]]"
+teardown
+setup
+: > "$T/cards"; echo "a 2" > "$T/pacman-changes"; "$tool" run --syu >/dev/null 2>&1
+"$tool" verify >/dev/null 2>&1; check "no card before, none after: kept" "grep -q kept $S/history"
+teardown
+setup
+echo "a 2" > "$T/pacman-changes"; "$tool" run --syu >/dev/null 2>&1; echo inactive > "$T/sshd"
+"$tool" verify >/dev/null 2>&1; check "lost sshd: rolled back" "grep -q 'FAIL sshd' $S/update-*/health && [[ \$(st) == rolled-back ]]"
+teardown
+setup
+echo "a 2" > "$T/pacman-changes"; "$tool" run --syu >/dev/null 2>&1
+printf '#!/bin/sh\nexit 1\n' > "$T/healthd/10-drill"; chmod +x "$T/healthd/10-drill"
+"$tool" verify >/dev/null 2>&1; check "health.d check fails: rolled back" "grep -q 'FAIL check 10-drill' $S/update-*/health && [[ \$(st) == rolled-back ]]"
+teardown
+setup
+echo "a 2" > "$T/pacman-changes"; "$tool" run --syu >/dev/null 2>&1; echo starting > "$T/sysstate"
+"$tool" verify >/dev/null 2>&1; check "boot never finishes: rolled back" "grep -q 'FAIL boot: system state starting' $S/update-*/health"
+teardown
+
+# 4: boot_b changed by the update is restored on rollback; unchanged is not rewritten
+setup
+orig=$(sha256sum < "$T/boot_b"); echo "a 2" > "$T/pacman-changes"; "$tool" run --syu >/dev/null 2>&1
+head -c 65536 /dev/urandom > "$T/boot_b.new"; cp "$T/boot_b.new" "$T/boot_b"; : > "$T/cards"
+out=$("$tool" verify 2>&1)
+check "boot_b restored" "[[ \$(sha256sum < $T/boot_b) == \"$orig\" ]] && grep -q 'boot_b restored' <<<\"\$out\"" "$out"
+teardown
+
+# 5: pacman failures
+setup
+echo 1 > "$T/pacman-rc"; out=$("$tool" run --syu 2>&1); rc=$?
+check "pacman fails, nothing changed: rc!=0, no reboot, nothing pending, snapshot deleted" \
+  "[[ $rc != 0 ]] && ! grep -q REBOOT $T/calls && [[ ! -f $S/pending ]] && grep -q 'btrfs subvolume delete' $T/calls" "$out"
+teardown
+setup
+echo 1 > "$T/pacman-rc"; echo "a 2" > "$T/pacman-changes"; out=$("$tool" run --syu 2>&1); rc=$?
+check "pacman fails half-way: rolled back + reboot" "[[ $rc != 0 ]] && grep -q 'snaptool rollback' $T/calls && grep -q REBOOT $T/calls" "$out"
+teardown
+setup
+out=$("$tool" run --syu 2>&1); rc=$?
+check "nothing to update: rc 0, no reboot, no pending" "[[ $rc == 0 ]] && ! grep -q REBOOT $T/calls && [[ ! -f $S/pending ]]" "$out"
+teardown
+
+# 6: interrupted upgrade, boots without verdict, a second run while pending, snapshot rollback failing
+setup
+echo "a 2" > "$T/pacman-changes"; "$tool" run --syu --no-reboot >/dev/null 2>&1
+check "--no-reboot: no reboot" "! grep -q REBOOT $T/calls"
+sed -i 's/^state=.*/state=upgrading/' "$S/pending"; : > "$T/calls"
+"$tool" verify >/dev/null 2>&1; check "interrupted upgrade: rolled back" "grep -q 'snaptool rollback' $T/calls && grep -q interrupted $S/history"
+teardown
+setup
+echo "a 2" > "$T/pacman-changes"; "$tool" run --syu >/dev/null 2>&1
+sed -i 's/^attempts=.*/attempts=3/' "$S/pending"
+"$tool" verify >/dev/null 2>&1; check "3 boots without a verdict: rolled back" "grep -q no-verdict $S/history && [[ \$(st) == rolled-back ]]"
+teardown
+setup
+echo "a 2" > "$T/pacman-changes"; "$tool" run --syu >/dev/null 2>&1
+out=$("$tool" run --syu 2>&1); rc=$?
+check "second run while pending: refused" "[[ $rc != 0 ]] && grep -q 'is pending' <<<\"\$out\"" "$out"
+: > "$T/cards"; echo 1 > "$T/snap-rc"; : > "$T/calls"
+"$tool" verify >/dev/null 2>&1
+check "snapshot rollback fails: no reboot, state rollback-failed" "! grep -q REBOOT $T/calls && [[ \$(st) == rollback-failed ]]"
+teardown
+
+# 7: pruning keeps the newest 3 update snapshots
+setup
+for i in 1 2 3 4; do mkdir -p "$T/snap/update-2026010${i}T000000Z" "$S/update-2026010${i}T000000Z"; touch "$S/update-2026010${i}T000000Z/boot_b.img"; done
+echo "a 2" > "$T/pacman-changes"; "$tool" run --syu >/dev/null 2>&1; "$tool" verify >/dev/null 2>&1
+check "prune: 3 snapshots left, old boot_b copies gone, records kept" \
+  "[[ \$(ls -d $T/snap/update-* | wc -l) == 3 && ! -e $S/update-20260101T000000Z/boot_b.img && -d $S/update-20260101T000000Z ]]"
+teardown
+
+echo "$pass passed, $fail failed"; ((fail == 0))
