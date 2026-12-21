@@ -408,7 +408,7 @@ cmd_boot_previous() {
   fi
   # Recorded like an update's rollback: the next boot's verify sees rolled-back, records health only and
   # never rolls back again (pending, baseline and history as rollback() leaves them).
-  local id=boot-previous-$(date -u +%Y%m%dT%H%M%SZ); local d=$STATE/$id; mkdir -p "$d"
+  local id d; id=boot-previous-$(date -u +%Y%m%dT%H%M%SZ); d=$STATE/$id; mkdir -p "$d"
   baseline > "$d/baseline"
   journalctl -b -o short-monotonic --no-pager 2>/dev/null | tail -n 50000 | gzip > "$d/journal-$(date -u +%H%M%S).txt.gz"
   img=$STATE/$snap/boot_b.img
