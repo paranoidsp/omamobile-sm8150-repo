@@ -243,4 +243,48 @@ check "status --json: pending and last" "python3 -c 'import json,sys; d=json.loa
 check "status --json: nothing pending after the verdict" "python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d[\"pending\"] is None and \"kept\" in d[\"last\"], d' '$out'" "$out"
 teardown
 
+# 6: boot-previous (R13a)
+setup
+check "previous: none -> exit 1" "! \"\$tool\" previous >/dev/null 2>&1"
+mkdir -p "$T/snap/pacman-20261220T100000Z" "$T/snap/update-20261221T080000Z" "$T/snap/pacman-20261221T090000Z"
+check "previous: the newest snapshot" "[[ \$(\"\$tool\" previous) == pacman-20261221T090000Z ]]"
+out=$("$tool" previous --json)
+check "previous --json" "python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d[\"previous\"]==\"pacman-20261221T090000Z\" and d[\"root\"]==\"@omamobile\" and d[\"pending\"] is None, d' '$out'" "$out"
+: > "$T/calls"; out=$("$tool" boot-previous --yes 2>&1); rc=$?
+check "boot-previous: rolls / back to the newest, records the old root, reboots" "[[ $rc == 0 ]] && grep -q 'snaptool rollback pacman-20261221T090000Z --yes' $T/calls && grep -q REBOOT $T/calls && grep -qx @omamobile $S/retired-roots && grep -q 'boot-previous to pacman-20261221T090000Z' $S/history" "$out $(cat $T/calls)"
+check "boot-previous: pending rolled-back with a baseline" "[[ \$(st) == rolled-back ]] && grep -q '^mode=boot-previous' $S/pending && ls $S/boot-previous-*/baseline >/dev/null"
+out=$("$tool" verify 2>&1); rc=$?
+check "the boot after boot-previous: health recorded, no second rollback, pending cleared" "[[ $rc == 0 && ! -f $S/pending ]] && grep -q 'rollback-booted' $S/history" "$out"
+echo @rollback-pacman-20261221T090000Z > "$T/rootpath"
+check "previous after a boot-previous: one step further back" "[[ \$(\"\$tool\" previous) == update-20261221T080000Z ]]"
+mkdir -p "$S/update-20261221T080000Z"; head -c 65536 /dev/urandom > "$S/update-20261221T080000Z/boot_b.img"
+: > "$T/calls"; out=$("$tool" boot-previous --yes --no-reboot 2>&1); rc=$?
+check "boot-previous to an update snapshot: boot_b restored, no reboot with --no-reboot" "[[ $rc == 0 ]] && cmp -s -n 65536 $T/boot_b $S/update-20261221T080000Z/boot_b.img && grep -q 'snaptool rollback update-20261221T080000Z' $T/calls && ! grep -q REBOOT $T/calls" "$out"
+echo @rollback-pacman-20261220T100000Z > "$T/rootpath"
+check "previous: nothing older -> exit 1" "! \"\$tool\" previous >/dev/null 2>&1"
+check "boot-previous: nothing older -> exit 1" "! \"\$tool\" boot-previous --yes >/dev/null 2>&1"
+echo 1 > "$T/snap-rc"; echo @omamobile > "$T/rootpath"; : > "$T/calls"
+check "boot-previous: a failed rollback of / exits 1 and does not reboot" "! \"\$tool\" boot-previous --yes >/dev/null 2>&1 && ! grep -q REBOOT $T/calls"
+teardown
+setup
+echo "a 2" > "$T/pacman-changes"; "$tool" run --syu --no-reboot >/dev/null 2>&1; : > "$T/calls"
+out=$("$tool" boot-previous --yes 2>&1)
+check "boot-previous with an update pending: that update's rollback (boot_b + /)" "grep -q 'snaptool rollback update-' $T/calls && [[ \$(st) == rolled-back ]] && grep -q 'boot-previous (by hand)' $S/history" "$out"
+teardown
+setup
+mkdir -p "$T/snap/pacman-20261221T090000Z"
+printf '#!/bin/bash\necho "pkexec $*" >> %s/calls; exit $(cat %s/pkexec-rc 2>/dev/null || echo 0)\n' "$T" "$T" > "$T/bin/pkexec"
+printf '#!/bin/bash\necho "notify $*" >> %s/calls\n' "$T" > "$T/bin/notify-send"; chmod +x "$T/bin/pkexec" "$T/bin/notify-send"
+w=$here/../recover/omamobile-boot-previous; export OMAMOBILE_BOOT_PREVIOUS_UPDATE=$tool
+check "wrapper: available" "\"\$w\" available"
+"$w" >/dev/null 2>&1
+check "wrapper: names the snapshot, then pkexec of the fixed root helper" "grep -q 'notify.*pacman-20261221T090000Z' $T/calls && grep -qx 'pkexec /usr/lib/omamobile/boot-previous' $T/calls"
+echo 126 > "$T/pkexec-rc"; : > "$T/calls"; "$w" >/dev/null 2>&1; rc=$?
+check "wrapper: dismissed password -> 'Nothing changed', rc 126" "[[ $rc == 126 ]] && grep -q 'Nothing changed' $T/calls"
+rmdir "$T/snap/pacman-20261221T090000Z"
+check "wrapper: not available without snapshots" "! \"\$w\" available"
+unset OMAMOBILE_BOOT_PREVIOUS_UPDATE
+teardown
+check "polkit policy: auth_admin, fixed exec path" "python3 -c 'import xml.etree.ElementTree as E; a=E.parse(\"$here/../recover/org.omamobile.recover.policy\").getroot().find(\"action\"); assert a.find(\"defaults/allow_active\").text==\"auth_admin\" and a.find(\"defaults/allow_any\").text==\"no\" and a.find(\"annotate\").text==\"/usr/lib/omamobile/boot-previous\"'"
+
 echo "$pass passed, $fail failed"; ((fail == 0))

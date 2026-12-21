@@ -19,6 +19,12 @@
 #        One rollback at most: the boot after it only records its health.
 #   omamobile-sm8150-update health    the gate now, against the phone as it is (exit 1 on a FAIL)
 #   omamobile-sm8150-update status [--json]   the pending update and the history
+#   omamobile-sm8150-update previous [--json]  the snapshot boot-previous would go back to (exit 1: none)
+#   omamobile-sm8150-update boot-previous [--yes] [--no-reboot]
+#        on-phone recovery without the host (R13a; the power menu's "Boot previous snapshot" runs it through
+#        pkexec): / goes back to the newest snapshot taken before the root in use (after one boot-previous,
+#        the next one goes a step further back), boot_b too when that snapshot is an update's and its
+#        boot_b copy differs, then reboot. A pending update is rolled back the usual way instead.
 #
 # State: /.snapshots/omamobile-update (the @snapshots subvolume, so a rollback of / keeps it).
 # Gate, each part against the baseline taken just before the update: the boot finishes
@@ -332,6 +338,82 @@ cmd_verify() {
   rollback; exit 1
 }
 
+# --- boot-previous (R13a) ---
+# The root in use, relative to the btrfs top level. As a user (the menu's `when`) findmnt's FSROOT, which
+# needs no root; as root (or in the tests) btrfs subvolume show.
+current_root() {
+  if [[ $(id -u) == 0 || -n ${OMAMOBILE_UPDATE_TEST:-} ]]; then root_path
+  else findmnt -no FSROOT / 2>/dev/null | sed 's|^/||'; fi
+}
+snap_ts() { [[ $1 =~ ([0-9]{8}T[0-9]{6}Z)$ ]] && echo "${BASH_REMATCH[1]}"; }
+# The snapshot to go back to: the newest update-* / pacman-* snapshot; when the root is itself a
+# rollback copy (@rollback-<snap>), the newest one older than <snap>, so each press goes one step back.
+previous_snapshot() {
+  local cur limit='' s ts best='' bestts=''
+  cur=$(current_root)
+  [[ $cur =~ ^@rollback-(.+)$ ]] && limit=$(snap_ts "${BASH_REMATCH[1]}")
+  for s in "$SNAP"/update-* "$SNAP"/pacman-*; do
+    [[ -d $s ]] || continue
+    s=${s##*/}; ts=$(snap_ts "$s") || continue
+    [[ -n $limit && ! $ts < $limit ]] && continue
+    [[ -z $bestts || $ts > $bestts ]] && { best=$s; bestts=$ts; }
+  done
+  [[ -n $best ]] && echo "$best"
+}
+
+cmd_previous() {
+  local p cur; p=$(previous_snapshot); cur=$(current_root)
+  if [[ ${1:-} == --json ]]; then
+    printf '{"previous": %s, "root": "%s", "pending": %s}\n' "$( [[ -n $p ]] && printf '"%s"' "$p" || echo null)" \
+      "$cur" "$( [[ -f $STATE/pending ]] && printf '"%s"' "$(getp state)" || echo null)"
+  else
+    [[ -n $p ]] && echo "$p"
+  fi
+  [[ -n $p ]]
+}
+
+cmd_boot_previous() {
+  local yes=0 reboot=1 snap img sha want was
+  while (($#)); do
+    case $1 in --yes) yes=1 ;; --no-reboot) reboot=0 ;; *) die "boot-previous: unknown option $1" ;; esac; shift
+  done
+  [[ $(id -u) == 0 || -n ${OMAMOBILE_UPDATE_TEST:-} ]] || die "run as root (the power menu uses pkexec)"
+  mkdir -p "$STATE"
+  # An update waiting for its verdict (or half done): its own rollback restores boot_b and / together.
+  if [[ -f $STATE/pending ]] && [[ $(getp state) =~ ^(pending-reboot|checking|upgrading|failed-changed)$ ]]; then
+    log "boot-previous: update $(getp id) is $(getp state): rolling it back"; hist "$(getp id) boot-previous (by hand)"
+    ((reboot)) || REBOOT=true
+    rollback; return
+  fi
+  snap=$(previous_snapshot) || die "no snapshot to go back to"
+  if ((yes == 0)); then
+    read -r -p "Go back to $snap (made $(snap_ts "$snap")) and restart? [y/N] " a; [[ $a == [yY]* ]] || exit 1
+  fi
+  # Recorded like an update's rollback: the next boot's verify sees rolled-back, records health only and
+  # never rolls back again (pending, baseline and history as rollback() leaves them).
+  local id=boot-previous-$(date -u +%Y%m%dT%H%M%SZ); local d=$STATE/$id; mkdir -p "$d"
+  baseline > "$d/baseline"
+  journalctl -b -o short-monotonic --no-pager 2>/dev/null | tail -n 50000 | gzip > "$d/journal-$(date -u +%H%M%S).txt.gz"
+  img=$STATE/$snap/boot_b.img
+  if [[ $snap == update-* && -f $img && -e $BOOT_B ]]; then
+    want=$(sha256sum < "$img" | cut -d' ' -f1); sha=$(boot_b_sha "$img")
+    if [[ $sha != "$want" ]]; then
+      dd if="$img" of="$BOOT_B" bs=4M conv=nocreat,fsync status=none || die "boot_b restore failed: nothing else changed"
+      sha=$(boot_b_sha "$img")
+      [[ $sha == "$want" ]] || die "boot_b reads ${sha:0:12}, expected ${want:0:12}: / left as it is"
+      log "boot_b restored from $snap (${sha:0:12})"
+    fi
+  fi
+  was=$(root_path)
+  $SNAPTOOL rollback "$snap" --yes || { hist "boot-previous failed $snap"; die "rollback of / to $snap failed"; }
+  [[ -n $was ]] && echo "$was" >> "$STATE/retired-roots"
+  rm -f -- "$STATE/pending"
+  setp id "$id"; setp snapshot "$snap"; setp mode boot-previous; setp state rolled-back
+  hist "$id boot-previous to $snap (old root $was kept)"
+  log "boot-previous: the next boot uses $snap"
+  if ((reboot)); then $REBOOT; else log "not rebooting (--no-reboot)"; fi
+}
+
 cmd_status() {
   if [[ ${1:-} == --json ]]; then # flat: the pending keys (pending_*), the last history line, for fleet tools
     local k v sep='' last
@@ -360,5 +442,7 @@ case ${1:-} in
   health)
     b=$(mktemp); baseline > "$b"; health "$b"; rc=$?; rm -f -- "$b"; exit $rc ;;
   status) shift; cmd_status "$@" ;;
+  previous) shift; cmd_previous "$@" ;;
+  boot-previous) shift; cmd_boot_previous "$@" ;;
   *) sed -n '3,/^set -uo/p' "$0" | sed '$d'; exit 2 ;;
 esac

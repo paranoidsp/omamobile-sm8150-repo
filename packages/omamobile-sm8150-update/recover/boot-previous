@@ -1,0 +1,5 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Root side of omamobile-boot-previous (pkexec target, polkit action org.omamobile.recover.boot-previous).
+# Takes no arguments, so the action can't be used for anything else.
+exec /usr/bin/omamobile-sm8150-update boot-previous --yes

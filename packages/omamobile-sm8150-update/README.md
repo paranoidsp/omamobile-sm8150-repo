@@ -49,3 +49,26 @@ made are never touched.
 
 Offline tests: `test/all`. `test/drill-broken` is the never-published package
 used for the rollback drill.
+
+## Boot the previous snapshot from the phone (R13a)
+
+    omamobile-sm8150-update previous [--json]          # what boot-previous would go back to
+    sudo omamobile-sm8150-update boot-previous [--yes] [--no-reboot]
+    omamobile-boot-previous [available|status]         # the power menu's System > "Boot previous snapshot"
+
+Recovery without the host. `boot-previous` makes a writable copy of the newest
+`update-*` / `pacman-*` snapshot the default root and reboots. When the root in
+use is itself such a copy (`@rollback-<snapshot>`), it picks the newest snapshot
+older than that one, so each use goes one step further back. When the snapshot
+is an update's and that update's `boot_b` copy differs from `boot_b`, `boot_b`
+is restored first (a kernel that came with the update goes back with its
+modules). An update that is still pending is rolled back the usual way.
+It is recorded like a rollback (`mode=boot-previous`, `state=rolled-back`, a
+baseline), so the next boot's verify only records health. The root it leaves
+goes to `retired-roots`.
+
+`omamobile-boot-previous` (as the user) runs `/usr/lib/omamobile/boot-previous`
+through pkexec. The polkit action `org.omamobile.recover.boot-previous` is
+`auth_admin`, so it asks for the password and never accepts the pattern. The
+helper takes no arguments. omamobile-shell adds the menu row, gated on
+`omamobile-boot-previous available`.

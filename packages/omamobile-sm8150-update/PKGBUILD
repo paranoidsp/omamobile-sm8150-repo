@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: MIT
 # Update the phone, check it after the reboot, keep the update or roll it back on its own.
 pkgname=omamobile-sm8150-update
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=1
 pkgdesc="Snapshot, update, reboot, health check, then keep or roll back unattended"
 arch=(any)
 url="https://github.com/paranoidsp/omamobile-sm8150-repo"
 license=(MIT)
 depends=(bash btrfs-progs util-linux pacman systemd omamobile-sm8150-snapshot)
-optdepends=('qbootctl: mark the slot successful after a kept update')
+optdepends=('qbootctl: mark the slot successful after a kept update'
+            'polkit: the power menu row (pkexec)' 'libnotify: notices from omamobile-boot-previous')
 install=omamobile-sm8150-update.install
 
 check() {
@@ -23,5 +24,9 @@ package() {
   # the device-neutral name omamobile-omarchy's update (the shell's update sheet) looks for: begin/commit
   ln -s /usr/bin/omamobile-sm8150-update "$pkgdir/usr/lib/omamobile/update-guard"
   install -Dm644 "$startdir/ignore.d/50-sm8150-known-flaky.conf" "$pkgdir/usr/lib/omamobile/update-health-ignore.d/50-sm8150-known-flaky.conf"
+  # R13a: boot the previous snapshot from the phone (power menu row in omamobile-shell)
+  install -Dm755 "$startdir/recover/omamobile-boot-previous" "$pkgdir/usr/bin/omamobile-boot-previous"
+  install -Dm755 "$startdir/recover/boot-previous" "$pkgdir/usr/lib/omamobile/boot-previous"
+  install -Dm644 "$startdir/recover/org.omamobile.recover.policy" "$pkgdir/usr/share/polkit-1/actions/org.omamobile.recover.policy"
   install -Dm644 "$startdir/../../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

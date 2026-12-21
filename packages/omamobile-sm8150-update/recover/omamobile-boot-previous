@@ -1,0 +1,29 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# omamobile-boot-previous: go back to the system as it was before the last update or package change, from
+# the phone itself (R13a). The power menu's System > "Boot previous snapshot" runs it.
+#
+#   omamobile-boot-previous available   exit 0 when there is a snapshot to go back to (the menu row's `when`)
+#   omamobile-boot-previous status      what it would go back to, as JSON
+#   omamobile-boot-previous             asks for the password (polkit, never the pattern), then rolls back
+#                                       and restarts the phone
+#
+# The work is omamobile-sm8150-update boot-previous, run as root through pkexec and
+# /usr/lib/omamobile/boot-previous (polkit action org.omamobile.recover.boot-previous).
+set -uo pipefail
+UPDATE=${OMAMOBILE_BOOT_PREVIOUS_UPDATE:-omamobile-sm8150-update}
+case ${1:-} in
+  available) exec "$UPDATE" previous >/dev/null 2>&1 ;;
+  status) exec "$UPDATE" previous --json ;;
+  -h|--help) sed -n '3,12s/^# \{0,1\}//p' "$0"; exit 0 ;;
+  "") ;;
+  *) echo "omamobile-boot-previous: unknown argument $1" >&2; exit 2 ;;
+esac
+snap=$("$UPDATE" previous 2>/dev/null) || {
+  notify-send -a "Recovery" "No snapshot to go back to" 2>/dev/null; echo "no snapshot to go back to" >&2; exit 1; }
+notify-send -a "Recovery" "Boot previous snapshot" "Going back to $snap. Enter your password to restart into it." 2>/dev/null
+pkexec /usr/lib/omamobile/boot-previous && exit 0
+rc=$?
+# 126: the password dialog was dismissed; 127: not authorised
+notify-send -a "Recovery" "Nothing changed" "The phone stays as it is." 2>/dev/null
+exit $rc
