@@ -39,7 +39,8 @@ KEEP=${OMAMOBILE_UPDATE_KEEP:-3}
 MAX_ATTEMPTS=3
 : "${STATE:?}" "${SNAP:?}"
 
-log() { echo "omamobile-sm8150-update: $*"; logger -t omamobile-sm8150-update -- "$*" 2>/dev/null || true; }
+# under systemd stdout is already the journal: logger as well would write every line twice
+log() { echo "omamobile-sm8150-update: $*"; [[ -n ${JOURNAL_STREAM:-} ]] || logger -t omamobile-sm8150-update -- "$*" 2>/dev/null || true; }
 die() { log "error: $*"; exit 1; }
 hist() { mkdir -p "$STATE"; printf '%s\t%s\n' "$(date -Iseconds)" "$*" >> "$STATE/history"; }
 getp() { sed -n "s/^$1=//p" "$STATE/pending" 2>/dev/null | tail -n1; }
@@ -220,7 +221,7 @@ cmd_verify() {
   fi
   out=$(health "$STATE/$id/baseline" 2>&1); rc=$?
   echo "$out" > "$STATE/$id/health"
-  while read -r l; do log "$l"; done <<<"$out"
+  while read -r l; do log "$l"; done <<<"$out"   # the journal and the record both get the verdict
   if ((rc == 0)); then
     log "$id kept"; hist "$id kept"
     mv "$STATE/pending" "$STATE/$id/pending.done"
