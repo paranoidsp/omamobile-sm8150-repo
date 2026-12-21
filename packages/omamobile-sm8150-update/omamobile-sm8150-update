@@ -16,7 +16,8 @@
 # State: /.snapshots/omamobile-update (the @snapshots subvolume, so a rollback of / keeps it).
 # Gate, each part against the baseline taken just before the update: the boot finishes
 # (is-system-running running|degraded); no failed unit that was not failed before (minus the names in
-# /etc/omamobile/update-health-ignore); a sound card if there was one (150 s: the OP7 card guard's own
+# /etc/omamobile/update-health-ignore and /usr/lib/omamobile/update-health-ignore.d/*: units that fail at
+# some boots whatever the update, each with its open regression); a sound card if there was one (150 s: the OP7 card guard's own
 # reboot fits); sshd active if it was; Hyprland running if it was; every executable in
 # /usr/lib/omamobile/update-health.d exits 0.
 set -uo pipefail
@@ -32,6 +33,7 @@ BOOT_B=${OMAMOBILE_UPDATE_BOOT_B:-/dev/disk/by-partlabel/boot_b}
 CARDS=${OMAMOBILE_UPDATE_CARDS:-/proc/asound/cards}
 HEALTHD=${OMAMOBILE_UPDATE_HEALTHD:-/usr/lib/omamobile/update-health.d}
 IGNORE=${OMAMOBILE_UPDATE_IGNORE:-/etc/omamobile/update-health-ignore}
+IGNORED=${OMAMOBILE_UPDATE_IGNORED:-/usr/lib/omamobile/update-health-ignore.d}   # packaged known-flaky units
 WAIT=${OMAMOBILE_UPDATE_WAIT_PERCENT:-100}   # tests shrink every wait
 KEEP=${OMAMOBILE_UPDATE_KEEP:-3}
 MAX_ATTEMPTS=3
@@ -43,7 +45,7 @@ hist() { mkdir -p "$STATE"; printf '%s\t%s\n' "$(date -Iseconds)" "$*" >> "$STAT
 getp() { sed -n "s/^$1=//p" "$STATE/pending" 2>/dev/null | tail -n1; }
 setp() {
   local t; t=$(mktemp "$STATE/.pending.XXXXXX")
-  grep -v "^$1=" "$STATE/pending" > "$t" 2>/dev/null; echo "$1=$2" >> "$t"; mv "$t" "$STATE/pending"; sync
+  grep -v "^$1=" "$STATE/pending" > "$t" 2>/dev/null; echo "$1=$2" >> "$t"; chmod 644 "$t"; mv "$t" "$STATE/pending"; sync
 }
 secs() { local s=$(( $1 * WAIT / 100 )); (( s > 0 )) && echo "$s" || echo 1; }
 
@@ -59,17 +61,22 @@ baseline() {
   echo "failed=$(failed_units | paste -sd, -)"
 }
 
+ignored() { # unit names, one per line, # comments
+  { cat "$IGNORE" "$IGNORED"/*.conf 2>/dev/null || true; } | sed 's/#.*//; s/[[:space:]]//g' | grep -qxF "$1"
+}
+
 health() { # $1 = baseline file; prints "ok ..." / "FAIL ..." lines; returns 1 on any FAIL
   local b=$1 bad=0 st f i
   bv() { sed -n "s/^$1=//p" "$b" 2>/dev/null | tail -n1; }
   st=$(timeout "$(secs 300)" $SYSTEMCTL is-system-running --wait 2>/dev/null); st=${st:-unknown}
   case $st in running|degraded) echo "ok boot: $st" ;; *) echo "FAIL boot: system state $st"; bad=1 ;; esac
-  local was=",$(bv failed)," new=()
+  local was=",$(bv failed)," new=() known=()
   while read -r f; do
     [[ -z $f || $was == *",$f,"* ]] && continue
-    grep -qxF "$f" "$IGNORE" 2>/dev/null && continue
+    if ignored "$f"; then known+=("$f"); continue; fi
     new+=("$f")
   done < <(failed_units)
+  ((${#known[@]})) && echo "note units: failed, known flaky, not counted: ${known[*]}"
   if ((${#new[@]})); then echo "FAIL units: newly failed ${new[*]}"; bad=1; else echo "ok units: no newly failed unit"; fi
   if [[ $(bv card) == 1 ]]; then
     for ((i = 0; i < $(secs 150); i++)); do (( $(ncards) > 0 )) && break; sleep 1; done
@@ -106,6 +113,8 @@ boot_b_sha() { head -c "$(stat -c %s "$1")" "$BOOT_B" | sha256sum | cut -d' ' -f
 rollback() { # boot_b from the copy if it changed, / to the snapshot, reboot
   local id snap img sha want
   id=$(getp id); snap=$(getp snapshot); img=$STATE/$id/boot_b.img; want=$(getp boot_b_sha)
+  # /var/log is part of / and goes back with it: keep this boot's journal with the update's record
+  journalctl -b -o short-monotonic --no-pager 2>/dev/null | tail -n 50000 | gzip > "$STATE/$id/journal-$(date -u +%H%M%S).txt.gz"
   if [[ -f $img && -e $BOOT_B && -n $want ]]; then
     sha=$(boot_b_sha "$img")
     if [[ $sha != "$want" ]]; then

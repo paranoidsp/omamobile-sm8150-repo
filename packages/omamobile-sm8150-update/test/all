@@ -42,11 +42,12 @@ EOF
 echo "snaptool \$*" >> $T/calls; exit \$(cat $T/snap-rc 2>/dev/null || echo 0)
 EOF
   printf '#!/bin/bash\necho "qbootctl $*" >> %s/calls\n' "$T" > "$T/bin/qbootctl"
+  printf '#!/bin/bash\necho "journal of this boot"\n' > "$T/bin/journalctl"
   chmod +x "$T"/bin/*
   export PATH=$T/bin:$PATH OMAMOBILE_UPDATE_TEST=1 OMAMOBILE_UPDATE_STATE=$T/snap/omamobile-update \
     OMAMOBILE_UPDATE_SNAPDIR=$T/snap OMAMOBILE_UPDATE_SNAPTOOL=snaptool OMAMOBILE_UPDATE_REBOOT="systemctl reboot" \
     OMAMOBILE_UPDATE_BOOT_B=$T/boot_b OMAMOBILE_UPDATE_CARDS=$T/cards OMAMOBILE_UPDATE_HEALTHD=$T/healthd \
-    OMAMOBILE_UPDATE_IGNORE=$T/ignore OMAMOBILE_UPDATE_WAIT_PERCENT=1 OMAMOBILE_UPDATE_QBOOTCTL=qbootctl
+    OMAMOBILE_UPDATE_IGNORE=$T/ignore OMAMOBILE_UPDATE_IGNORED=$T/ignored.d OMAMOBILE_UPDATE_WAIT_PERCENT=1 OMAMOBILE_UPDATE_QBOOTCTL=qbootctl
   S=$T/snap/omamobile-update
 }
 teardown() { rm -r -- "${T:?}"; }
@@ -93,6 +94,16 @@ setup
 echo "a 2" > "$T/pacman-changes"; "$tool" run --syu >/dev/null 2>&1
 echo "flaky.service loaded failed failed x" > "$T/failed"; echo flaky.service > "$T/ignore"
 out=$("$tool" verify 2>&1); check "ignored unit: kept" "grep -q kept $S/history" "$out"
+check "ignored unit: listed as known flaky" "grep -q 'note units: failed, known flaky, not counted: flaky.service' $S/update-*/health"
+teardown
+setup
+echo "a 2" > "$T/pacman-changes"; "$tool" run --syu >/dev/null 2>&1
+mkdir -p "$T/ignored.d"; cp "$here/../ignore.d/50-sm8150-known-flaky.conf" "$T/ignored.d/"
+printf 'omamobile-sm8150-bt-addr.service loaded failed failed x\nother.service loaded failed failed x\n' > "$T/failed"
+"$tool" verify >/dev/null 2>&1
+check "packaged ignore.d: bt-addr not counted, other.service rolls back" "grep -q 'FAIL units: newly failed other.service\$' $S/update-*/health && [[ \$(st) == rolled-back ]]" "$(cat $S/update-*/health)"
+check "rollback keeps the journal" "ls $S/update-*/journal-*.txt.gz >/dev/null 2>&1"
+check "pending readable" "[[ \$(stat -c %a $S/pending) == 644 ]]"
 teardown
 setup
 echo "a 2" > "$T/pacman-changes"; "$tool" run --syu >/dev/null 2>&1; : > "$T/cards"
