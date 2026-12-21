@@ -245,6 +245,7 @@ teardown
 
 # 6: boot-previous (R13a)
 setup
+export OMAMOBILE_UPDATE_ROOT_BORN=0
 check "previous: none -> exit 1" "! \"\$tool\" previous >/dev/null 2>&1"
 mkdir -p "$T/snap/pacman-20261220T100000Z" "$T/snap/update-20261221T080000Z" "$T/snap/pacman-20261221T090000Z"
 check "previous: the newest snapshot" "[[ \$(\"\$tool\" previous) == pacman-20261221T090000Z ]]"
@@ -261,6 +262,9 @@ mkdir -p "$S/update-20261221T080000Z"; head -c 65536 /dev/urandom > "$S/update-2
 : > "$T/calls"; out=$("$tool" boot-previous --yes --no-reboot 2>&1); rc=$?
 check "boot-previous to an update snapshot: boot_b restored, no reboot with --no-reboot" "[[ $rc == 0 ]] && cmp -s -n 65536 $T/boot_b $S/update-20261221T080000Z/boot_b.img && grep -q 'snaptool rollback update-20261221T080000Z' $T/calls && ! grep -q REBOOT $T/calls" "$out"
 echo @rollback-pacman-20261220T100000Z > "$T/rootpath"
+OMAMOBILE_UPDATE_ROOT_BORN=$(date -u -d '2026-12-21 08:30' +%s)
+check "previous: a snapshot of the root in use (taken after it was made) comes first" "[[ \$(\"\$tool\" previous) == pacman-20261221T090000Z ]]"
+OMAMOBILE_UPDATE_ROOT_BORN=0
 check "previous: nothing older -> exit 1" "! \"\$tool\" previous >/dev/null 2>&1"
 check "boot-previous: nothing older -> exit 1" "! \"\$tool\" boot-previous --yes >/dev/null 2>&1"
 echo 1 > "$T/snap-rc"; echo @omamobile > "$T/rootpath"; : > "$T/calls"
@@ -278,12 +282,12 @@ printf '#!/bin/bash\necho "notify $*" >> %s/calls\n' "$T" > "$T/bin/notify-send"
 w=$here/../recover/omamobile-boot-previous; export OMAMOBILE_BOOT_PREVIOUS_UPDATE=$tool
 check "wrapper: available" "\"\$w\" available"
 "$w" >/dev/null 2>&1
-check "wrapper: names the snapshot, then pkexec of the fixed root helper" "grep -q 'notify.*pacman-20261221T090000Z' $T/calls && grep -qx 'pkexec /usr/lib/omamobile/boot-previous' $T/calls"
+check "wrapper: a notice, then pkexec of the fixed root helper" "grep -q 'notify.*Boot previous' $T/calls && grep -qx 'pkexec /usr/lib/omamobile/boot-previous' $T/calls"
 echo 126 > "$T/pkexec-rc"; : > "$T/calls"; "$w" >/dev/null 2>&1; rc=$?
 check "wrapper: dismissed password -> 'Nothing changed', rc 126" "[[ $rc == 126 ]] && grep -q 'Nothing changed' $T/calls"
 rmdir "$T/snap/pacman-20261221T090000Z"
 check "wrapper: not available without snapshots" "! \"\$w\" available"
-unset OMAMOBILE_BOOT_PREVIOUS_UPDATE
+unset OMAMOBILE_BOOT_PREVIOUS_UPDATE OMAMOBILE_UPDATE_ROOT_BORN
 teardown
 check "polkit policy: auth_admin, fixed exec path" "python3 -c 'import xml.etree.ElementTree as E; a=E.parse(\"$here/../recover/org.omamobile.recover.policy\").getroot().find(\"action\"); assert a.find(\"defaults/allow_active\").text==\"auth_admin\" and a.find(\"defaults/allow_any\").text==\"no\" and a.find(\"annotate\").text==\"/usr/lib/omamobile/boot-previous\"'"
 

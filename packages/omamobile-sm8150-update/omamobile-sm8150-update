@@ -346,19 +346,36 @@ current_root() {
   else findmnt -no FSROOT / 2>/dev/null | sed 's|^/||'; fi
 }
 snap_ts() { [[ $1 =~ ([0-9]{8}T[0-9]{6}Z)$ ]] && echo "${BASH_REMATCH[1]}"; }
-# The snapshot to go back to: the newest update-* / pacman-* snapshot; when the root is itself a
-# rollback copy (@rollback-<snap>), the newest one older than <snap>, so each press goes one step back.
+ts_epoch() { local t=$1; date -u -d "${t:0:4}-${t:4:2}-${t:6:2} ${t:9:2}:${t:11:2}:${t:13:2}" +%s; }
+# When the root in use was made (epoch). Root: btrfs subvolume show; a user can't, and gets 0.
+root_born() {
+  [[ -n ${OMAMOBILE_UPDATE_ROOT_BORN:-} ]] && { echo "$OMAMOBILE_UPDATE_ROOT_BORN"; return; }
+  local c; c=$($BTRFS subvolume show / 2>/dev/null | sed -n 's/^[[:space:]]*Creation time:[[:space:]]*//p')
+  [[ -n $c ]] && date -d "$c" +%s 2>/dev/null || echo 0
+}
+# The snapshot to go back to (update-* / pacman-*, ordered by the UTC stamp both names end in):
+#  1. the newest one taken of the root in use (after it was made): the state before its last change;
+#  2. else, when the root is a rollback copy (@rollback-<snap>), the newest one older than <snap>, so a
+#     second boot-previous right after the first goes one step further back;
+#  3. else the newest one.
 previous_snapshot() {
-  local cur limit='' s ts best='' bestts=''
-  cur=$(current_root)
+  local cur limit='' born s ts e after='' afterts='' older='' olderts='' newest='' newestts=''
+  cur=$(current_root); born=$(root_born)
   [[ $cur =~ ^@rollback-(.+)$ ]] && limit=$(snap_ts "${BASH_REMATCH[1]}")
   for s in "$SNAP"/update-* "$SNAP"/pacman-*; do
     [[ -d $s ]] || continue
     s=${s##*/}; ts=$(snap_ts "$s") || continue
-    [[ -n $limit && ! $ts < $limit ]] && continue
-    [[ -z $bestts || $ts > $bestts ]] && { best=$s; bestts=$ts; }
+    [[ -z $newestts || $ts > $newestts ]] && { newest=$s; newestts=$ts; }
+    e=$(ts_epoch "$ts")
+    if (( born > 0 && e >= born )); then
+      [[ -z $afterts || $ts > $afterts ]] && { after=$s; afterts=$ts; }
+    elif [[ -n $limit && $ts < $limit ]]; then
+      [[ -z $olderts || $ts > $olderts ]] && { older=$s; olderts=$ts; }
+    fi
   done
-  [[ -n $best ]] && echo "$best"
+  if [[ -n $after ]]; then echo "$after"
+  elif [[ -n $limit ]]; then [[ -n $older ]] && echo "$older"
+  else [[ -n $newest ]] && echo "$newest"; fi
 }
 
 cmd_previous() {

@@ -19,9 +19,10 @@ case ${1:-} in
   "") ;;
   *) echo "omamobile-boot-previous: unknown argument $1" >&2; exit 2 ;;
 esac
-snap=$("$UPDATE" previous 2>/dev/null) || {
+"$UPDATE" previous >/dev/null 2>&1 || {
   notify-send -a "Recovery" "No snapshot to go back to" 2>/dev/null; echo "no snapshot to go back to" >&2; exit 1; }
-notify-send -a "Recovery" "Boot previous snapshot" "Going back to $snap. Enter your password to restart into it." 2>/dev/null
+# (which snapshot needs root to tell exactly: boot-previous logs it, and the history keeps it)
+notify-send -a "Recovery" "Boot previous snapshot" "Going back to the system as it was before the last change. Enter your password to restart into it." 2>/dev/null
 pkexec /usr/lib/omamobile/boot-previous && exit 0
 rc=$?
 # 126: the password dialog was dismissed; 127: not authorised
