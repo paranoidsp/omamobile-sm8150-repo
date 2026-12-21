@@ -36,6 +36,8 @@ IGNORE=${OMAMOBILE_UPDATE_IGNORE:-/etc/omamobile/update-health-ignore}
 IGNORED=${OMAMOBILE_UPDATE_IGNORED:-/usr/lib/omamobile/update-health-ignore.d}   # packaged known-flaky units
 WAIT=${OMAMOBILE_UPDATE_WAIT_PERCENT:-100}   # tests shrink every wait
 KEEP=${OMAMOBILE_UPDATE_KEEP:-3}
+KEEP_ROOTS=${OMAMOBILE_UPDATE_KEEP_ROOTS:-2}   # old roots a rollback left, kept as recovery anchors
+TOP=${OMAMOBILE_UPDATE_TOP:-/run/omamobile-sm8150-update-top}
 MAX_ATTEMPTS=3
 : "${STATE:?}" "${SNAP:?}"
 
@@ -63,7 +65,7 @@ baseline() {
 }
 
 ignored() { # unit names, one per line, # comments
-  { cat "$IGNORE" "$IGNORED"/*.conf 2>/dev/null || true; } | sed 's/#.*//; s/[[:space:]]//g' | grep -qxF "$1"
+  { cat "$IGNORE" "$IGNORED"/*.conf 2>/dev/null || true; } | sed 's/#.*//; s/[[:space:]]//g' | grep -xF -- "$1" >/dev/null
 }
 
 health() { # $1 = baseline file; prints "ok ..." / "FAIL ..." lines; returns 1 on any FAIL
@@ -111,6 +113,42 @@ prune() { # keep the newest $KEEP update snapshots; drop older boot_b copies (th
 
 boot_b_sha() { head -c "$(stat -c %s "$1")" "$BOOT_B" | sha256sum | cut -d' ' -f1; }
 
+root_path() { $BTRFS subvolume show / 2>/dev/null | awk 'NR==1{print $1}'; }
+
+# Old roots. A rollback leaves the root it moved away from on disk; each one is recorded in $STATE/retired-roots.
+# After a KEPT verdict (the current root has just proved itself) every recorded root except the newest
+# $KEEP_ROOTS is deleted. Only recorded roots, only top-level @omamobile* / @rollback-* names, never the root
+# in use: @home, @state, @snapshots, a pmOS @ and anything another tool made are never touched.
+prune_roots() {
+  local list=$STATE/retired-roots cur rel n i del=()
+  [[ -s $list ]] || return 0
+  cur=$(root_path)
+  mapfile -t roots < <(awk 'NF && !seen[$0]++' "$list")
+  local cand=()
+  for rel in "${roots[@]}"; do
+    [[ $rel != "$cur" && $rel =~ ^@(omamobile|rollback-)[A-Za-z0-9._-]*$ ]] && cand+=("$rel")
+  done
+  n=${#cand[@]}
+  for ((i = 0; i < n - KEEP_ROOTS; i++)); do del+=("${cand[i]}"); done
+  ((${#del[@]})) || return 0
+  if [[ -z ${OMAMOBILE_UPDATE_TEST:-} ]]; then
+    local dev; dev=$(findmnt -no SOURCE / | sed 's/\[.*//')
+    mkdir -p "$TOP"; mountpoint -q "$TOP" || mount -t btrfs -o subvolid=5 "$dev" "$TOP" || { log "WARNING: cannot mount the btrfs top level: old roots kept"; return 0; }
+  fi
+  local t; t=$(mktemp "$STATE/.roots.XXXXXX")
+  for rel in "${roots[@]}"; do
+    if [[ " ${del[*]} " == *" $rel "* ]]; then
+      if [[ ! -d $TOP/$rel ]] || $BTRFS subvolume delete "$TOP/$rel" >/dev/null 2>&1; then
+        log "deleted old root $rel"; hist "root-deleted $rel"; continue
+      fi
+      log "WARNING: could not delete old root $rel"
+    fi
+    echo "$rel" >> "$t"
+  done
+  mv "$t" "$list"; chmod 644 "$list"
+  [[ -n ${OMAMOBILE_UPDATE_TEST:-} ]] || umount "$TOP" 2>/dev/null || true
+}
+
 rollback() { # boot_b from the copy if it changed, / to the snapshot, reboot
   local id snap img sha want
   id=$(getp id); snap=$(getp snapshot); img=$STATE/$id/boot_b.img; want=$(getp boot_b_sha)
@@ -124,11 +162,13 @@ rollback() { # boot_b from the copy if it changed, / to the snapshot, reboot
       if [[ $sha == "$want" ]]; then log "boot_b restored (${sha:0:12})"; else log "WARNING: boot_b reads ${sha:0:12}, expected ${want:0:12}"; fi
     fi
   fi
+  local was; was=$(root_path)
   if ! $SNAPTOOL rollback "$snap" --yes; then
     log "rollback of / to $snap failed: the phone stays on the update"
     setp state rollback-failed; hist "$id rollback-failed $snap"; return 1
   fi
-  setp state rolled-back; hist "$id rolled-back to $snap"
+  [[ -n $was ]] && echo "$was" >> "$STATE/retired-roots"
+  setp state rolled-back; hist "$id rolled-back to $snap (old root $was kept)"
   log "rolled back to $snap; rebooting"
   $REBOOT
 }
@@ -228,7 +268,7 @@ cmd_verify() {
     if command -v "$QBOOTCTL" >/dev/null 2>&1; then
       $QBOOTCTL -m >/dev/null 2>&1 && log "qbootctl: this slot marked successful" || log "WARNING: qbootctl -m failed"
     fi
-    prune; exit 0
+    prune; prune_roots; exit 0
   fi
   log "$id failed the health check: rolling back"; hist "$id failed: $(grep '^FAIL' <<<"$out" | paste -sd';' -)"
   rollback; exit 1

@@ -32,7 +32,12 @@ rollback keeps it), including the journal of a boot that was rolled back
 (`/var/log` is part of `/` and goes back with it).
 
 After a rollback the previous root subvolume stays on disk as a recovery
-anchor (`btrfs subvolume list /`); nothing deletes it.
+anchor and is recorded in `/.snapshots/omamobile-update/retired-roots`. After a
+**kept** verdict (never after a failed one) every recorded old root except the
+newest `OMAMOBILE_UPDATE_KEEP_ROOTS` (default 2) is deleted. Only recorded roots
+with a top-level `@omamobile*` or `@rollback-*` name are candidates, and never
+the root in use, so `@home`, `@state`, `@snapshots` and subvolumes other tools
+made are never touched.
 
 Offline tests: `test/all`. `test/drill-broken` is the never-published package
 used for the rollback drill.

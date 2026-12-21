@@ -34,6 +34,7 @@ EOF
 #!/bin/bash
 echo "btrfs \$*" >> $T/calls
 [[ \$2 == snapshot ]] && mkdir -p "\${@: -1}"
+[[ \$2 == show && \$3 == / ]] && cat $T/rootpath
 [[ \$2 == delete ]] && rmdir "\$3"
 exit 0
 EOF
@@ -47,8 +48,9 @@ EOF
   export PATH=$T/bin:$PATH OMAMOBILE_UPDATE_TEST=1 OMAMOBILE_UPDATE_STATE=$T/snap/omamobile-update \
     OMAMOBILE_UPDATE_SNAPDIR=$T/snap OMAMOBILE_UPDATE_SNAPTOOL=snaptool OMAMOBILE_UPDATE_REBOOT="systemctl reboot" \
     OMAMOBILE_UPDATE_BOOT_B=$T/boot_b OMAMOBILE_UPDATE_CARDS=$T/cards OMAMOBILE_UPDATE_HEALTHD=$T/healthd \
-    OMAMOBILE_UPDATE_IGNORE=$T/ignore OMAMOBILE_UPDATE_IGNORED=$T/ignored.d OMAMOBILE_UPDATE_WAIT_PERCENT=1 OMAMOBILE_UPDATE_QBOOTCTL=qbootctl
-  S=$T/snap/omamobile-update
+    OMAMOBILE_UPDATE_IGNORE=$T/ignore OMAMOBILE_UPDATE_IGNORED=$T/ignored.d OMAMOBILE_UPDATE_WAIT_PERCENT=1 OMAMOBILE_UPDATE_QBOOTCTL=qbootctl \
+    OMAMOBILE_UPDATE_TOP=$T/top
+  S=$T/snap/omamobile-update; echo @omamobile > "$T/rootpath"; mkdir -p "$T/top/@omamobile"
 }
 teardown() { rm -r -- "${T:?}"; }
 st() { sed -n "s/^state=//p" "$S/pending" 2>/dev/null; }
@@ -177,6 +179,23 @@ for i in 1 2 3 4; do mkdir -p "$T/snap/update-2026010${i}T000000Z" "$S/update-20
 echo "a 2" > "$T/pacman-changes"; "$tool" run --syu >/dev/null 2>&1; "$tool" verify >/dev/null 2>&1
 check "prune: 3 snapshots left, old boot_b copies gone, records kept" \
   "[[ \$(ls -d $T/snap/update-* | wc -l) == 3 && ! -e $S/update-20260101T000000Z/boot_b.img && -d $S/update-20260101T000000Z ]]"
+teardown
+
+# 8: old roots: a rollback records the root it left; a kept verdict deletes all but the newest 2 recorded
+setup
+echo "a 2" > "$T/pacman-changes"; "$tool" run --syu >/dev/null 2>&1; : > "$T/cards"; "$tool" verify >/dev/null 2>&1
+check "rollback records the old root" "grep -qx @omamobile $S/retired-roots && grep -q 'old root @omamobile kept' $S/history"
+check "a failed verdict deletes no root" "[[ -d $T/top/@omamobile ]] && ! grep -q 'subvolume delete $T/top' $T/calls"
+teardown
+setup
+for r in @omamobile @rollback-u1 @rollback-u2 @rollback-u3 @rollback-u4 @home; do mkdir -p "$T/top/$r"; done
+printf '@omamobile\n@rollback-u1\n@home\n@rollback-u2\n@rollback-u4\n@rollback-u3\n' > "$S/retired-roots" 2>/dev/null || { mkdir -p "$S"; printf '@omamobile\n@rollback-u1\n@home\n@rollback-u2\n@rollback-u4\n@rollback-u3\n' > "$S/retired-roots"; }
+echo @rollback-u4 > "$T/rootpath"
+echo "a 2" > "$T/pacman-changes"; "$tool" run --syu >/dev/null 2>&1; "$tool" verify >/dev/null 2>&1
+check "kept: oldest recorded roots deleted" "[[ ! -d $T/top/@omamobile && ! -d $T/top/@rollback-u1 ]]" "$(ls $T/top; cat $S/retired-roots)"
+check "kept: newest 2 recorded (not current) kept, current kept" "[[ -d $T/top/@rollback-u2 && -d $T/top/@rollback-u3 && -d $T/top/@rollback-u4 ]]" "$(ls $T/top)"
+check "kept: unrecognised names never deleted" "[[ -d $T/top/@home ]] && grep -qx @home $S/retired-roots"
+check "kept: deletions in the history, list updated" "grep -q 'root-deleted @omamobile' $S/history && ! grep -qx @rollback-u1 $S/retired-roots"
 teardown
 
 echo "$pass passed, $fail failed"; ((fail == 0))
