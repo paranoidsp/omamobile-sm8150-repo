@@ -53,6 +53,10 @@ rollback)
   rel=$(btrfs subvolume show "$SNAP/$name" | awk 'NR==1{print $1}')
   new=@rollback-$name
   btrfs subvolume snapshot "$top/$rel" "$top/$new" >/dev/null
+  # A pacman-* snapshot is taken by the PreTransaction hook while pacman holds its lock: the copy
+  # would boot with a stale /var/lib/pacman/db.lck and every pacman call would refuse ("unable to
+  # lock database"; R13a drill on the OP7, 2026-12-21). No pacman runs in a root that isn't booted.
+  rm -f -- "$top/$new/var/lib/pacman/db.lck"
   id=$(btrfs subvolume show "$top/$new" | awk '/Subvolume ID:/{print $3}')
   btrfs subvolume set-default "$id" "$top"
   log "default subvolume is now $new (id $id): reboot to use it; undo with 'btrfs subvolume set-default <old id> /'"

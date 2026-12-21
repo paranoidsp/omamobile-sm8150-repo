@@ -3,7 +3,7 @@
 # with /.snapshots mounted (the mobile-os layout). Rollback = boot that snapshot (see the README).
 pkgname=omamobile-sm8150-snapshot
 pkgver=0.1.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Read-only btrfs snapshot of / before each pacman transaction (keeps the newest 5), with rollback"
 arch=(any)
 url="https://github.com/paranoidsp/omamobile-sm8150-repo"
