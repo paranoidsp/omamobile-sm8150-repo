@@ -198,4 +198,49 @@ check "kept: unrecognised names never deleted" "[[ -d $T/top/@home ]] && grep -q
 check "kept: deletions in the history, list updated" "grep -q 'root-deleted @omamobile' $S/history && ! grep -qx @rollback-u1 $S/retired-roots"
 teardown
 
+# 4: begin/commit around someone else's update (the shell's update sheet)
+setup
+out=$("$tool" commit --rc 0 2>&1); rc=$?
+check "commit without begin: no-op exit 0" "[[ $rc == 0 && ! -f $S/pending ]] && ! grep -q 'snapshot' $T/calls" "$out"
+"$tool" begin >/dev/null 2>&1
+check "begin: snapshot + boot_b copy, state upgrading, mode external, no pacman" "grep -q 'btrfs subvolume snapshot -r /' $T/calls && ls $S/update-*/boot_b.img >/dev/null && [[ \$(st) == upgrading ]] && grep -qx mode=external $S/pending && ! grep -qE '^pacman -(Syu|U)' $T/calls" "$(cat $T/calls)"
+out=$("$tool" begin 2>&1); rc=$?
+check "begin twice: refused" "[[ $rc != 0 ]]" "$out"
+out=$("$tool" commit --rc 0 2>&1); rc=$?
+check "commit, nothing changed: snapshot dropped, nothing pending" "[[ $rc == 0 && ! -f $S/pending ]] && grep -q 'nothing' $S/history && grep -q 'subvolume delete' $T/calls" "$out"
+"$tool" begin >/dev/null 2>&1; echo "a 2" > "$T/installed"; : > "$T/calls"
+out=$("$tool" commit --rc 0 2>&1); rc=$?
+check "commit, changed: pending-reboot, no reboot by default" "[[ $rc == 0 && \$(st) == pending-reboot ]] && ! grep -q REBOOT $T/calls" "$out"
+out=$("$tool" verify 2>&1)
+check "commit, changed: next boot keeps a healthy update" "grep -q kept $S/history && [[ ! -f $S/pending ]]" "$out"
+teardown
+setup
+"$tool" begin >/dev/null 2>&1; echo "a 2" > "$T/installed"; : > "$T/calls"
+out=$("$tool" commit --rc 1 2>&1); rc=$?
+check "commit --rc 1 after a change: exit 1, failed-changed, no reboot now" "[[ $rc == 1 && \$(st) == failed-changed ]] && ! grep -qE 'REBOOT|snaptool' $T/calls" "$out"
+out=$("$tool" verify 2>&1); rc=$?
+check "failed-changed: the next boot rolls back" "[[ $rc == 1 ]] && grep -q 'snaptool rollback' $T/calls && [[ \$(st) == rolled-back ]]" "$out"
+teardown
+setup
+"$tool" begin >/dev/null 2>&1; echo "a 2" > "$T/installed"; : > "$T/calls"
+"$tool" verify >/dev/null 2>&1
+check "begin without commit (the update died): the next boot rolls back" "grep -q 'snaptool rollback' $T/calls && grep -q interrupted $S/history"
+teardown
+setup
+"$tool" begin >/dev/null 2>&1; echo "a 2" > "$T/installed"; : > "$T/calls"
+"$tool" commit --rc 0 --reboot >/dev/null 2>&1
+check "commit --reboot: reboots" "grep -q REBOOT $T/calls"
+teardown
+
+# 5: --ignore reaches pacman -Syu; status --json
+setup
+"$tool" run --syu --ignore mesa --ignore foo --no-reboot >/dev/null 2>&1
+check "run --ignore: passed to pacman -Syu" "grep -q '^pacman -Syu --noconfirm --ignore mesa --ignore foo' $T/calls" "$(cat $T/calls)"
+echo "a 2" > "$T/pacman-changes"; "$tool" run --syu --no-reboot >/dev/null 2>&1
+out=$("$tool" status --json)
+check "status --json: pending and last" "python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d[\"pending\"][\"state\"]==\"pending-reboot\" and \"start syu\" in d[\"last\"], d' '$out'" "$out"
+"$tool" verify >/dev/null 2>&1; out=$("$tool" status --json)
+check "status --json: nothing pending after the verdict" "python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d[\"pending\"] is None and \"kept\" in d[\"last\"], d' '$out'" "$out"
+teardown
+
 echo "$pass passed, $fail failed"; ((fail == 0))

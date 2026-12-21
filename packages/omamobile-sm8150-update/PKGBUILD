@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Update the phone, check it after the reboot, keep the update or roll it back on its own.
 pkgname=omamobile-sm8150-update
-pkgver=0.1.0
-pkgrel=4
+pkgver=0.2.0
+pkgrel=1
 pkgdesc="Snapshot, update, reboot, health check, then keep or roll back unattended"
 arch=(any)
 url="https://github.com/paranoidsp/omamobile-sm8150-repo"
@@ -20,6 +20,8 @@ package() {
   install -Dm755 "$startdir/omamobile-sm8150-update" "$pkgdir/usr/bin/omamobile-sm8150-update"
   install -Dm644 "$startdir/omamobile-sm8150-update-verify.service" "$pkgdir/usr/lib/systemd/system/omamobile-sm8150-update-verify.service"
   install -dm755 "$pkgdir/usr/lib/omamobile/update-health.d"
+  # the device-neutral name omamobile-omarchy's update (the shell's update sheet) looks for: begin/commit
+  ln -s /usr/bin/omamobile-sm8150-update "$pkgdir/usr/lib/omamobile/update-guard"
   install -Dm644 "$startdir/ignore.d/50-sm8150-known-flaky.conf" "$pkgdir/usr/lib/omamobile/update-health-ignore.d/50-sm8150-known-flaky.conf"
   install -Dm644 "$startdir/../../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

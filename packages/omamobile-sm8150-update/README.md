@@ -3,9 +3,17 @@
 
 An update the phone keeps only if it comes back healthy.
 
-    sudo omamobile-sm8150-update run              # pacman -Syu
-    sudo omamobile-sm8150-update run --files DIR  # pacman -U DIR/*.pkg.tar.zst (a release archive, a drill)
-    omamobile-sm8150-update status                # pending update and history
+    sudo omamobile-sm8150-update run [--ignore PKG]  # pacman -Syu (tools/fleet update)
+    sudo omamobile-sm8150-update run --files DIR     # pacman -U DIR/*.pkg.tar.zst (a release archive, a drill)
+    sudo omamobile-sm8150-update begin               # around someone else's update (the shell's update
+    sudo omamobile-sm8150-update commit --rc N       #   sheet: omamobile-omarchy calls /usr/lib/omamobile/update-guard)
+    omamobile-sm8150-update status [--json]          # pending update and history
+
+`begin` and `commit` give the same protection to Omarchy's own update (its pacman guard, conflict handler and
+migrations run unchanged between them): `begin` takes the baseline, the boot_b copy and the snapshot;
+`commit` drops the snapshot when nothing changed, leaves the update pending for the next boot's health check
+when it did, and marks it for rollback at the next boot when the update failed after changing packages. A
+`begin` that never gets its `commit` (the update died, the phone lost power) is rolled back at the next boot.
 
 `run` records a baseline (failed units, sound card, sshd, Hyprland), copies
 `boot_b`, takes a read-only btrfs snapshot `/.snapshots/update-<UTC>`, runs
