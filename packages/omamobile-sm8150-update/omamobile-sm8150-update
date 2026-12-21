@@ -98,6 +98,7 @@ ignored() { # unit names, one per line, # comments
 
 health() { # $1 = baseline file; prints "ok ..." / "FAIL ..." lines; returns 1 on any FAIL
   local b=$1 bad=0 st f i
+  wsecs() { ((bad)) && echo 1 || secs "$1"; } # once a part FAILed the verdict is rollback: later parts are checked without waiting
   bv() { sed -n "s/^$1=//p" "$b" 2>/dev/null | tail -n1; }
   st=$(timeout "$(secs 300)" $SYSTEMCTL is-system-running --wait 2>/dev/null); st=${st:-unknown}
   case $st in running|degraded) echo "ok boot: $st" ;; *) echo "FAIL boot: system state $st"; bad=1 ;; esac
@@ -109,25 +110,29 @@ health() { # $1 = baseline file; prints "ok ..." / "FAIL ..." lines; returns 1 o
   done < <(failed_units)
   ((${#known[@]})) && echo "note units: failed, known flaky, not counted: ${known[*]}"
   if ((${#new[@]})); then echo "FAIL units: newly failed ${new[*]}"; bad=1; else echo "ok units: no newly failed unit"; fi
+  local nogpu=0
+  if [[ $(bv gpu) == 1 ]]; then
+    for ((i = 0; i < $(wsecs 60); i++)); do gpu && break; sleep 1; done
+    if gpu; then echo "ok gpu: render node present"; else echo "FAIL gpu: no $DRI/renderD* (there was one before: GPU driver missing)"; bad=1; nogpu=1; fi
+  fi
+  # no render node already decided it: don't spend 2 more minutes waiting for Hyprland to open one
+  if [[ $(bv hypr_gpu) == 1 && $nogpu == 1 ]]; then
+    echo "FAIL gpu: Hyprland holds no render node (none exists)"
+  elif [[ $(bv hypr_gpu) == 1 ]]; then
+    for ((i = 0; i < $(wsecs 120); i++)); do hypr_gpu && break; sleep 1; done
+    if hypr_gpu; then echo "ok gpu: Hyprland renders on the GPU"; else echo "FAIL gpu: Hyprland holds no render node (it did before: software rendering)"; bad=1; fi
+  fi
   if [[ $(bv card) == 1 ]]; then
-    for ((i = 0; i < $(secs 150); i++)); do (( $(ncards) > 0 )) && break; sleep 1; done
+    for ((i = 0; i < $(wsecs 150); i++)); do (( $(ncards) > 0 )) && break; sleep 1; done
     if (( $(ncards) > 0 )); then echo "ok sound: card present"; else echo "FAIL sound: no sound card (there was one before)"; bad=1; fi
   fi
   if [[ $(bv sshd) == 1 ]]; then
-    for ((i = 0; i < $(secs 60); i++)); do active sshd.service && break; sleep 1; done
+    for ((i = 0; i < $(wsecs 60); i++)); do active sshd.service && break; sleep 1; done
     if active sshd.service; then echo "ok sshd: active"; else echo "FAIL sshd: not active (it was before)"; bad=1; fi
   fi
   if [[ $(bv hyprland) == 1 ]]; then
-    for ((i = 0; i < $(secs 120); i++)); do hypr && break; sleep 1; done
+    for ((i = 0; i < $(wsecs 120); i++)); do hypr && break; sleep 1; done
     if hypr; then echo "ok session: Hyprland running"; else echo "FAIL session: Hyprland not running (it was before)"; bad=1; fi
-  fi
-  if [[ $(bv gpu) == 1 ]]; then
-    for ((i = 0; i < $(secs 60); i++)); do gpu && break; sleep 1; done
-    if gpu; then echo "ok gpu: render node present"; else echo "FAIL gpu: no $DRI/renderD* (there was one before: GPU driver missing)"; bad=1; fi
-  fi
-  if [[ $(bv hypr_gpu) == 1 ]]; then
-    for ((i = 0; i < $(secs 120); i++)); do hypr_gpu && break; sleep 1; done
-    if hypr_gpu; then echo "ok gpu: Hyprland renders on the GPU"; else echo "FAIL gpu: Hyprland holds no render node (it did before: software rendering)"; bad=1; fi
   fi
   if [[ -d $HEALTHD ]]; then
     for f in "$HEALTHD"/*; do
