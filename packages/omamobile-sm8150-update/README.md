@@ -15,14 +15,14 @@ migrations run unchanged between them): `begin` takes the baseline, the boot_b c
 when it did, and marks it for rollback at the next boot when the update failed after changing packages. A
 `begin` that never gets its `commit` (the update died, the phone lost power) is rolled back at the next boot.
 
-`run` records a baseline (failed units, sound card, sshd, Hyprland), copies
+`run` records a baseline (failed units, sound card, GPU render node and whether Hyprland renders on it, sshd, Hyprland), copies
 `boot_b`, takes a read-only btrfs snapshot `/.snapshots/update-<UTC>`, runs
 pacman and reboots. At the next boot `omamobile-sm8150-update-verify.service`
 runs the health gate against that baseline:
 
 - pass: the update is kept, `qbootctl -m` marks the slot successful, old
   update snapshots beyond the newest 3 are pruned;
-- fail (a newly failed unit, a lost sound card, sshd or Hyprland, a failing
+- fail (a newly failed unit, a lost sound card, GPU render node, GPU rendering, sshd or Hyprland, a failing
   `/usr/lib/omamobile/update-health.d/*` check, a boot that never finishes),
   pacman failing half-way, a boot during the upgrade, or 3 boots without a
   verdict: `boot_b` is restored from the copy if it changed, a writable copy of
