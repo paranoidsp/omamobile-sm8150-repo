@@ -31,7 +31,9 @@
 # (is-system-running running|degraded); no failed unit that was not failed before (minus the names in
 # /etc/omamobile/update-health-ignore and /usr/lib/omamobile/update-health-ignore.d/*: units that fail at
 # some boots whatever the update, each with its open regression); a sound card if there was one (150 s: the OP7 card guard's own
-# reboot fits); sshd active if it was; Hyprland running if it was; every executable in
+# reboot fits); the GPU render node if there was one, and Hyprland holding it open if it did (a kernel without the
+# GPU still starts Hyprland on simpledrm: the R13 OTA drill kept such a kernel, 2026-12-21); sshd active if it was;
+# Hyprland running if it was; every executable in
 # /usr/lib/omamobile/update-health.d exits 0.
 set -uo pipefail
 STATE=${OMAMOBILE_UPDATE_STATE:-/.snapshots/omamobile-update}
@@ -44,6 +46,8 @@ REBOOT=${OMAMOBILE_UPDATE_REBOOT:-systemctl reboot}
 QBOOTCTL=${OMAMOBILE_UPDATE_QBOOTCTL:-qbootctl}
 BOOT_B=${OMAMOBILE_UPDATE_BOOT_B:-/dev/disk/by-partlabel/boot_b}
 CARDS=${OMAMOBILE_UPDATE_CARDS:-/proc/asound/cards}
+DRI=${OMAMOBILE_UPDATE_DRI:-/dev/dri}
+PROC=${OMAMOBILE_UPDATE_PROC:-/proc}
 HEALTHD=${OMAMOBILE_UPDATE_HEALTHD:-/usr/lib/omamobile/update-health.d}
 IGNORE=${OMAMOBILE_UPDATE_IGNORE:-/etc/omamobile/update-health-ignore}
 IGNORED=${OMAMOBILE_UPDATE_IGNORED:-/usr/lib/omamobile/update-health-ignore.d}   # packaged known-flaky units
@@ -69,11 +73,22 @@ ncards() { grep -cE '^ *[0-9]+ \[' "$CARDS" 2>/dev/null; true; }
 failed_units() { $SYSTEMCTL --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | sort -u; }
 active() { [[ $($SYSTEMCTL is-active "$1" 2>/dev/null) == active ]]; }
 hypr() { pgrep -x Hyprland >/dev/null 2>&1; }
+gpu() { compgen -G "$DRI/renderD*" >/dev/null; }
+# Hyprland renders on the GPU: one of its open files is a render node (root reads another user's fds)
+hypr_gpu() {
+  local p f
+  for p in $(pgrep -x Hyprland 2>/dev/null); do
+    for f in "$PROC/$p"/fd/*; do [[ $(readlink "$f" 2>/dev/null) == */dri/renderD* ]] && return 0; done
+  done
+  return 1
+}
 
 baseline() {
   echo "card=$( (( $(ncards) > 0 )) && echo 1 || echo 0)"
   echo "sshd=$(active sshd.service && echo 1 || echo 0)"
   echo "hyprland=$(hypr && echo 1 || echo 0)"
+  echo "gpu=$(gpu && echo 1 || echo 0)"
+  echo "hypr_gpu=$(hypr_gpu && echo 1 || echo 0)"
   echo "failed=$(failed_units | paste -sd, -)"
 }
 
@@ -105,6 +120,14 @@ health() { # $1 = baseline file; prints "ok ..." / "FAIL ..." lines; returns 1 o
   if [[ $(bv hyprland) == 1 ]]; then
     for ((i = 0; i < $(secs 120); i++)); do hypr && break; sleep 1; done
     if hypr; then echo "ok session: Hyprland running"; else echo "FAIL session: Hyprland not running (it was before)"; bad=1; fi
+  fi
+  if [[ $(bv gpu) == 1 ]]; then
+    for ((i = 0; i < $(secs 60); i++)); do gpu && break; sleep 1; done
+    if gpu; then echo "ok gpu: render node present"; else echo "FAIL gpu: no $DRI/renderD* (there was one before: GPU driver missing)"; bad=1; fi
+  fi
+  if [[ $(bv hypr_gpu) == 1 ]]; then
+    for ((i = 0; i < $(secs 120); i++)); do hypr_gpu && break; sleep 1; done
+    if hypr_gpu; then echo "ok gpu: Hyprland renders on the GPU"; else echo "FAIL gpu: Hyprland holds no render node (it did before: software rendering)"; bad=1; fi
   fi
   if [[ -d $HEALTHD ]]; then
     for f in "$HEALTHD"/*; do

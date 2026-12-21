@@ -49,7 +49,7 @@ EOF
     OMAMOBILE_UPDATE_SNAPDIR=$T/snap OMAMOBILE_UPDATE_SNAPTOOL=snaptool OMAMOBILE_UPDATE_REBOOT="systemctl reboot" \
     OMAMOBILE_UPDATE_BOOT_B=$T/boot_b OMAMOBILE_UPDATE_CARDS=$T/cards OMAMOBILE_UPDATE_HEALTHD=$T/healthd \
     OMAMOBILE_UPDATE_IGNORE=$T/ignore OMAMOBILE_UPDATE_IGNORED=$T/ignored.d OMAMOBILE_UPDATE_WAIT_PERCENT=1 OMAMOBILE_UPDATE_QBOOTCTL=qbootctl \
-    OMAMOBILE_UPDATE_TOP=$T/top
+    OMAMOBILE_UPDATE_TOP=$T/top OMAMOBILE_UPDATE_DRI=$T/dri OMAMOBILE_UPDATE_PROC=$T/proc
   S=$T/snap/omamobile-update; echo @omamobile > "$T/rootpath"; mkdir -p "$T/top/@omamobile"
 }
 teardown() { rm -r -- "${T:?}"; }
@@ -290,5 +290,24 @@ check "wrapper: not available without snapshots" "! \"\$w\" available"
 unset OMAMOBILE_BOOT_PREVIOUS_UPDATE OMAMOBILE_UPDATE_ROOT_BORN
 teardown
 check "polkit policy: auth_admin, fixed exec path" "python3 -c 'import xml.etree.ElementTree as E; a=E.parse(\"$here/../recover/org.omamobile.recover.policy\").getroot().find(\"action\"); assert a.find(\"defaults/allow_active\").text==\"auth_admin\" and a.find(\"defaults/allow_any\").text==\"no\" and a.find(\"annotate\").text==\"/usr/lib/omamobile/boot-previous\"'"
+
+# GPU: a kernel without the GPU driver brings Hyprland up on simpledrm; the gate must not keep it (R13 drill 2026-12-21)
+setup
+mkdir -p "$T/dri" "$T/proc/4242/fd"; touch "$T/dri/renderD128"; ln -s /dev/dri/renderD128 "$T/proc/4242/fd/9"
+printf '#!/bin/bash\n[[ $* == "-x Hyprland" ]] && { echo 4242; exit 0; }; exit 1\n' > "$T/bin/pgrep"; chmod +x "$T/bin/pgrep"
+echo "a 2" > "$T/pacman-changes"
+"$tool" run --syu >/dev/null 2>&1
+check "gpu: baseline records the render node and Hyprland on it" "grep -qx gpu=1 $S/update-*/baseline && grep -qx hypr_gpu=1 $S/update-*/baseline" "$(cat $S/update-*/baseline 2>/dev/null)"
+rm "$T/dri/renderD128"; ln -sfn /dev/dri/card0 "$T/proc/4242/fd/9"; : > "$T/calls"
+out=$("$tool" verify 2>&1); rc=$?
+check "gpu: no render node after the update -> rolled back" "[[ $rc != 0 ]] && grep -q 'FAIL gpu: no' <<<\"\$out\" && grep -q 'FAIL gpu: Hyprland holds no render node' <<<\"\$out\" && grep -q snaptool $T/calls" "$out"
+teardown
+setup
+mkdir -p "$T/dri" "$T/proc/4242/fd"; touch "$T/dri/renderD128"; ln -s /dev/dri/renderD128 "$T/proc/4242/fd/9"
+printf '#!/bin/bash\n[[ $* == "-x Hyprland" ]] && { echo 4242; exit 0; }; exit 1\n' > "$T/bin/pgrep"; chmod +x "$T/bin/pgrep"
+echo "a 2" > "$T/pacman-changes"; "$tool" run --syu >/dev/null 2>&1; : > "$T/calls"
+out=$("$tool" verify 2>&1); rc=$?
+check "gpu: render node and Hyprland on it after the update -> kept" "[[ $rc == 0 ]] && grep -q 'ok gpu: Hyprland renders on the GPU' <<<\"\$out\" && ! grep -q snaptool $T/calls" "$out"
+teardown
 
 echo "$pass passed, $fail failed"; ((fail == 0))
