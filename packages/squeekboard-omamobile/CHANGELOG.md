@@ -4,6 +4,7 @@
 
 - Autocorrect changes a word only when it is almost certainly a slip. Names, technical words and British spelling are left alone; other guesses are offered in the suggestion row.
 - Tapping a suggestion and then Space no longer leaves two spaces, and a full stop or comma goes right after the word.
+- A thumb that rolls onto the next key while pressing no longer types that one too. On Space this also put in extra spaces.
 - Fast typing in Chromium and the Claude app no longer garbles the text around a correction.
 - Typing long or unusual words no longer makes the keyboard lag.
 - Common misspellings (recieve, seperate, teh) are always fixed.
