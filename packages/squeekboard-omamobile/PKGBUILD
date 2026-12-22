@@ -42,9 +42,8 @@
 #    next one, never dropped); gsettings contractions, capitalize-i.
 #  - 45-squeekboard.toml: the Keyboard settings page entries (omamobile-settings
 #    settings.d + its generic gsettings backend, 0.2.0-9 or later).
-# Source tree with history: ~/locker/src/squeekboard on daresso (not pushed
-# anywhere), branch kilo/contractions; applying 0001-0017 to v1.43.1
-# reproduces it.
+# Source tree with history: https://github.com/paranoidsp/squeekboard, branch
+# kilo/contractions; applying 0001-0017 to v1.43.1 reproduces it.
 
 pkgname=squeekboard-omamobile
 _pkgname=squeekboard
