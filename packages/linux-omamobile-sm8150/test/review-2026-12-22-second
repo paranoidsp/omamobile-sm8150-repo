@@ -1,0 +1,21 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Failing test from the second review of 2026-12-22. Not called by test/all. No root, no phone.
+# An upgrade rN -> rN+1 with anything unowned left in /usr/lib/modules/rN (an empty updates/ is enough).
+set -uo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." || exit 2
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+old=7.0.0-sm8150-omamobile-r17 new=7.0.0-sm8150-omamobile-r18
+m=$t/modules; s=$t/share; mkdir -p "$m/$old/kernel" "$m/$old/updates" "$s/guacamoleb" "$t/state" "$t/bin"
+echo ko > "$m/$old/kernel/wifi.ko"; echo dep > "$m/$old/modules.dep"; : > "$m/$old/modules.order"
+echo "$old" > "$s/kernel.release"
+printf '#!/bin/bash\necho %s\n' "$old" > "$t/bin/uname"; chmod +x "$t/bin/uname"; export PATH=$t/bin:$PATH
+( . ./linux-omamobile-sm8150.install; OMA_MODULES=$m OMA_SHARE=$s pre_upgrade )
+[[ -f $m/.omamobile-keep/$old/kernel/wifi.ko ]] || { echo "not ok - setup: pre_upgrade kept nothing"; exit 1; }
+# pacman removes its own files; kmod's 60-depmod.hook then removes the depmod files and does rmdir --ignore-fail-on-non-empty
+rm -r "$m/$old/kernel" "$m/$old/modules.order" "$m/$old/modules.dep"; rmdir --ignore-fail-on-non-empty "$m/$old"
+mkdir -p "$m/$new"; : > "$m/$new/modules.dep"; echo "$new" > "$s/kernel.release"
+OMA_TESTING=1 OMA_SHARE=$s OMA_MODULES=$m OMA_STAGE_DIR=$t/boot OMA_STATE_DIR=$t/state OMA_CONF=$t/conf OMA_COMPAT_FILE=$t/compat \
+  OMA_CMDLINE_FILE=$t/cmdline OMA_BOOT_DEV=$t/boot_b OMA_FILL=/nonexistent bash bin/omamobile-sm8150-boot-update hook > "$t/out" 2>&1
+if [[ -f $m/$old/kernel/wifi.ko ]]; then echo "ok - the running kernel keeps its modules although updates/ was left behind"
+else echo "not ok - the running kernel keeps its modules although updates/ was left behind: $(find "$m" -mindepth 1 | sed "s|$m/||" | xargs)"; exit 1; fi

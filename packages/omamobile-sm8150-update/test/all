@@ -66,7 +66,7 @@ EOF
   chmod +x "$T"/bin/*
   export PATH=$T/bin:$PATH OMAMOBILE_UPDATE_TEST=1 OMAMOBILE_UPDATE_STATE=$T/snap/omamobile-update \
     OMAMOBILE_UPDATE_SNAPDIR=$T/snap OMAMOBILE_UPDATE_SNAPTOOL=snaptool OMAMOBILE_UPDATE_REBOOT="systemctl reboot" \
-    OMAMOBILE_UPDATE_BOOT_B=$T/boot_b OMAMOBILE_UPDATE_WRITING=$T/writing-boot_b OMAMOBILE_UPDATE_CARDS=$T/cards OMAMOBILE_UPDATE_HEALTHD=$T/healthd \
+    OMAMOBILE_UPDATE_BOOT_B=$T/boot_b OMAMOBILE_UPDATE_WRITING=$T/writing-boot_b OMAMOBILE_UPDATE_INHIBIT= OMAMOBILE_UPDATE_CARDS=$T/cards OMAMOBILE_UPDATE_HEALTHD=$T/healthd \
     OMAMOBILE_UPDATE_IGNORE=$T/ignore OMAMOBILE_UPDATE_IGNORED=$T/ignored.d OMAMOBILE_UPDATE_WAIT_PERCENT=1 OMAMOBILE_UPDATE_QBOOTCTL=qbootctl \
     OMAMOBILE_UPDATE_TOP=$T/top OMAMOBILE_UPDATE_DRI=$T/dri OMAMOBILE_UPDATE_PROC=$T/proc
   S=$T/snap/omamobile-update; echo @omamobile > "$T/rootpath"; mkdir -p "$T/top/@omamobile"
@@ -178,11 +178,29 @@ broken; touch "$T/dd-lies"; out=$("$tool" verify 2>&1); rc=$?
 check "boot_b: reads back wrong every time: no restart" "[[ $rc != 0 ]] && stayed" "$out"
 teardown
 broken; printf X | /usr/bin/dd of="$(echo "$S"/update-*/boot_b.img)" bs=1 seek=9 conv=notrunc status=none; out=$("$tool" verify 2>&1)
-check "boot_b: a damaged copy is not written over it, no restart" "stayed && ! grep -qx 'write boot_b' $T/calls && cmp -s $T/boot_b $T/boot_b.new" "$out"
+check "boot_b: a damaged copy is not written over it, no restart" "! grep -qE 'REBOOT|snaptool' $T/calls && ! grep -qx 'write boot_b' $T/calls && cmp -s $T/boot_b $T/boot_b.new" "$out"
+check "boot_b: it started this system, so it stays, and nobody is told not to restart" "[[ ! -e $S/pending ]] && ! grep -q 'DO NOT RESTART' $T/calls && grep -q 'wall .*can be restarted' $T/calls && grep -q 'stays (boot_b copy lost)' $S/history" "$(cat "$T/calls")"
 teardown
 broken; rm "$S"/update-*/boot_b.img; out=$("$tool" verify 2>&1)
-check "boot_b: changed and no copy: no restart" "stayed" "$out"
+check "boot_b: changed and no copy: no restart, it stays" "! grep -qE 'REBOOT|snaptool' $T/calls && [[ ! -e $S/pending ]]" "$out"
 teardown
+broken; rm "$S"/update-*/boot_b.img; touch "$T/writing-boot_b"; out=$("$tool" verify 2>&1)
+check "boot_b: no copy and a write that never finished: do not restart" "stayed" "$out"
+teardown
+# the lock against a restart: there before the first write, still there for the last retry, gone afterwards
+cat > "$here/.inh.$$" <<'EOF'
+#!/bin/bash
+trap 'echo unlock >> "$CALLS"; kill $c 2>/dev/null; exit' TERM
+echo lock >> "$CALLS"; "$@" & c=$!; wait
+EOF
+chmod +x "$here/.inh.$$"
+broken; echo 2 > "$T/dd-fails"; out=$(CALLS=$T/calls OMAMOBILE_UPDATE_INHIBIT="$here/.inh.$$" "$tool" verify 2>&1); sleep 0.2
+order=$(grep -xE 'lock|unlock|write boot_b' "$T/calls" | paste -sd,)
+check "boot_b: a restart is held off from the first write to the last retry" "[[ '$order' == 'lock,write boot_b,write boot_b,write boot_b,unlock' ]]" "$order"
+teardown
+broken; echo 2 > "$T/dd-fails"; out=$(OMAMOBILE_UPDATE_INHIBIT=/bin/false "$tool" verify 2>&1)
+check "boot_b: without logind it is written all the same" "same && [[ \$(st) == rolled-back ]]" "$out"
+teardown; rm -f "$here/.inh.$$"
 # the kernel package's hook could not finish boot_b (its marker is there), pacman said 0
 half() { setup; orig=$(sha256sum < "$T/boot_b"); echo "a 2" > "$T/pacman-changes"
   sed -i "2i [[ \$1 == -Syu ]] && { touch $T/writing-boot_b; head -c 65536 /dev/urandom > $T/boot_b; }" "$T/bin/pacman"; }

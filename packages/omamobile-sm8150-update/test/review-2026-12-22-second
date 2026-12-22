@@ -1,0 +1,42 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Failing tests from the second review of 2026-12-22 (mobile-os docs/reviews/2026-12-22-second-review.md).
+# Not called by test/all. Uses test/all's fakes. Exit 1 while any case fails.
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd); tool=$here/../omamobile-sm8150-update
+eval "$(sed -n '/^pass=0/,/^st() /p' "$here/all")"
+eval "$(sed -n '/^broken() {/,/^stayed() /p' "$here/all")"
+
+# the power menu's notice after a boot_b that could not be written
+broken; echo 99 > "$T/dd-fails"; "$tool" verify >/dev/null 2>&1
+printf '#!/bin/bash\necho "notify $*" >> %s/calls\n' "$T" > "$T/bin/notify-send"
+printf '#!/bin/bash\nexec "%s" boot-previous --yes\n' "$tool" > "$T/bin/pkexec"; chmod +x "$T/bin/notify-send" "$T/bin/pkexec"
+mkdir -p "$T/snap/update-20261222T000000Z"
+OMAMOBILE_BOOT_PREVIOUS_UPDATE=$tool "$here/../recover/omamobile-boot-previous" >/dev/null 2>&1
+check "menu: does not say 'Nothing changed' while boot_b is half written" "! grep -q 'notify.*Nothing changed' $T/calls" "$(grep notify "$T/calls")"
+teardown
+
+# boot_b is whole and boots, only the saved copy is damaged: the phone must not be stuck in 'do not restart' for ever
+broken; printf X | /usr/bin/dd of="$(echo "$S"/update-*/boot_b.img)" bs=1 seek=9 conv=notrunc status=none
+"$tool" verify >/dev/null 2>&1; "$tool" verify >/dev/null 2>&1   # the boot itself proves boot_b starts
+mkdir -p "$T/snap/update-20261221T000000Z"; : > "$T/calls"
+"$tool" boot-previous --yes >/dev/null 2>&1; bp=$?; "$tool" begin >/dev/null 2>&1; bg=$?
+check "damaged copy, bootable boot_b: boot-previous or a new update still works" "[[ $bp == 0 || $bg == 0 ]]" "boot-previous rc $bp, begin rc $bg, state $(st)"
+teardown
+
+# a stop signal (any reboot, from the power key to a guard) while boot_b is being written back
+broken
+cat > "$T/bin/dd" <<EOF
+#!/bin/bash
+for a; do case \$a in if=*) i=\${a#if=} ;; of=*) o=\${a#of=} ;; esac; done
+[[ \$o == $T/boot_b ]] || exec /usr/bin/dd "\$@"
+head -c 20000 "\$i" | /usr/bin/dd of="\$o" conv=notrunc,nocreat status=none; touch $T/half
+sleep 2; exec /usr/bin/dd "\$@"
+EOF
+setsid "$tool" verify >/dev/null 2>&1 & p=$!
+for _ in $(seq 100); do [[ -e $T/half ]] && break; sleep 0.1; done
+kill -TERM -- "-$p"; wait "$p" 2>/dev/null; sleep 0.3
+check "stopped in the middle of the restore: boot_b is whole, or something on disk says it is not" \
+  "same || [[ -e $T/writing-boot_b || \$(st) == boot-b-failed ]]" "boot_b half written, state $(st), no marker"
+teardown
+echo "$pass passed, $fail failed"; ((fail == 0))

@@ -25,6 +25,11 @@ esac
 notify-send -a "Recovery" "Boot previous snapshot" "Going back to the system as it was before the last change. Enter your password to restart into it." 2>/dev/null
 pkexec /usr/lib/omamobile/boot-previous && exit 0
 rc=$?
+# 3: boot_b could not be written back. The update tool has warned already; never say "nothing changed" over it
+if ((rc == 3)) || "$UPDATE" status --json 2>/dev/null | grep '"boot_b_unverified": true' >/dev/null; then
+  notify-send -u critical -a "Recovery" "Do not restart the phone" "The boot partition could not be written back, so it may not start again. Try this again, or connect it to the computer." 2>/dev/null
+  exit 3
+fi
 # 126: the password dialog was dismissed; 127: not authorised
 notify-send -a "Recovery" "Nothing changed" "The phone stays as it is." 2>/dev/null
 exit $rc
