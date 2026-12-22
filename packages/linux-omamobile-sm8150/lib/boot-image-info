@@ -1,0 +1,76 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""What a SM8150 boot image (or the boot_b partition) really holds, read from the kernel and DTB in it.
+
+  boot-image-info IMG    prints  release=<kernel release>  and one  compatible=<string>  per root compatible
+
+A header-v0 image: at page_size a gzip Image, with the phone's DTB straight after it. The release is the
+"Linux version" string of the unpacked Image, the compatibles are the DTB root node's.
+Exit 0 with both printed, 1 (a reason on stderr) when either cannot be read.
+"""
+import re
+import struct
+import sys
+import zlib
+
+
+def root_compatible(d):
+    if len(d) < 40 or d[:4] != b'\xd0\x0d\xfe\xed':
+        raise ValueError('no DTB after the kernel')
+    total, off, strs = struct.unpack_from('>III', d, 4)
+    if total > len(d):
+        raise ValueError('the DTB is cut short')
+    p, depth = off, 0
+    while p < total:
+        tag = struct.unpack_from('>I', d, p)[0]
+        p += 4
+        if tag == 1:                      # begin node
+            depth += 1
+            if depth > 1:
+                break                     # properties come before child nodes: the root's are done
+            p = (d.index(b'\0', p) + 4) & ~3
+        elif tag == 3:                    # property
+            size, name = struct.unpack_from('>II', d, p)
+            p += 8
+            s = strs + name
+            if d[s:d.index(b'\0', s)] == b'compatible':
+                return [c.decode('ascii') for c in d[p:p + size].split(b'\0') if c]
+            p = (p + size + 3) & ~3
+        elif tag != 4:                    # anything but a nop ends the root
+            break
+    raise ValueError('the DTB root has no compatible')
+
+
+def main(a):
+    if len(a) != 1:
+        print(__doc__, file=sys.stderr)
+        return 1
+    try:
+        with open(a[0], 'rb') as f:
+            head = f.read(64)
+            if head[:8] != b'ANDROID!':
+                raise ValueError('not an Android boot image')
+            size, page = struct.unpack_from('<I', head, 8)[0], struct.unpack_from('<I', head, 36)[0]
+            f.seek(page)
+            kernel = f.read(size)
+        if len(kernel) != size:
+            raise ValueError('the kernel is cut short')
+        z = zlib.decompressobj(31)
+        image = z.decompress(kernel)
+        if not z.eof:
+            raise ValueError('the gzip kernel is cut short')
+        m = re.search(rb'Linux version ([0-9A-Za-z._+-]+) ', image)
+        if not m:
+            raise ValueError('no "Linux version" in the kernel')
+        compat = root_compatible(z.unused_data)
+    except (OSError, ValueError, struct.error, zlib.error) as e:
+        print(f'{a[0]}: {e}', file=sys.stderr)
+        return 1
+    print(f'release={m[1].decode()}')
+    for c in compat:
+        print(f'compatible={c}')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

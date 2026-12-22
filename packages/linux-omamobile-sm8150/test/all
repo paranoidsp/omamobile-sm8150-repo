@@ -15,10 +15,10 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 fail() { printf 'not ok - %s\n' "$1" >&2; exit 1; }
 pass() { printf 'ok - %s\n' "$1"; }
 
-for f in bin/omamobile-sm8150-boot-update install stage lib/pkgver test/all; do bash -n "$f" || fail "$f parses"; done
+for f in bin/omamobile-sm8150-boot-update install stage lib/pkgver test/all linux-omamobile-sm8150.install; do bash -n "$f" || fail "$f parses"; done
 pass "scripts parse"
 if command -v shellcheck >/dev/null; then
-  shellcheck -x bin/omamobile-sm8150-boot-update install stage lib/pkgver test/all || fail "shellcheck"
+  { shellcheck -x bin/omamobile-sm8150-boot-update install stage lib/pkgver test/all && shellcheck -s bash linux-omamobile-sm8150.install; } || fail "shellcheck"
   pass "shellcheck clean"
 else
   pass "shellcheck # SKIP not installed"
@@ -348,6 +348,135 @@ fresh; mv "$FILLER" "$FILLER.off"; run stage; mv "$FILLER.off" "$FILLER"
 grep -q 'staged as packaged' <<<"$out" || fail "says it staged as packaged"
 pass "no or failing fill-bd-address: the package image is staged unchanged"
 cp "$t/fake.keep" "$S/guacamoleb/boot.img"; cp "$t/fake.keep.sha256" "$S/guacamoleb/boot.img.sha256"
+
+# ---------------------------------------------------------------- images looked into (boot-image-info)
+# Real-shaped images: header v0, a gzip kernel with its "Linux version", that phone's DTB, a ramdisk.
+cat > "$t/mkboot.py" <<'PY'
+import gzip, struct, sys
+rel, compat, out, fill = sys.argv[1:5]
+strs = b'model\0compatible\0'
+prop = lambda off, v: struct.pack('>III', 3, len(v), off) + v + b'\0' * (-len(v) % 4)
+st = struct.pack('>II', 1, 0) + prop(0, b'x\0') + prop(6, compat.replace(' ', '\0').encode() + b'\0')
+st += struct.pack('>I', 1) + b'soc\0' + prop(6, b'simple-bus\0') + struct.pack('>III', 2, 2, 9)
+o = 40 + 16
+dtb = struct.pack('>10I', 0xd00dfeed, o + len(st) + len(strs), o, o + len(st), 40, 17, 16, 0, len(strs), len(st)) + b'\0' * 16 + st + strs
+k = gzip.compress(b'\0' * 64 + f'Linux version {rel} (x@y) #1'.encode() + b'\0' * 3000, mtime=0) + dtb
+h = bytearray(4096); h[:8] = b'ANDROID!'; struct.pack_into('<I', h, 8, len(k)); struct.pack_into('<I', h, 36, 4096)
+open(out, 'wb').write(bytes(h) + k + b'\0' * (-len(k) % 4096) + fill.encode() * 9000)
+PY
+mkboot() { python3 "$t/mkboot.py" "$@"; }
+info=$t/root/usr/lib/omamobile/sm8150/boot-image-info
+old=7.0.0-sm8150-omamobile-r9
+mkboot "$rel" 'oneplus,hotdogb oneplus,oneplus7' "$t/i7t" n; mkboot "$rel" 'oneplus,guacamoleb oneplus,oneplus7' "$t/i7" n
+[[ $("$info" "$t/i7t") == "release=$rel"$'\n'"compatible=oneplus,hotdogb"$'\n'"compatible=oneplus,oneplus7" ]] || fail "boot-image-info reads the release and the root compatible"
+for cut in 6 4100 4200; do
+  head -c "$cut" "$t/i7" > "$t/cut"
+  if "$info" "$t/cut" >/dev/null 2>&1; then fail "boot-image-info refuses an image cut at $cut"; fi
+done
+pass "boot-image-info: kernel release and phone from the image itself, a cut image refused"
+
+export OMA_INFO=$info OMA_BOOT_ID=$t/phone/boot_id
+cp -R "$S" "$t/S.keep"
+real() { # the fake phone with real-shaped images: boot_b runs r9, the package brings r10
+  fresh; cp "$t/i7" "$S/guacamoleb/boot.img"
+  printf '%s  boot.img\n' "$(sha256sum < "$S/guacamoleb/boot.img" | cut -d' ' -f1)" > "$S/guacamoleb/boot.img.sha256"
+  { mkboot "$old" 'oneplus,guacamoleb oneplus,oneplus7' "$t/i7old" o; cat "$t/i7old"; head -c 30000 /dev/zero; } > "$t/phone/dev/boot_b"
+  O_BOOT_B=$(boot_b_all); echo boot-1 > "$OMA_BOOT_ID"
+  img_sha=$(sha256sum < "$S/guacamoleb/boot.img" | cut -d' ' -f1); img_size=$(stat -c %s "$S/guacamoleb/boot.img")
+  echo 0 > "$t/shim/failn"
+}
+prev_sha() { sha256sum < "$t/phone/state/boot_b.prev" | cut -d' ' -f1; }
+
+# the other phone's image under this phone's name, every checksum right
+real; cp "$t/i7t" "$S/guacamoleb/boot.img"; printf '%s  boot.img\n' "$(sha256sum < "$t/i7t" | cut -d' ' -f1)" > "$S/guacamoleb/boot.img.sha256"
+run write --force
+[[ $rc != 0 && $(boot_b_all) == "$O_BOOT_B" && ! -e $t/phone/boot/omamobile ]] || fail "the other phone's image is refused, nothing staged ($out)"
+grep -q 'not for this phone: its device tree says oneplus,hotdogb' <<<"$out" || fail "says whose image it is ($out)"
+real; cp "$t/i7old" "$S/guacamoleb/boot.img"; printf '%s  boot.img\n' "$(sha256sum < "$t/i7old" | cut -d' ' -f1)" > "$S/guacamoleb/boot.img.sha256"
+run write --force
+[[ $rc != 0 && $(boot_b_all) == "$O_BOOT_B" ]] || fail "an image with another kernel than the package's is refused"
+pass "the phone checks the image is its own and the package's kernel before staging or writing"
+
+# dd stops half way: FAILN writes to boot_b fail
+cat > "$t/shim/dd" <<'EOF'
+#!/bin/bash
+for a in "$@"; do case $a in if=*) i=${a#if=} ;; of=*) o=${a#of=} ;; esac; done
+n=$(cat "$FAILF")
+if [[ $o == */dev/boot_b && $n -gt 0 ]]; then
+  echo $((n - 1)) > "$FAILF"; head -c 5000 "$i" | /usr/bin/dd of="$o" conv=notrunc,nocreat status=none
+  echo "dd: error writing '$o': Input/output error" >&2; exit 1
+fi
+exec /usr/bin/dd "$@"
+EOF
+export FAILF=$t/shim/failn; PATH=$t/shim:$PATH
+real; echo 1 > "$FAILF"; run write --force
+[[ $rc != 0 && $(boot_b_all) == "$O_BOOT_B" && ! -e $t/phone/state/writing-boot_b ]] || fail "a failed dd: the previous boot_b is back ($out)"
+grep -q 'restored the previous boot_b' <<<"$out" || fail "a failed dd: says it restored"
+real; echo 3 > "$FAILF"; run write --force
+[[ $rc != 0 && $(boot_b_all) == "$O_BOOT_B" ]] || fail "the restore is tried again when it fails too ($out)"
+real; echo 9 > "$FAILF"; run write --force
+[[ $rc != 0 && -e $t/phone/state/writing-boot_b && $(prev_sha) == "$O_BOOT_B" ]] || fail "nothing worked: the marker stays, the backup is whole"
+grep -q 'DO NOT RESTART THE PHONE' <<<"$out" || fail "nothing worked: says not to restart"
+echo 0 > "$FAILF"; run write --force   # the next try finds half an image in boot_b
+[[ $rc == 0 && $(boot_b_head) == "$img_sha" && $(prev_sha) == "$O_BOOT_B" && ! -e $t/phone/state/writing-boot_b ]] || fail "a retry writes, and boot_b.prev is still the good one ($out)"
+real; echo 9 > "$FAILF"; run write --force; echo 0 > "$FAILF"; run rollback --force --no-modules
+[[ $rc == 0 && $(boot_b_all) == "$O_BOOT_B" && ! -e $t/phone/state/writing-boot_b ]] || fail "rollback repairs a half-written boot_b ($out)"
+decoys_ok "failed writes"
+pass "a write that fails part way is undone and verified; a broken boot_b never replaces boot_b.prev"
+
+# half an image without our marker (another tool's cut write) does not become boot_b.prev either
+real; run write --force; echo boot-2 > "$OMA_BOOT_ID"; head -c 4500 /dev/zero | tr '\0' Z | /usr/bin/dd of="$t/phone/dev/boot_b" conv=notrunc status=none
+run write --force
+[[ $rc == 0 && $(prev_sha) == "$O_BOOT_B" && -e $t/phone/state/boot_b.broken ]] || fail "an unreadable boot_b goes to boot_b.broken ($out)"
+pass "a boot_b that is no whole image is set aside, not kept as boot_b.prev"
+
+# two kernels installed without a restart between them: prev stays the one that ran
+real; run write --force
+r11=7.0.0-sm8150-omamobile-r11; cp -R "$t/phone/modules/$rel" "$t/phone/modules/$r11"
+mkboot "$r11" 'oneplus,guacamoleb' "$S/guacamoleb/boot.img" n; echo "$r11" > "$S/kernel.release"
+printf '%s  boot.img\n' "$(sha256sum < "$S/guacamoleb/boot.img" | cut -d' ' -f1)" > "$S/guacamoleb/boot.img.sha256"
+cp "$t/phone/dev/boot_b" "$t/b10"
+run write --force
+[[ $rc == 0 && $(prev_sha) == "$O_BOOT_B" ]] || fail "an image that never started does not replace boot_b.prev ($out)"
+cp "$t/b10" "$t/phone/dev/boot_b"; rm -r "$t/phone/state"; mkdir "$t/phone/state"; echo "$rel" > "$S/kernel.release"; real; run write --force
+echo boot-2 > "$OMA_BOOT_ID"; echo "$r11" > "$S/kernel.release"; mkdir -p "$t/phone/modules/$r11"; echo d > "$t/phone/modules/$r11/modules.dep"
+mkboot "$r11" 'oneplus,guacamoleb' "$S/guacamoleb/boot.img" n
+printf '%s  boot.img\n' "$(sha256sum < "$S/guacamoleb/boot.img" | cut -d' ' -f1)" > "$S/guacamoleb/boot.img.sha256"
+b10=$(boot_b_all); run write --force
+[[ $rc == 0 && $(prev_sha) == "$b10" ]] || fail "one that did start does ($out)"
+echo "$rel" > "$S/kernel.release"
+pass "boot_b.prev is always an image that was there when the phone last started"
+
+# ---------------------------------------------------------------- modules of a kernel still in use
+# an upgrade as pacman runs it: pre_upgrade of the new package, the old release's tree deleted, the hook
+upgrade() {
+  mkdir -p "$t/phone/modules/$old/kernel"; echo ko > "$t/phone/modules/$old/kernel/wifi.ko"; echo dep > "$t/phone/modules/$old/modules.dep"
+  mkdir -p "$t/oldshare"; echo "$old" > "$t/oldshare/kernel.release"
+  OMA_MODULES=$t/phone/modules OMA_SHARE=$t/oldshare bash -c '. ./linux-omamobile-sm8150.install; pre_upgrade 7.0.0.r10-2 7.0.0.r9-1' || fail "pre_upgrade"
+  rm -r "$t/phone/modules/$old"
+  run hook
+}
+has_old() { [[ $(cat "$t/phone/modules/$old/kernel/wifi.ko" 2>/dev/null) == ko && -f $t/phone/modules/$old/modules.dep ]]; }
+real; upgrade
+{ [[ $rc == 0 && $(boot_b_all) == "$O_BOOT_B" ]] && has_old && [[ ! -e $t/phone/modules/.omamobile-keep ]]; } || fail "AUTO_WRITE=no: the kernel in boot_b keeps its modules ($out)"
+real; printf 'google,flame\0' > "$t/phone/compat"; upgrade
+{ [[ $rc != 0 ]] && has_old; } || fail "they come back even when the hook then refuses ($out)"
+real; printf 'AUTO_WRITE=yes\n' > "$t/phone/etc/boot-update.conf"; upgrade
+{ [[ $rc == 0 && $(boot_b_head) == "$img_sha" ]] && has_old; } || fail "AUTO_WRITE=yes: boot_b.prev's kernel keeps its modules ($out)"
+run rollback --force
+[[ $rc == 0 && $(boot_b_all) == "$O_BOOT_B" ]] || fail "so rollback --force works ($out)"
+# once neither boot_b nor boot_b.prev holds it, it goes; a tree this package did not keep stays
+run write --force; echo boot-3 > "$OMA_BOOT_ID"; mkdir "$t/phone/modules/7.0.0-hand"
+cp "$t/phone/dev/boot_b" "$t/phone/state/boot_b.prev"; printf '%s  boot_b.prev\n' "$(prev_sha)" > "$t/phone/state/boot_b.prev.sha256"
+run hook
+[[ ! -e $t/phone/modules/$old && -d $t/phone/modules/$rel && -d $t/phone/modules/7.0.0-hand ]] || fail "modules no kernel uses are removed, others left ($out)"
+real; run write --force; run rollback --force
+{ [[ $rc != 0 && $(boot_b_head) == "$img_sha" ]] && grep -q 'modules are not in' <<<"$out"; } || fail "rollback to a kernel without modules is refused ($out)"
+run rollback --force --no-modules
+[[ $rc == 0 && $(boot_b_all) == "$O_BOOT_B" ]] || fail "--no-modules rolls back anyway"
+pass "an upgrade keeps the modules of the kernel in boot_b and in boot_b.prev, and drops them when neither needs them"
+
+PATH=$OLDPATH; rm -rf "$S"; mv "$t/S.keep" "$S"; unset OMA_INFO OMA_BOOT_ID
 
 # makepkg, where installed and where the prebuilt is the fake one
 pass "done"

@@ -7,7 +7,9 @@
 #   stage           stage the image under /boot/omamobile/ only
 #   write [--force] write boot_b now (--force: when the config does not allow it)
 #   status          what this phone is, what the package holds, what boot_b holds
-#   rollback        write boot_b.prev back to boot_b (same checks as write)
+#   rollback --force [--no-modules]
+#                   write boot_b.prev back to boot_b (same checks as write; refused when
+#                   that kernel's modules are gone, unless --no-modules)
 #
 # Rules, each tested by test/all:
 #  - refuses on a device whose DT compatible is not one the package carries;
@@ -16,9 +18,16 @@
 #    phone booted from slot b; no other partition path appears in this file;
 #  - writes only if /etc/omamobile/boot-update.conf says AUTO_WRITE=yes
 #    (absent file = no), or `write --force` was typed by a person;
-#  - before a write, the whole old boot_b is saved as boot_b.prev (+ sha256),
-#    read back and compared; after it, the image is read back and compared and
-#    a mismatch writes boot_b.prev straight back;
+#  - the image must be this phone's and this package's kernel: the DTB and the kernel
+#    in it are read (boot-image-info), because both phones' images carry the same kernel;
+#  - before a write, the whole old boot_b is saved as boot_b.prev (+ sha256), read back
+#    and compared. A boot_b that is broken, or was written and never started, does not
+#    replace a good boot_b.prev (it goes to boot_b.broken / boot_b.unbooted);
+#  - after it, the image is read back and compared; on a dd error or a mismatch the old
+#    boot_b is written back (3 tries) and verified. If that fails too it says so, exits 1
+#    and leaves writing-boot_b behind: nothing may reboot while that file exists;
+#  - the hook puts back the modules of a kernel that is still running, in boot_b or in
+#    boot_b.prev after pacman removed them with the old package;
 #  - never reboots;
 #  - the staged image is the package image with only this phone's Bluetooth address
 #    filled into the DTB's all-zero local-bd-address placeholder (fill-bd-address;
@@ -32,6 +41,8 @@ if [[ ${OMA_TESTING:-} == 1 ]]; then
   # Test seam (test/all only): every path is a fake. Never set in production.
   SHARE=${OMA_SHARE:?}; MODULES=${OMA_MODULES:?}; STAGE_DIR=${OMA_STAGE_DIR:?}; STATE_DIR=${OMA_STATE_DIR:?}
   CONF=${OMA_CONF:?}; COMPAT_FILE=${OMA_COMPAT_FILE:?}; CMDLINE_FILE=${OMA_CMDLINE_FILE:?}; BOOT_DEV=${OMA_BOOT_DEV:?}; FILL=${OMA_FILL:?}
+  # tests with made-up images leave OMA_INFO unset (images are then not looked into); a phone always checks
+  INFO=${OMA_INFO:-}; BOOT_ID_FILE=${OMA_BOOT_ID:-/nonexistent}
 else
   PATH=/usr/bin:/bin
   SHARE=/usr/share/omamobile/sm8150
@@ -43,7 +54,11 @@ else
   CMDLINE_FILE=/proc/cmdline
   BOOT_DEV=/dev/disk/by-partlabel/boot_b
   FILL=/usr/lib/omamobile/sm8150/fill-bd-address
+  INFO=/usr/lib/omamobile/sm8150/boot-image-info
+  BOOT_ID_FILE=/proc/sys/kernel/random/boot_id
 fi
+WRITING=$STATE_DIR/writing-boot_b
+KEEP_DIR=$MODULES/.omamobile-keep   # filled by the package's pre_upgrade
 
 say() { printf '%s: %s\n' "${0##*/}" "$*"; }
 die() { printf '%s: refused: %s\n' "${0##*/}" "$*" >&2; exit 1; }
@@ -81,6 +96,7 @@ verify_package_image() {
   have=$(sha_of "$IMG")
   [[ $want == "$have" ]] || die "$IMG does not match its recorded sha256 ($have != $want)"
   [[ $(head -c 8 "$IMG") == 'ANDROID!' ]] || die "$IMG is not an Android boot image"
+  check_image_is_ours "$IMG"
 }
 
 # ---- config ---------------------------------------------------------------
@@ -171,57 +187,171 @@ put() { # src dst
   dd if="$1" of="$2" bs=4M conv=nocreat,notrunc,fsync status=none
 }
 
-do_write() { # image-path; $1 is IMG or the .prev file
-  local src=$1 mode=$2 size psize cur cursha newsha prevsum
+# put_verified SRC SHA TRIES: write SRC to boot_b and read it back; 0 only when boot_b holds it.
+# A dd error is a failed try like a wrong read-back: the caller always gets to undo it.
+put_verified() {
+  local src=$1 want=$2 n=$3 size i
+  size=$(size_of "$src")
+  for ((i = 1; i <= n; i++)); do
+    if put "$src" "$BOOT_DEV" && sync && [[ $(sha_head "$BOOT_DEV" "$size") == "$want" ]]; then return 0; fi
+    say "READ-BACK MISMATCH or write error on boot_b (try $i of $n)" >&2
+  done
+  return 1
+}
+
+# good_file FILE: FILE and FILE.sha256 are there and agree
+good_file() { [[ -f $1 && -f $1.sha256 && $(sha_of "$1") == "$(cut -d' ' -f1 "$1.sha256")" ]]; }
+
+# $WRITING exists from just before the first byte goes to boot_b until boot_b is verified again. Found at the
+# start of a write (a power cut, or a restore that failed), it means boot_b may be half an image.
+# omamobile-sm8150-update looks for the same file before it reboots.
+boot_b_suspect() {
+  [[ -e $WRITING ]] && return 0
+  [[ -n $INFO ]] && ! "$INFO" "$BOOT_DEV" >/dev/null 2>&1
+}
+
+# not_booted_yet SHA_OF_IMAGE...: boot_b holds what this tool wrote since the phone last started
+not_booted_yet() {
+  local f=$STATE_DIR/last-write size
+  [[ -f $f && -r $BOOT_ID_FILE ]] || return 1
+  grep -qxF "boot_id=$(cat "$BOOT_ID_FILE")" "$f" || return 1
+  size=$(sed -n 's/^image_size=//p' "$f")
+  [[ $size =~ ^[0-9]+$ ]] || return 1
+  grep -qxF "image_sha256=$(sha_head "$BOOT_DEV" "$size")" "$f"
+}
+
+# save_boot_b NAME: the whole of boot_b as $STATE_DIR/NAME + .sha256, read back; sets SAVED_SHA
+SAVED_SHA=''
+save_boot_b() {
+  local name=$1 tmp
+  tmp=$(mktemp -p "$STATE_DIR" ".prev.XXXXXX")
+  dd if="$BOOT_DEV" of="$tmp" bs=4M status=none || { rm -f "$tmp"; die "cannot read boot_b; nothing written"; }
+  SAVED_SHA=$(sha_of "$tmp")
+  [[ $SAVED_SHA == "$(sha_of "$BOOT_DEV")" ]] || { rm -f "$tmp"; die "backup of boot_b does not match boot_b; nothing written"; }
+  printf '%s  %s\n' "$SAVED_SHA" "$name" > "$tmp.sha256"
+  sync
+  mv -f -- "$tmp" "$STATE_DIR/$name"; mv -f -- "$tmp.sha256" "$STATE_DIR/$name.sha256"
+  sync
+}
+
+do_write() { # image-path; $1 is the checked image or the .prev file
+  local src=$1 mode=$2 size psize newsha old_sha
+  local prev=$STATE_DIR/boot_b.prev undo='' undo_sha=''
   size=$(size_of "$src")
   psize=$(size_of "$BOOT_DEV")
   ((size > 0 && size <= psize)) || die "image ($size bytes) does not fit boot_b ($psize bytes)"
   [[ $mode == rollback || -f $MODULES/$RELEASE/modules.dep ]] || die "no modules.dep for $RELEASE (depmod has not run; the kernel would boot without its modules)"
   newsha=$(sha_of "$src")
-  cur=$(sha_head "$BOOT_DEV" "$size")
-  if [[ $cur == "$newsha" ]]; then
+  mkdir -p "$STATE_DIR"
+  if [[ $(sha_head "$BOOT_DEV" "$size") == "$newsha" ]]; then
+    rm -f -- "$WRITING"
     say "boot_b already holds this image; nothing written"
     return 0
   fi
 
-  mkdir -p "$STATE_DIR"
-  local prev=$STATE_DIR/boot_b.prev tmp
-  tmp=$(mktemp -p "$STATE_DIR" ".prev.XXXXXX")
-  dd if="$BOOT_DEV" of="$tmp" bs=4M status=none
-  cursha=$(sha_of "$tmp")
-  [[ $cursha == "$(sha_of "$BOOT_DEV")" ]] || { rm -f "$tmp"; die "backup of boot_b does not match boot_b; nothing written"; }
-  if [[ $mode == rollback ]]; then
-    : # keep boot_b.prev as it is until the rollback is verified (the pre-rollback copy goes to boot_b.rolledback)
-    mv -f -- "$tmp" "$STATE_DIR/boot_b.rolledback"
-    printf '%s  boot_b.rolledback\n' "$cursha" > "$STATE_DIR/boot_b.rolledback.sha256"
-    prev=$src
+  # What to go back to if this write fails, and what `rollback` finds later: never a broken boot_b, and
+  # never one that has not started the phone yet while an older one that did is still here.
+  if boot_b_suspect; then
+    save_boot_b boot_b.broken
+    say "boot_b does not hold a whole image (an earlier write was cut short?): kept as boot_b.broken, boot_b.prev left as it is" >&2
+    if good_file "$prev"; then undo=$prev
+    elif [[ ! -e $WRITING ]]; then undo=$STATE_DIR/boot_b.broken; fi   # not ours, only unreadable to us: still what was there
+  elif [[ $mode == rollback ]]; then
+    save_boot_b boot_b.rolledback
+    undo=$STATE_DIR/boot_b.rolledback
+  elif good_file "$prev" && not_booted_yet; then
+    save_boot_b boot_b.unbooted
+    undo=$STATE_DIR/boot_b.unbooted
+    say "boot_b holds an image this phone has not started yet: boot_b.prev stays the one before it"
   else
-    sync -- "$tmp" 2>/dev/null || sync
-    mv -f -- "$tmp" "$prev"
-    printf '%s  boot_b.prev\n' "$cursha" > "$prev.sha256"
-    say "saved previous boot_b as $prev (sha256 ${cursha:0:12})"
+    save_boot_b boot_b.prev
+    undo=$prev
+    say "saved previous boot_b as $prev (sha256 ${SAVED_SHA:0:12})"
   fi
+  old_sha=$SAVED_SHA
+  if [[ -n $undo ]]; then undo_sha=$(sha_of "$undo"); fi
 
-  put "$src" "$BOOT_DEV"
+  printf 'time=%s\nimage_sha256=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$newsha" > "$WRITING"
   sync
-  if [[ $(sha_head "$BOOT_DEV" "$size") != "$newsha" ]]; then
-    say "READ-BACK MISMATCH after writing boot_b; writing the previous boot_b back" >&2
-    local backup=$prev
-    [[ $mode == rollback ]] && backup=$STATE_DIR/boot_b.rolledback
-    put "$backup" "$BOOT_DEV"
-    sync
-    if [[ $(sha_head "$BOOT_DEV" "$(size_of "$backup")") == "$cursha" ]]; then
-      die "boot_b read back wrong after the write; restored the previous boot_b ($backup). Do not reboot until this is understood."
+  if ! put_verified "$src" "$newsha" 1; then
+    # a rollback writes the known-good image: try it again before going back to what was rolled away from
+    if [[ $mode == rollback ]] && put_verified "$src" "$newsha" 2; then
+      say "boot_b written on a later try"
+    elif [[ -n $undo ]] && put_verified "$undo" "$undo_sha" 3; then
+      rm -f -- "$WRITING"; sync
+      die "boot_b could not be written; restored the previous boot_b ($undo) and read it back. The phone can restart on it."
+    else
+      die "boot_b could not be written AND not restored. DO NOT RESTART THE PHONE: boot_b may be half an image. Try again: ${0##*/} rollback --force, or write boot_b from the computer."
     fi
-    die "boot_b read back wrong AND the restore did not verify. boot_b is in an unknown state: re-flash boot_b from a host copy before rebooting ($backup holds the old image)."
   fi
-  prevsum=$cursha
+  rm -f -- "$WRITING"
   {
     printf 'time=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     printf 'mode=%s\ndevice=%s\nrelease=%s\n' "$mode" "$CODENAME" "$RELEASE"
-    printf 'image_sha256=%s\nold_boot_b_sha256=%s\n' "$newsha" "$prevsum"
+    printf 'image_sha256=%s\nimage_size=%s\nold_boot_b_sha256=%s\n' "$newsha" "$size" "$old_sha"
+    printf 'boot_id=%s\n' "$(cat "$BOOT_ID_FILE" 2>/dev/null || true)"
   } > "$STATE_DIR/last-write"
+  sync
   say "boot_b written and read back OK (sha256 ${newsha:0:12}); reboot to use it, nothing was rebooted"
+}
+
+# ---- what an image is -------------------------------------------------------
+# The image must be this phone's (the DTB in it names it) and this package's kernel. Both phones share the
+# kernel, so an image packed for the other phone passes every checksum.
+check_image_is_ours() { # IMG
+  [[ -n $INFO ]] || return 0
+  local info want
+  info=$("$INFO" "$1") || die "cannot tell which phone $1 is for; nothing written"
+  want=$(head -n1 "$SHARE/$CODENAME/compatible")
+  grep -qxF -- "compatible=$want" <<<"$info" \
+    || die "$1 is not for this phone: its device tree says $(sed -n 's/^compatible=//p' <<<"$info" | head -n1), this is $want"
+  grep -qxF -- "release=$RELEASE" <<<"$info" \
+    || die "$1 holds kernel $(sed -n 's/^release=//p' <<<"$info"), the package says $RELEASE"
+}
+
+# release_in IMG: the kernel release in a boot image, empty when it can't be read
+release_in() { if [[ -n $INFO && -e $1 ]]; then "$INFO" "$1" 2>/dev/null | sed -n 's/^release=//p' || true; fi; }
+
+# ---- modules of the kernels still in use --------------------------------------
+# pacman removes the old release's modules with the old package, while boot_b can go on holding that kernel
+# (AUTO_WRITE=no, a refused write, a rollback). The package's pre_upgrade copies them to $KEEP_DIR first; here
+# the ones a kernel still needs (running, in boot_b, in boot_b.prev) go back, and the ones none needs any more go.
+# Only what pre_upgrade copied is ever deleted.
+modules_in_use() {
+  { uname -r; release_in "$BOOT_DEV"; release_in "$STATE_DIR/boot_b.prev"; } | sort -u
+}
+keep_modules() {
+  local used d rel unsure=0
+  mkdir -p "$STATE_DIR"
+  used=$(modules_in_use)
+  # boot_b unreadable: any of the kept ones may be its kernel
+  [[ -n $(release_in "$BOOT_DEV") ]] || unsure=1
+  for d in "$KEEP_DIR"/*/; do
+    [[ -d $d ]] || continue
+    rel=$(basename "$d")
+    [[ $rel =~ ^[0-9][0-9A-Za-z._+-]*$ ]] || continue
+    if [[ -e $MODULES/$rel ]]; then rm -rf -- "${KEEP_DIR:?}/$rel"; continue; fi
+    if ((unsure)) || grep -qxF -- "$rel" <<<"$used"; then
+      mv -- "$KEEP_DIR/$rel" "$MODULES/$rel"
+      grep -qxF -- "$rel" "$STATE_DIR/kept-modules" 2>/dev/null || echo "$rel" >> "$STATE_DIR/kept-modules"
+      say "kept the modules of $rel: that kernel is still in use"
+    else
+      rm -rf -- "${KEEP_DIR:?}/$rel"
+    fi
+  done
+  rmdir -- "$KEEP_DIR" 2>/dev/null || true
+}
+drop_unused_modules() {
+  local list=$STATE_DIR/kept-modules used rel left=()
+  [[ -s $list && -n $(release_in "$BOOT_DEV") ]] || return 0
+  used=$(modules_in_use)
+  while IFS= read -r rel; do
+    [[ $rel =~ ^[0-9][0-9A-Za-z._+-]*$ && $rel != "$RELEASE" ]] || continue   # the package's own: pacman's again
+    if grep -qxF -- "$rel" <<<"$used"; then left+=("$rel"); continue; fi
+    rm -rf -- "${MODULES:?}/$rel"
+    say "removed the modules of $rel: no kernel here uses them any more"
+  done < "$list"
+  if ((${#left[@]})); then printf '%s\n' "${left[@]}" > "$list"; else rm -f -- "$list"; fi
 }
 
 with_lock() {
@@ -245,13 +375,15 @@ cmd_status() {
 
 main() {
   local cmd=${1:-}; shift || true
+  # before anything that can refuse: the running kernel needs its modules whatever happens to the image
+  if [[ $cmd == hook ]]; then keep_modules; fi
   case $cmd in
     hook | stage | write | rollback)
       detect_device
       verify_package_image
       ;;
     status) cmd_status; return ;;
-    *) echo "usage: ${0##*/} hook|stage|write [--force]|rollback|status" >&2; exit 2 ;;
+    *) echo "usage: ${0##*/} hook|stage|write [--force]|rollback --force|status" >&2; exit 2 ;;
   esac
   read_conf
   case $cmd in
@@ -260,10 +392,11 @@ main() {
       do_stage
       if [[ $AUTO_WRITE != yes ]]; then
         say "AUTO_WRITE is not yes in $CONF: boot_b left alone. To write it: sudo ${0##*/} write --force"
+        drop_unused_modules
         return 0
       fi
       check_slot_b; check_boot_dev; with_lock
-      verify_staged; do_write "$STAGED" write; rm -f "$STAGED"
+      verify_staged; do_write "$STAGED" write; rm -f "$STAGED"; drop_unused_modules
       ;;
     write)
       local force=0
@@ -273,13 +406,19 @@ main() {
         die "AUTO_WRITE is not yes in $CONF (use --force to write by hand)"
       fi
       check_slot_b; check_boot_dev; with_lock
-      verify_staged; do_write "$STAGED" write; rm -f "$STAGED"
+      verify_staged; do_write "$STAGED" write; rm -f "$STAGED"; drop_unused_modules
       ;;
     rollback)
       [[ ${1:-} == --force ]] || die "rollback writes boot_b: run it with --force"
-      local prev=$STATE_DIR/boot_b.prev
+      local prev=$STATE_DIR/boot_b.prev rel
       [[ -f $prev && -f $prev.sha256 ]] || die "no boot_b.prev saved"
       [[ $(sha_of "$prev") == "$(cut -d' ' -f1 "$prev.sha256")" ]] || die "boot_b.prev does not match its sha256"
+      rel=$(release_in "$prev")
+      if [[ -z $rel ]]; then
+        say "WARNING: cannot tell which kernel boot_b.prev holds, so not whether its modules are installed (no modules: no Wi-Fi, modem or sound)" >&2
+      elif [[ ! -f $MODULES/$rel/modules.dep && ${2:-} != --no-modules ]]; then
+        die "boot_b.prev holds kernel $rel and its modules are not in $MODULES: it would start without Wi-Fi, modem and sound. Install them first, or add --no-modules"
+      fi
       check_slot_b; check_boot_dev; with_lock
       do_write "$prev" rollback
       ;;
