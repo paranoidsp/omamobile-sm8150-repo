@@ -3,6 +3,11 @@
 What changes for someone using the phone, newest first. A version is what `pacman -Q` shows (without the
 final `-1`). Features raise the middle number, fixes the last.
 
+## 0.4.0 (unreleased)
+
+- Small updates (apps, camera, skills) install themselves, without a restart: after a start and every six hours, on Wi-Fi, never during a call. Only versions that passed on the lab phone. If something stops working, the old version goes back on by itself and that update isn't tried again.
+- New switch in Settings > System > Updates: "Install small updates automatically", on by default. It says what came in last.
+
 ## 0.3.3 (unreleased)
 
 - Updates sent from the computer work again. Omarchy's own check had been refusing them.
