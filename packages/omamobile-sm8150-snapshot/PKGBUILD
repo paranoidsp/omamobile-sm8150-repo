@@ -2,7 +2,7 @@
 # A read-only btrfs snapshot of / before every pacman transaction, on phones whose root is a btrfs subvolume
 # with /.snapshots mounted (the mobile-os layout). Rollback = boot that snapshot (see the README).
 pkgname=omamobile-sm8150-snapshot
-pkgver=0.1.1
+pkgver=0.1.2
 pkgrel=1
 pkgdesc="Read-only btrfs snapshot of / before each pacman transaction (keeps the newest 5), with rollback"
 arch=(any)

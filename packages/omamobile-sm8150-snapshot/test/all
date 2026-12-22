@@ -1,0 +1,24 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Offline test of rollback: btrfs, mount and id are fakes on a directory. Like the real one, the fake `btrfs subvolume
+# snapshot SRC DST` puts the copy inside DST when DST is a directory already.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd); t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+mkdir -p "$t/bin" "$t/top/snaps/update-1/var/lib/pacman"; echo good > "$t/top/snaps/update-1/state"; touch "$t/top/snaps/update-1/var/lib/pacman/db.lck"
+cat > "$t/bin/btrfs" <<EOF
+#!/bin/bash
+case "\$1 \$2" in
+  "subvolume show") p=\${3#$t/top/}; echo "\$p"; echo "  Subvolume ID:  \$p" ;;
+  "subvolume snapshot") d=\$4; [[ -d \$d ]] && d=\$d/\${3##*/}; cp -r "\$3" "\$d" ;;
+  "subvolume set-default") echo "\$3" > $t/default ;;
+esac
+EOF
+printf '#!/bin/bash\necho 0\n' > "$t/bin/id"; printf '#!/bin/bash\necho /dev/x\n' > "$t/bin/findmnt"
+for c in mount umount logger mountpoint; do printf '#!/bin/bash\n' > "$t/bin/$c"; done; chmod +x "$t"/bin/*
+sed "s|^SNAP=.*|SNAP=$t/top/snaps|; s|top=/run/omamobile-sm8150-top|top=$t/top|" "$here/../pacman-snapshot" > "$t/tool"
+go() { PATH=$t/bin:$PATH bash "$t/tool" rollback update-1 --yes >/dev/null; def=$(cat "$t/default"); }
+go; [[ $def == @rollback-update-1 && $(cat "$t/top/$def/state") == good && ! -e $t/top/$def/var/lib/pacman/db.lck ]] || { echo "FAIL first rollback: $def"; exit 1; }
+echo broken > "$t/top/$def/state"
+go; [[ $def == @rollback-update-1-2* && $(cat "$t/top/$def/state") == good && ! -e $t/top/$def/var/lib/pacman/db.lck ]] || { echo "FAIL second rollback to the same snapshot: default $def, $(cat "$t/top/$def/state")"; exit 1; }
+[[ ! -e $t/top/@rollback-update-1/update-1 ]] || { echo "FAIL a copy landed inside the first one"; exit 1; }
+echo "ok - rollback, twice to the same snapshot: a fresh copy each time, without pacman's lock"
