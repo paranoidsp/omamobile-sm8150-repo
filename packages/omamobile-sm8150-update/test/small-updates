@@ -20,6 +20,7 @@ FAKES = {
 echo "pacman $*" >> $T/calls
 case $1 in
 -Q) cat $T/installed; exit ;;
+--config) [[ $* == *" -Syuw "* ]] || exit 9; echo "$*" > $T/fetched; cp $2 $T/used.conf; [[ ! -f $T/no-download ]]; exit ;;
 -R) shift; for n; do [[ $n == -* ]] || sed -i "/^$n /d" $T/installed; done; exit ;;
 -U) shift; p=; fs=(); for a; do case $a in --print) p=1 ;; *.pkg.tar.zst) fs+=("$a") ;; esac; done
   [[ -n $p && -f $T/refuses ]] && { echo "error: refused"; exit 1; }
@@ -30,9 +31,16 @@ case $1 in
   [[ -n $p && "${fs[*]}" == */cam-* ]] && cat $T/plan-extra 2>/dev/null
   [[ -z $p && -f $T/dies ]] && { rm $T/dies; exit 1; }; exit 0 ;;
 esac''',
-    "pacman-conf": "cat $T/ignored 2>/dev/null",
+    "pacman-conf": 'if [[ $1 == --config ]]; then sed -n "/^\\[omamobile-sm8150\\]/,/^$/s/^Server = //p" "$2"; else cat $T/ignored 2>/dev/null; fi',
+    "systemd-inhibit": 'echo "inhibit $1" >> $T/calls; while [[ $1 == --* ]]; do shift; done; exec "$@"',
+    "id": "echo owner",
+    "runuser": 'shift 3; "$@"',
+    "systemd-run": 'echo "omarchy ${@: -1}" >> $T/calls; [[ ! -f $T/keys-fail || ${@: -1} != before ]]',
+    "notify-send": 'echo "$3: $4" >> $T/said',
+    # the update tool: what it does to the phone is in $T/update-does
+    "omamobile-sm8150-update": 'echo "update $* | $OMAMOBILE_UPDATE_PACMAN" >> $T/calls; source $T/update-does',
     "vercmp": '[[ $1 == "$2" ]] && echo 0 && exit; [[ $(printf "%s\\n" "$1" "$2" | sort -V | tail -1) == "$1" ]] && echo 1 || echo -1',
-    "systemctl": 'case $* in *is-active*) exit 0 ;; --user*) ;; *--failed*) cat $T/failed 2>/dev/null ;; esac',
+    "systemctl": 'case $* in reboot) echo REBOOT >> $T/calls ;; *is-active*) exit 0 ;; --user*) ;; *--failed*) cat $T/failed 2>/dev/null ;; esac',
     "busctl": 'case $* in *State) echo "u $(cat $T/state)" ;; *Metered) echo "u $(cat $T/metered)" ;; esac',
     "mmcli": 'case $* in -L) echo "  /org/freedesktop/ModemManager1/Modem/0 [x]" ;; *) cat $T/call-rc >/dev/null 2>&1 && exit 1; cat $T/calls-up 2>/dev/null || echo "No calls were found" ;; esac',
     "pgrep": "exit 0",
@@ -103,7 +111,7 @@ class Small(unittest.TestCase):
     def tool(self, *a, rc=0):
         r = subprocess.run([sys.executable, TOOL, *a], capture_output=True, text=True, env={
             **os.environ, "PATH": f"{self.t}/bin:{os.environ['PATH']}", "SMALL_UPDATES_ROOT": str(self.t), "SMALL_UPDATES_SETTLE": "0",
-            "SMALL_UPDATES_NET_WAIT": "0"})
+            "SMALL_UPDATES_NET_WAIT": "0", "SMALL_UPDATES_POLL": "0", "SMALL_UPDATES_RESTART_WAIT": "0"})
         self.assertEqual(r.returncode, rc, r.stdout + r.stderr)
         self.assertEqual(r.stderr, "")
         return r.stdout
@@ -295,6 +303,138 @@ class Small(unittest.TestCase):
         (self.t / "testing/cam-1.1-1-any.pkg.tar.zst").unlink()
         self.assertIn("leaves cam: could not get", self.tool("run"))
         self.assertEqual(self.has("apps"), "2-1")
+
+
+class Release(Small):
+    """The second switch: a whole release, with a restart"""
+    def setUp(self):
+        super().setUp()
+        self.put("sys/class/power_supply/bat/status", "Charging")
+        self.put("sys/class/drm/card1-DSI-1/dpms", "Off\n")
+        self.put("sys/class/drm/card1-DP-1/dpms", "On\n")
+        self.put("proc/sys/kernel/random/boot_id", "one")
+        self.put("etc/pacman.conf", "[options]\nX = 1\n[omamobile]\nInclude = /etc/pacman.d/omamobile-mirrorlist\n\n"
+                 "Include = /etc/pacman.d/omamobile-sm8150*.conf\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n")
+        (self.t / "run/user/1000").mkdir(parents=True)
+        (self.t / "var/lib/pacman/sync").mkdir(parents=True)
+        self.put("var/lib/pacman/sync/omamobile-sm8150.db", "x")
+        self.marker("0.5.7")
+        self.put("update-does", "mkdir -p $T/.snapshots/omamobile-update; touch $T/.snapshots/omamobile-update/pending")
+        self.publish(release={"version": "1.0.0"})
+        self.tool("release-set", "on")
+
+    def marker(self, v):
+        self.put("installed", f"cam 1.0-1\nomamobile-sm8150-release {v}-1\n")
+
+    def calls(self):
+        f = self.t / "calls"
+        return f.read_text() if f.exists() else ""
+
+    def said(self):
+        f = self.t / "said"
+        return f.read_text() if f.exists() else ""
+
+    def restarted(self, v):
+        self.put("proc/sys/kernel/random/boot_id", "two")
+        (self.t / ".snapshots/omamobile-update/pending").unlink()
+        self.marker(v)
+
+    def stays(self, why):
+        self.assertIn(why, self.tool("release"))
+        self.assertNotRegex(self.calls(), "update run|REBOOT")
+
+    def test_it_is_off_until_turned_on(self):
+        self.assertEqual(json.loads(self.tool("release-get"))["on"], True)
+        self.tool("release-set", "off")
+        self.assertEqual(json.loads(self.tool("release-get")), {"on": False, "note": "None has come in this way yet."})
+        self.stays("off in Settings")
+
+    def test_exactly_the_release_then_a_restart_and_one_notice(self):
+        self.tool("release")
+        self.assertRegex(self.calls(), r"(?s)omarchy before.*update run --syu --no-reboot \| pacman --config \S+\n.*omarchy after.*REBOOT")
+        self.assertNotIn("shutdown", self.calls())
+        conf = (self.t / "used.conf").read_text()
+        self.assertIn(f"[omamobile-sm8150]\nSigLevel = Required\nServer = file://{self.t}/v1.0.0\n", conf)
+        self.assertNotIn("omamobile-sm8150*", conf)
+        self.assertIn("[core]", conf)
+        self.assertRegex((self.t / "fetched").read_text(), "--dbpath \\S+/db ")
+        self.assertFalse((self.t / "var/lib/pacman/sync/omamobile-sm8150.db").exists())
+        self.assertEqual(self.said(), "")
+        self.assertIn("Waits for the next restart", json.loads(self.tool("release-get"))["note"])
+        self.restarted("1.0.0")
+        self.assertIn("already on v1.0.0", self.tool("release"))
+        self.tool("release")
+        self.assertEqual(self.said().count("Updated to v1.0.0"), 1)
+        self.assertRegex(json.loads(self.tool("release-get"))["note"], r"^v1\.0\.0 came in ")
+
+    def test_undone_after_the_restart_and_not_tried_again(self):
+        self.tool("release")
+        self.restarted("0.5.7")
+        self.assertIn("was tried before", self.tool("release"))
+        self.assertIn("Update to v1.0.0 undone", self.said())
+        self.assertEqual(self.calls().count("update run"), 1)
+        self.publish(release={"version": "1.0.1"}, serial=11)
+        self.tool("release")
+        self.assertEqual(self.calls().count("update run"), 2)
+
+    def test_undone_at_once_is_told_after_the_restart(self):
+        self.put("update-does", "kill -9 $PPID; exit 1")      # the update tool restarts the phone itself
+        self.tool("release", rc=-9)
+        self.put("proc/sys/kernel/random/boot_id", "two")
+        self.tool("release")
+        self.assertIn("Update to v1.0.0 undone", self.said())
+
+    def test_it_changed_nothing(self):
+        self.put("update-does", "exit 1")
+        self.tool("release", rc=1)
+        self.assertIn("Update to v1.0.0 failed", self.said())
+        self.assertNotIn("REBOOT", self.calls())
+
+    def test_when_it_may_not(self):
+        for name, text, why in (
+                ("sys/class/drm/card1-DSI-1/dpms", "On", "the screen is on"), ("sys/class/power_supply/bat/status", "Discharging", "not charging"),
+                ("calls-up", "/Call/1", "a call"), ("metered", "1", "metered"), ("no-download", "", "the download failed"), ("keys-fail", "", "keys"),
+                (".snapshots/omamobile-update/pending", "", "a bigger update")):
+            with self.subTest(name=name):
+                f = self.t / name
+                was = f.read_text() if f.exists() else None
+                self.put(name, text)
+                self.stays(why)
+                f.unlink() if was is None else f.write_text(was)
+        self.tool("release")          # none of these was the one try
+        self.assertIn("REBOOT", self.calls())
+
+    def test_no_panel_counts_as_screen_on(self):
+        (self.t / "sys/class/drm/card1-DSI-1/dpms").unlink()
+        self.stays("the screen is on")
+
+    def test_no_restart_while_the_screen_is_on(self):
+        self.put("update-does", (self.t / "update-does").read_text() + "; echo On > $T/sys/class/drm/card1-DSI-1/dpms")
+        self.assertIn("waits for the next restart", self.tool("release"))
+        self.assertNotIn("REBOOT", self.calls())
+
+    def test_older_same_and_no_release(self):
+        self.marker("1.0.0")
+        self.stays("already on v1.0.0")
+        self.marker("1.1.0")
+        self.stays("already on v1.1.0")
+        self.publish(serial=12)
+        self.stays("no release")
+        self.publish(release={"version": "../x"}, serial=13)
+        self.stays("not a release")
+
+    def test_a_configuration_it_doesnt_know(self):
+        self.put("etc/pacman.conf", "[options]\n[omamobile-sm8150]\nServer = https://elsewhere\n")
+        self.stays("isn't as expected")
+
+    def test_release_check_changes_nothing(self):
+        self.assertIn("would install v1.0.0 and restart", self.tool("release-check"))
+        self.assertEqual(self.calls(), "pacman -Q\n")
+        self.assertFalse((self.t / ".snapshots/omamobile-small-updates").exists())
+
+
+for _n in [n for n in dir(Small) if n.startswith("test_")]:
+    setattr(Release, _n, None)        # Small's own tests ran once already
 
 
 if __name__ == "__main__":
