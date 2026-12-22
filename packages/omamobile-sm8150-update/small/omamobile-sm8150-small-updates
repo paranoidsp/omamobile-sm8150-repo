@@ -1,0 +1,475 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Small updates that install themselves: no restart, no questions (KV, 2026-12-23).
+
+  omamobile-sm8150-small-updates run            as root, from the timer: after a start and every 6 hours
+  omamobile-sm8150-small-updates check          what a run would do now; changes nothing
+  omamobile-sm8150-small-updates get            JSON for Settings: on, and one line on what came in last
+  omamobile-sm8150-small-updates set on|off     as root (Settings' root helper)
+
+daresso publishes one signed file per channel, small-updates.json.asc: the exact packages that are low risk and passed on
+the lab phone (mobile-os tools/fleet small-list). A run installs exactly those, and nothing else:
+  - the file is signed by a key of this repository's keyring, for the channel this phone follows, and not older than
+    the last one seen;
+  - newer than what is installed, or marked "new" (a small package the phone doesn't have yet);
+  - only on a network that isn't metered, with 30 % battery or a charger, no call, no other update running or waiting for
+    its check after a restart;
+  - every file has the hash the signed file gives, pacman would change exactly these packages, their libraries are all
+    here, and there is a way back for each;
+  - a snapshot first. Afterwards nothing may have failed that worked before, or the old versions go back on.
+Each version is tried ONCE. That is written down in /.snapshots, which a return to an older snapshot doesn't touch: an
+update that was undone, by this tool or by the owner, or a package he removed, doesn't come back by itself.
+"""
+import datetime
+import fcntl
+import glob
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+E = os.environ.get
+ROOT = E("SMALL_UPDATES_ROOT", "")     # tests only: a prefix for every path below
+OFF = ROOT + "/etc/omamobile/small-updates-off"
+MIRRORLIST = ROOT + "/etc/pacman.d/omamobile-sm8150-mirrorlist"
+KEYS = ROOT + "/usr/share/pacman/keyrings/omamobile-sm8150"
+STATE = ROOT + "/.snapshots/omamobile-small-updates"
+SNAPS = ROOT + "/.snapshots"
+PENDING = ROOT + "/.snapshots/omamobile-update/pending"
+CACHE = ROOT + "/var/cache/pacman/pkg"
+PACMAN_LOCK = ROOT + "/var/lib/pacman/db.lck"
+POWER = ROOT + "/sys/class/power_supply"
+HEALTHD = ROOT + "/usr/lib/omamobile/update-health.d"
+CALL_AUDIO = ROOT + "/run/op7t-call/audio.json"
+SETTLE = float(E("SMALL_UPDATES_SETTLE", "30"))
+NET_WAIT = float(E("SMALL_UPDATES_NET_WAIT", "60"))
+MIN_BATTERY = 30
+MAX_BYTES = 100 * 1024 ** 2
+LIST = "small-updates.json.asc"
+NAME = re.compile(r"[a-z0-9][a-z0-9@._+-]*")
+
+
+class Later(Exception):
+    """Not now: nothing was changed, the next run tries again."""
+
+
+def say(text):
+    print(text, flush=True)
+
+
+def sh(*cmd, timeout=60, env=None):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout, env=env)
+        return r.returncode, r.stdout, r.stderr
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 127, "", str(e)
+
+
+def load(path, default):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def save(path, data):
+    os.makedirs(os.path.dirname(path), mode=0o755, exist_ok=True)
+    with open(path + ".new", "w") as f:
+        json.dump(data, f, indent=1)
+        f.write("\n")
+        f.flush()
+        os.fsync(f.fileno())
+    os.chmod(path + ".new", 0o644)
+    os.replace(path + ".new", path)
+
+
+def word(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+# ---------------------------------------------------------------- may it run now
+
+
+def battery_ok():
+    level, power = None, False
+    for d in glob.glob(POWER + "/*"):
+        if os.path.basename(d).startswith("tcpm-source-psy-") or word(d + "/scope") == "Device":
+            continue
+        if word(d + "/type") == "Battery":
+            if word(d + "/capacity").isdigit() and level is None:
+                level = int(word(d + "/capacity"))
+            power |= word(d + "/status") in ("Charging", "Full")
+        else:
+            power |= word(d + "/online") == "1"
+    return power or (level is not None and level >= MIN_BATTERY)
+
+
+def in_call():
+    """A call is up, or it can't be ruled out"""
+    if load(CALL_AUDIO, {}).get("in_call"):
+        return True
+    if sh("systemctl", "is-active", "--quiet", "ModemManager.service")[0]:
+        return False
+    rc, out, _ = sh("mmcli", "-L")
+    if rc == 0 and "/Modem/" not in out:
+        return False
+    rc, out, _ = sh("mmcli", "-m", "any", "--voice-list-calls")
+    return bool(rc) or "/Call/" in out
+
+
+def network():
+    """"" when there is internet that isn't metered, else why not"""
+    def prop(name):
+        rc, out, _ = sh("busctl", "get-property", "org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager",
+                        "org.freedesktop.NetworkManager", name)
+        return int(out.split()[1]) if rc == 0 and len(out.split()) == 2 else None
+    end = time.monotonic() + NET_WAIT      # it may just have woken up
+    while prop("State") != 70:             # NM_STATE_CONNECTED_GLOBAL
+        if time.monotonic() >= end:
+            return "no internet"
+        time.sleep(2)
+    return "" if prop("Metered") in (2, 4) else "mobile data or another metered network"   # no, and "probably no"
+
+
+def not_now():
+    if os.path.exists(PENDING):
+        return "a bigger update waits for its check after the restart"
+    if os.path.exists(PACMAN_LOCK):
+        return "pacman is busy"
+    if not battery_ok():
+        return "battery below %d %% and no charger" % MIN_BATTERY
+    if in_call():
+        return "a call"
+    return network()
+
+
+# ---------------------------------------------------------------- the signed list
+
+
+def server():
+    try:
+        with open(MIRRORLIST) as f:
+            m = re.search(r"^\s*Server\s*=\s*(\S+?)/?\s*$", f.read(), re.M)
+    except OSError:
+        m = None
+    if not m:
+        raise Later("no update channel in " + MIRRORLIST)
+    return m[1], m[1].rsplit("/", 1)[1]
+
+
+def fetch(url, to, limit):
+    rc, _, err = sh("curl", "-fsSL", "--proto", "=https,file" if ROOT else "=https", "--connect-timeout", "20", "--max-time", "600",
+                    "--max-filesize", str(limit), "-o", to, url, timeout=630)
+    if rc:
+        raise Later("could not get %s (%s)" % (url.rsplit("/", 1)[1], err.strip()[-120:] or rc))
+
+
+def signed_text(path, tmp, detached=None):
+    """The signed text of a clearsigned file, or True for a file with a detached signature, when a trusted key made it"""
+    ring = os.path.join(tmp, "ring.gpg")
+    if not os.path.exists(ring):
+        rc, _, err = sh("gpg", "--homedir", tmp, "--batch", "--yes", "-o", ring, "--dearmor", KEYS + ".gpg")
+        if rc:
+            raise Later("the repository's key can't be read: " + err.strip()[-120:])
+    out = os.path.join(tmp, "text")
+    how = [detached, path] if detached else ["--output", out, path]
+    if os.path.exists(out):
+        os.unlink(out)
+    rc, status, _ = sh("gpgv", "--homedir", tmp, "--keyring", ring, "--status-fd", "1", *how)
+    signer = re.search(r"^\[GNUPG:\] VALIDSIG .*\b([0-9A-F]{40})$", status, re.M)
+    trusted = {l.split(":")[0].strip() for l in word(KEYS + "-trusted").splitlines()}
+    revoked = {l.strip() for l in word(KEYS + "-revoked").splitlines()}
+    if rc or not signer or signer[1] not in trusted - revoked:
+        return None
+    if detached:
+        return True
+    with open(out) as f:
+        return f.read()
+
+
+def read_list(tmp):
+    base, channel = server()
+    f = os.path.join(tmp, LIST)
+    fetch(base + "/" + LIST, f, 1024 ** 2)
+    text = signed_text(f, tmp)
+    if text is None:
+        raise Later("the list of small updates has no good signature: not used")
+    d = json.loads(text)
+    if d["format"] != 1 or d["channel"] != channel:
+        raise Later("the list is for %s, format %s: not used" % (d["channel"], d["format"]))
+    if d["serial"] < load(STATE + "/serial", 0):
+        raise Later("the list is older than the last one: not used")
+    for p in d["packages"]:
+        if not (NAME.fullmatch(p["name"]) and re.fullmatch(r"[A-Za-z0-9._+]+-[0-9.]+", p["version"])
+                and p["file"] in ("%s-%s-%s.pkg.tar.zst" % (p["name"], p["version"], a) for a in ("any", "aarch64"))
+                and re.fullmatch(r"[0-9a-f]{64}", p["sha256"])):
+            raise Later("the list has a package it may not have: %r" % p["name"])
+    return d, base
+
+
+def installed():
+    rc, out, err = sh("pacman", "-Q")
+    if rc:
+        raise Later("pacman -Q: " + err.strip()[-120:])
+    return dict(l.split(None, 1) for l in out.splitlines() if " " in l)
+
+
+def newer(a, b):
+    rc, out, _ = sh("vercmp", a, b)
+    return rc == 0 and int(out) > 0
+
+
+def wanted(d, have):
+    """(what this phone takes, {name: why not})"""
+    tried = set(load(STATE + "/tried", []))
+    ignored = set(sh("pacman-conf", "IgnorePkg")[1].split())
+    take, left = [], {}
+    for p in d["packages"]:
+        n, v = p["name"], p["version"]
+        if n not in have and not p.get("new") or n in have and not newer(v, have[n]):
+            continue
+        if n not in have and any(t.split()[0] == n for t in tried):
+            left[n] = "it was removed from this phone"
+        elif "%s %s" % (n, v) in tried:
+            left[n] = "%s was here before and was undone" % v
+        elif n in ignored:
+            left[n] = "in IgnorePkg"
+        elif any(have.get(m) not in vs for m, vs in p.get("with", {}).items()):
+            left[n] = "only tested with another version of " + ", ".join(p["with"])
+        else:
+            take.append(p)
+    return take, left
+
+
+# ---------------------------------------------------------------- the install
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1024 ** 2), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def way_back(name, version, base, tmp):
+    """The installed version's own package file: from pacman's cache, else from the channel. Its signature must be good."""
+    for arch in ("any", "aarch64"):
+        f = "%s-%s-%s.pkg.tar.zst" % (name, version, arch)
+        for where in (CACHE, None):
+            have = os.path.join(CACHE, f) if where else os.path.join(tmp, "old", f)
+            try:
+                if not where:
+                    os.makedirs(os.path.join(tmp, "old"), exist_ok=True)
+                    fetch(base + "/" + f, have, MAX_BYTES)
+                    fetch(base + "/" + f + ".sig", have + ".sig", 65536)
+            except Later:
+                continue
+            if os.path.isfile(have) and os.path.isfile(have + ".sig") and signed_text(have, tmp, have + ".sig"):
+                return have
+    return None
+
+
+def fits(files, want, tmp):
+    """"" when pacman would change exactly `want` and the programs find their libraries"""
+    rc, out, err = sh("pacman", "-U", "--noconfirm", "--print", "--print-format", "PLAN %n %v", *files, timeout=120)
+    plan = dict(l.split()[1:3] for l in out.splitlines() if l.startswith("PLAN "))
+    if rc or plan != want:
+        more = sorted(set(plan) - set(want))
+        return "it also needs " + ", ".join(more) if more else "pacman says no: " + (err or out).strip()[-200:]
+    x = tempfile.mkdtemp(prefix="x", dir=tmp)
+    for f in files:
+        sh("bsdtar", "-xf", f, "-C", x, "usr", timeout=120)
+    env = dict(os.environ, LD_LIBRARY_PATH=x + "/usr/lib")
+    for d, _, names in os.walk(x):
+        for n in names:
+            p = os.path.join(d, n)
+            if os.path.islink(p) or not (os.access(p, os.X_OK) or ".so" in n):
+                continue
+            with open(p, "rb") as f:
+                if f.read(4) != b"\x7fELF":
+                    continue
+            miss = re.search(r"^\s*(.*not found.*)$", "\n".join(sh("ldd", p, env=env)[1:]), re.M)
+            if miss:
+                return "%s: %s" % (n, miss[1])
+    return ""
+
+
+def broken():
+    """What doesn't work now: failed units of the system and of whoever is logged in, a missing desktop or shell, checks of
+    other packages. Compared before and after, so what was broken already doesn't count."""
+    def failed(*how):
+        return {l.split()[0] for l in sh("systemctl", *how, "--failed", "--no-legend", "--plain")[1].splitlines() if l.strip()}
+    out = failed()
+    for d in glob.glob(ROOT + "/run/user/[1-9]*"):
+        out |= {"user " + u for u in failed("--user", "--machine=%s@.host" % os.path.basename(d))}
+    out |= {"no " + p for p in ("Hyprland", "quickshell") if sh("pgrep", "-x", p)[0]}
+    out |= {os.path.basename(f) for f in glob.glob(HEALTHD + "/*") if os.access(f, os.X_OK) and sh(f, timeout=120)[0]}
+    return out
+
+
+def pacman(*args):
+    """No time limit: a pacman that is killed halfway leaves worse than one that is slow"""
+    r = subprocess.run(["pacman", *args, "--noconfirm"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       text=True, errors="replace", env=dict(os.environ, OMAMOBILE_SNAPSHOT="off"))   # one was just made
+    say(r.stdout.strip())
+    return r.returncode
+
+
+def snapshot():
+    seen = set(glob.glob(SNAPS + "/pacman-*"))
+    sh("omamobile-sm8150-snapshot", "pre", timeout=300)
+    made = set(glob.glob(SNAPS + "/pacman-*")) - seen
+    if not made:
+        raise Later("no snapshot could be made")
+    return os.path.basename(made.pop())
+
+
+def remember(versions):
+    save(STATE + "/tried", sorted(set(load(STATE + "/tried", [])) | set(versions)))
+
+
+def install(take, files, back, have):
+    names = {p["name"]: p["version"] for p in take}
+    before = broken()
+    snap = snapshot()
+    remember("%s %s" % x for x in names.items())
+    os.sync()
+    rc = pacman("-U", *files)
+    time.sleep(SETTLE)
+    now = installed()
+    wrong = sorted(broken() - before) + sorted("%s isn't %s" % x for x in names.items() if now.get(x[0]) != x[1])
+    result = "in"
+    if rc or wrong:
+        say("undoing: " + (", ".join(wrong) or "pacman failed"))
+        if back:
+            pacman("-U", *back)
+        fresh = [n for n in names if n not in have and n in installed()]
+        if fresh:
+            pacman("-R", *fresh)
+        now = installed()
+        result = "undone" if all(now.get(n) == have.get(n) for n in names) else "NOT undone"
+    hist = load(STATE + "/history.json", [])
+    hist.append({"time": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "result": result, "snapshot": snap,
+                 "why": ", ".join(wrong) or ("pacman failed" if rc else ""),
+                 "packages": [{"name": p["name"], "old": have.get(p["name"]), "new": p["version"], "what": p.get("what", "")} for p in take]})
+    save(STATE + "/history.json", hist[-100:])
+    say("%s: %s; snapshot %s" % (result, ", ".join("%s %s" % x for x in names.items()), snap))
+    return 0 if result == "in" else 1
+
+
+def run(dry):
+    if os.path.exists(OFF) and not dry:
+        say("off in Settings")
+        return 0
+    if not dry:
+        os.makedirs(STATE, mode=0o755, exist_ok=True)
+        lock = open(STATE + "/lock", "w")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise Later("another run is at it")
+    why = not_now()
+    if why:
+        raise Later(why)
+    with tempfile.TemporaryDirectory(prefix="small-updates-") as tmp:
+        d, base = read_list(tmp)
+        if not dry:
+            save(STATE + "/serial", d["serial"])
+        have = installed()
+        take, left = wanted(d, have)
+        if not dry:    # what is here now counts as tried too: if it is gone or older later, that was on purpose
+            remember("%s %s" % (p["name"], have[p["name"]]) for p in d["packages"] if p["name"] in have)
+        got = {}
+        for p in take:
+            n, f = p["name"], os.path.join(tmp, p["file"])
+            old = way_back(n, have[n], base, tmp) if n in have else None
+            if n in have and not old:
+                left[n] = "no way back: the package file of %s is nowhere" % have[n]
+                continue
+            try:
+                fetch(base + "/" + p["file"], f, MAX_BYTES)
+            except Later as e:
+                left[n] = str(e)
+                continue
+            if sha256(f) != p["sha256"]:
+                left[n] = p["file"] + " isn't the file in the list"
+                continue
+            got[n] = (p, f, old)
+
+        def together(names):
+            return fits([got[n][1] for n in names], {n: got[n][0]["version"] for n in names}, tmp)
+        why = together(got) if got else ""
+        if why and len(got) > 1:     # one that needs a bigger update doesn't hold up the others
+            alone = {n: together([n]) for n in got}
+            left.update({n: "doesn't fit without a bigger update: " + w for n, w in alone.items() if w})
+            got = {n: got[n] for n, w in alone.items() if not w}
+            why = together(got) if got else ""
+        if why:
+            left.update({n: "doesn't fit without a bigger update: " + why for n in got})
+            got = {}
+        for n, w in sorted(left.items()):
+            say("leaves %s: %s" % (n, w))
+        if not got:
+            say("nothing to install")
+            return 0
+        take, files, back = [g[0] for g in got.values()], [g[1] for g in got.values()], [g[2] for g in got.values() if g[2]]
+        if dry:
+            say("would install " + ", ".join("%s %s -> %s" % (p["name"], have.get(p["name"], "(new)"), p["version"]) for p in take))
+            return 0
+        why = not_now()    # the downloads may have taken a while
+        if why:
+            raise Later(why)
+        return install(take, files, back, have)
+
+
+def last_line():
+    hist = load(STATE + "/history.json", [])
+    if not hist:
+        return "Nothing has come in yet."
+    h = hist[-1]
+    what = ", ".join("%s %s" % (p["what"] or p["name"], p["new"]) for p in h["packages"])
+    when = datetime.datetime.fromisoformat(h["time"]).strftime("%-d %b %H:%M")
+    return {"in": "Came in %s: %s.", "undone": "Undone %s, something stopped working: %s."}.get(
+        h["result"], "%s: could not be undone, use Previous snapshot: %s.") % (when, what)
+
+
+def main(argv):
+    if argv in (["run"], ["check"]):
+        if os.geteuid() and argv == ["run"] and not ROOT:
+            say("run needs root")
+            return 2
+        try:
+            return run(argv == ["check"])
+        except Later as e:
+            say("not now: %s" % e)
+            return 0
+        except (ValueError, KeyError, TypeError) as e:
+            say("not now: the list can't be read (%s: %s)" % (type(e).__name__, e))
+            return 0
+    if argv == ["get"]:
+        print(json.dumps({"on": not os.path.exists(OFF), "note": last_line(), "last": (load(STATE + "/history.json", []) or [None])[-1]}))
+        return 0
+    if argv in (["set", "on"], ["set", "off"]):
+        if argv[1] == "on":
+            if os.path.exists(OFF):
+                os.unlink(OFF)
+        else:
+            os.makedirs(os.path.dirname(OFF), exist_ok=True)
+            open(OFF, "w").close()
+        return 0
+    print(__doc__.strip(), file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
