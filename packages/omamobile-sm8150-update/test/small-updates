@@ -21,7 +21,11 @@ echo "pacman $*" >> $T/calls
 case $1 in
 -Q) cat $T/installed; exit ;;
 -R) shift; for n; do [[ $n == -* ]] || sed -i "/^$n /d" $T/installed; done; exit ;;
--U) shift; p=; fs=(); for a; do case $a in --print) p=1 ;; *.pkg.tar.zst) fs+=("$a") ;; esac; done
+-U) [[ $* == *--print* || ! -f $T/var/lib/pacman/db.lck ]] || { echo "error: unable to lock database"; exit 1; }
+  if [[ $* != *--print* && -f $T/power-cut ]]; then rm $T/power-cut; touch $T/var/lib/pacman/db.lck
+    sed -i "s/^cam .*/cam 1.1-1/" $T/installed; echo half > $T/cam-files; kill -9 $PPID; exit 1; fi
+  [[ $* == *--print* ]] || rm -f $T/cam-files
+  shift; p=; fs=(); for a; do case $a in --print) p=1 ;; *.pkg.tar.zst) fs+=("$a") ;; esac; done
   [[ -n $p && -f $T/refuses ]] && { echo "error: refused"; exit 1; }
   for f in "${fs[@]}"; do b=${f##*/}; b=${b%-*}; r=${b##*-}; b=${b%-*}; n=${b%-*}; v=${b##*-}-$r
     if [[ -n $p ]]; then echo "PLAN $n $v"; else
@@ -36,7 +40,7 @@ esac''',
     "busctl": 'case $* in *State) echo "u $(cat $T/state)" ;; *Metered) echo "u $(cat $T/metered)" ;; esac',
     "mmcli": 'case $* in -L) echo "  /org/freedesktop/ModemManager1/Modem/0 [x]" ;; *) cat $T/call-rc >/dev/null 2>&1 && exit 1; cat $T/calls-up 2>/dev/null || echo "No calls were found" ;; esac',
     "pgrep": "exit 0",
-    "omamobile-sm8150-snapshot": '[[ -f $T/no-snap ]] && exit 0; echo snapshot >> $T/calls; mkdir $T/.snapshots/pacman-$(date +%s%N)',
+    "omamobile-sm8150-snapshot": '[[ -f $T/no-snap ]] && exit 0; [[ -f $T/owner-installs ]] && { rm $T/owner-installs; touch $T/var/lib/pacman/db.lck; }; echo snapshot >> $T/calls; mkdir $T/.snapshots/pacman-$(date +%s%N)',
 }
 
 
@@ -295,6 +299,38 @@ class Small(unittest.TestCase):
         (self.t / "testing/cam-1.1-1-any.pkg.tar.zst").unlink()
         self.assertIn("leaves cam: could not get", self.tool("run"))
         self.assertEqual(self.has("apps"), "2-1")
+
+    # galadriel, 2026-12-23
+    def test_the_power_goes_while_pacman_writes(self):
+        self.put("power-cut", "")
+        with self.assertRaises(AssertionError):     # killed, like everything else
+            self.tool("run")
+        self.assertEqual((self.t / "cam-files").read_text(), "half\n")
+        os.utime(self.t / "var/lib/pacman/db.lck", (1, 1))      # from before this start
+        with self.subTest("the package's files are put right"):
+            subprocess.run([sys.executable, TOOL, "run"], capture_output=True, env={**os.environ, "PATH": f"{self.t}/bin:{os.environ['PATH']}",
+                            "SMALL_UPDATES_ROOT": str(self.t), "SMALL_UPDATES_SETTLE": "0", "SMALL_UPDATES_NET_WAIT": "0"})
+            self.assertFalse((self.t / "cam-files").exists(), "half a package stays")
+        with self.subTest("the dead pacman's lock doesn't end small updates for good"):
+            self.publish(self.entry("cam", "1.2-1"), serial=11)
+            self.assertNotIn("pacman is busy", self.tool("run"))
+        with self.subTest("the owner can see it"):
+            self.assertNotIn("Nothing has come in", json.loads(self.tool("get"))["note"])
+
+    def test_the_owner_starts_pacman_first(self):
+        self.put("owner-installs", "")
+        subprocess.run([sys.executable, TOOL, "run"], capture_output=True, env={**os.environ, "PATH": f"{self.t}/bin:{os.environ['PATH']}",
+                        "SMALL_UPDATES_ROOT": str(self.t), "SMALL_UPDATES_SETTLE": "0", "SMALL_UPDATES_NET_WAIT": "0"})
+        self.assertEqual(self.has("cam"), "1.0-1")
+        (self.t / "var/lib/pacman/db.lck").unlink()
+        self.assertIn("in: cam 1.1-1", self.tool("run"), "it never got its one try")
+
+    def test_the_way_back_is_that_package(self):
+        # signed by us, but another package under this name
+        other = self.package("bash", "4-1")
+        for end in ("", ".sig"):
+            shutil.copy(str(other) + end, str(self.old) + end)
+        self.untouched("no way back")
 
 
 if __name__ == "__main__":
