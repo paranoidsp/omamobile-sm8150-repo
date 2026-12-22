@@ -201,6 +201,13 @@ teardown
 broken; echo 2 > "$T/dd-fails"; out=$(OMAMOBILE_UPDATE_INHIBIT=/bin/false "$tool" verify 2>&1)
 check "boot_b: without logind it is written all the same" "same && [[ \$(st) == rolled-back ]]" "$out"
 teardown; rm -f "$here/.inh.$$"
+# a marker and no pending update: it blocks only in the boot it was written in
+setup; mkdir -p "$T/proc/sys/kernel/random"; echo now > "$T/proc/sys/kernel/random/boot_id"
+echo boot_id=now > "$T/writing-boot_b"; "$tool" begin >/dev/null 2>&1; a=$?; j=$("$tool" status --json)
+check "boot_b: an unfinished write in this boot refuses an update" "[[ $a != 0 && -e $T/writing-boot_b ]] && grep -q 'boot_b_unverified\": true' <<<'$j'" "$j"
+echo boot_id=before > "$T/writing-boot_b"; j=$("$tool" status --json); out=$("$tool" begin 2>&1); a=$?
+check "boot_b: one from an earlier boot doesn't: the phone has started from it since" "[[ $a == 0 && ! -e $T/writing-boot_b ]] && grep -q 'boot_b_unverified\": false' <<<'$j'" "$out $j"
+teardown
 # the kernel package's hook could not finish boot_b (its marker is there), pacman said 0
 half() { setup; orig=$(sha256sum < "$T/boot_b"); echo "a 2" > "$T/pacman-changes"
   sed -i "2i [[ \$1 == -Syu ]] && { touch $T/writing-boot_b; head -c 65536 /dev/urandom > $T/boot_b; }" "$T/bin/pacman"; }

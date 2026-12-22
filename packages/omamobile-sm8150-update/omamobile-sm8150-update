@@ -207,6 +207,18 @@ loud() { # the journal, every terminal, and the desktop of whoever is logged in
   done
 }
 
+# boot_b_suspect: boot_b may be half an image. With no pending update, a marker from an earlier boot does not
+# count: the phone has started from this boot_b since (repaired from the computer, say). A pending update is
+# different: its verify finishes the restore first.
+boot_id() { cat "$PROC/sys/kernel/random/boot_id" 2>/dev/null; }
+boot_b_suspect() {
+  local was
+  [[ -e $WRITING ]] || return 1
+  [[ ! -f $STATE/pending ]] || return 0
+  was=$(sed -n 's/^boot_id=//p' "$WRITING")
+  [[ -z $was || $was == "$(boot_id)" ]]
+}
+
 # hold_restart / free_restart: no ordinary restart or suspend from the first write of boot_b until it is
 # verified, the retries included. "held" comes from inside systemd-inhibit, so the lock is there before the
 # first write. No logind: go on without it, the marker is what the next boot goes by.
@@ -236,7 +248,7 @@ restore_boot_b() {
   [[ $(boot_b_sha "$img") == "$want" ]] && { rm -f -- "$WRITING"; return 0; }
   # From here until the read-back boot_b may be half an image. The marker says so to whoever comes next (a
   # restart can still stop this: a held power key, a crash), and an ordinary shutdown is held off meanwhile.
-  mkdir -p "$(dirname "$WRITING")"; printf 'time=%s\nby=omamobile-sm8150-update\n' "$(date -Iseconds)" > "$WRITING"; sync
+  mkdir -p "$(dirname "$WRITING")"; printf 'time=%s\nby=omamobile-sm8150-update\nboot_id=%s\n' "$(date -Iseconds)" "$(boot_id)" > "$WRITING"; sync
   hold_restart
   for ((i = 1; i <= 3; i++)); do
     if dd if="$img" of="$BOOT_B" bs=4M conv=nocreat,notrunc,fsync status=none && sync; then
@@ -291,6 +303,7 @@ rollback() { # boot_b from the copy if it changed, / to the snapshot, reboot
 begin_update() { # $1 mode, $2 force: baseline, boot_b copy, snapshot; sets ID and D
   local mode=$1 force=$2
   [[ $(id -u) == 0 || -n ${OMAMOBILE_UPDATE_TEST:-} ]] || die "run as root"
+  boot_b_suspect || rm -f -- "$WRITING"
   [[ ! -e $WRITING ]] || die "boot_b is not verified ($WRITING): repair it first (omamobile-sm8150-boot-update rollback --force); do not restart the phone"
   mkdir -p "$STATE"
   if [[ -f $STATE/pending && $force == 0 ]]; then
@@ -562,7 +575,7 @@ cmd_status() {
     else printf 'null'; fi
     last=$(tail -n1 "$STATE/history" 2>/dev/null | tr '\t"' ' \047')
     # true: nothing may restart the phone or start an update (the update sheet, the guards)
-    printf ', "last": "%s", "boot_b_unverified": %s}\n' "$last" "$( [[ -e $WRITING || $(getp state) == boot-b-failed ]] && echo true || echo false)"
+    printf ', "last": "%s", "boot_b_unverified": %s}\n' "$last" "$( { boot_b_suspect || [[ $(getp state) == boot-b-failed ]]; } && echo true || echo false)"
     return 0
   fi
   if [[ -f $STATE/pending ]]; then echo "pending:"; sed 's/^/  /' "$STATE/pending"; else echo "pending: none"; fi
