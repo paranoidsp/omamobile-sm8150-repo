@@ -432,6 +432,22 @@ class Release(Small):
         self.assertEqual(self.calls(), "pacman -Q\n")
         self.assertFalse((self.t / ".snapshots/omamobile-small-updates").exists())
 
+    # galadriel, 2026-12-23
+    def test_no_restart_once_it_is_unplugged_and_nearly_empty(self):
+        self.put("update-does", (self.t / "update-does").read_text() +
+                 "; echo Discharging > $T/sys/class/power_supply/bat/status; echo 4 > $T/sys/class/power_supply/bat/capacity")
+        self.tool("release")
+        self.assertNotIn("REBOOT", self.calls())
+
+    def test_the_power_goes_during_the_update_and_it_is_rolled_back(self):
+        self.put("update-does", (self.t / "update-does").read_text() + "; kill -9 $PPID; exit 1")
+        self.tool("release", rc=-9)
+        self.assertIn("a bigger update", self.tool("release"))      # until the check at the next start has spoken
+        self.restarted("0.5.7")
+        self.assertIn("was tried before", self.tool("release"))
+        self.assertIn("undone", self.said())
+        self.assertEqual(self.calls().count("update run"), 1)
+
 
 for _n in [n for n in dir(Small) if n.startswith("test_")]:
     setattr(Release, _n, None)        # Small's own tests ran once already
