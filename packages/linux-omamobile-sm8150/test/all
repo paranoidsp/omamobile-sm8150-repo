@@ -445,6 +445,13 @@ printf '%s  boot.img\n' "$(sha256sum < "$S/guacamoleb/boot.img" | cut -d' ' -f1)
 b10=$(boot_b_all); run write --force
 [[ $rc == 0 && $(prev_sha) == "$b10" ]] || fail "one that did start does ($out)"
 echo "$rel" > "$S/kernel.release"
+# the lock against a restart covers the failed write, the restore and the read-back
+# shellcheck disable=SC2016
+printf '#!/bin/bash\ntrap "echo unlock >> %s; kill \\$c 2>/dev/null; exit" TERM\necho lock >> %s; "$@" & c=$!; wait\n' "$t/inh.log" "$t/inh.log" > "$t/inh"; chmod +x "$t/inh"
+real; export OMA_INHIBIT=$t/inh; : > "$t/inh.log"; run write --force; sleep 0.2
+[[ $rc == 0 && $(paste -sd, "$t/inh.log") == lock,unlock ]] || fail "a restart is held off during a write ($out; $(cat "$t/inh.log"))"
+real; export OMA_INHIBIT=/bin/false; run write --force; unset OMA_INHIBIT
+[[ $rc == 0 && $(boot_b_head) == "$img_sha" ]] || fail "without logind it is written all the same ($out)"
 pass "boot_b.prev is always an image that was there when the phone last started"
 
 # ---------------------------------------------------------------- modules of a kernel still in use
@@ -455,6 +462,7 @@ upgrade() {
   OMA_MODULES=$t/phone/modules OMA_SHARE=$t/oldshare bash -c '. ./linux-omamobile-sm8150.install; pre_upgrade 7.0.0.r10-2 7.0.0.r9-1' || fail "pre_upgrade"
   rm -r "$t/phone/modules/$old"
   if [[ -n ${LEFT:-} ]]; then mkdir -p "$t/phone/modules/$old/$LEFT"; fi   # unowned: pacman leaves the folder
+  if [[ -n ${HAND:-} ]]; then echo x > "$t/phone/modules/$old/$LEFT/hand.ko"; echo d > "$t/phone/modules/$old/modules.dep"; fi
   run hook
 }
 has_old() { [[ $(cat "$t/phone/modules/$old/kernel/wifi.ko" 2>/dev/null) == ko && -f $t/phone/modules/$old/modules.dep ]]; }
@@ -462,6 +470,8 @@ real; upgrade
 { [[ $rc == 0 && $(boot_b_all) == "$O_BOOT_B" ]] && has_old && [[ ! -e $t/phone/modules/.omamobile-keep ]]; } || fail "AUTO_WRITE=no: the kernel in boot_b keeps its modules ($out)"
 real; LEFT=updates upgrade
 { [[ $rc == 0 ]] && has_old && [[ ! -e $t/phone/modules/.omamobile-keep ]]; } || fail "also when an unowned folder keeps the old release's directory ($out)"
+real; LEFT=kernel/drivers HAND=1 upgrade
+{ [[ $rc == 0 ]] && has_old && [[ ! -e $t/phone/modules/.omamobile-keep ]]; } || fail "also when a hand-placed module and a modules.dep are left in it ($out)"
 real; printf 'google,flame\0' > "$t/phone/compat"; upgrade
 { [[ $rc != 0 ]] && has_old; } || fail "they come back even when the hook then refuses ($out)"
 real; printf 'AUTO_WRITE=yes\n' > "$t/phone/etc/boot-update.conf"; upgrade

@@ -43,6 +43,7 @@ if [[ ${OMA_TESTING:-} == 1 ]]; then
   CONF=${OMA_CONF:?}; COMPAT_FILE=${OMA_COMPAT_FILE:?}; CMDLINE_FILE=${OMA_CMDLINE_FILE:?}; BOOT_DEV=${OMA_BOOT_DEV:?}; FILL=${OMA_FILL:?}
   # tests with made-up images leave OMA_INFO unset (images are then not looked into); a phone always checks
   INFO=${OMA_INFO:-}; BOOT_ID_FILE=${OMA_BOOT_ID:-/nonexistent}
+  read -r -a INHIBIT <<<"${OMA_INHIBIT:-}"
 else
   PATH=/usr/bin:/bin
   SHARE=/usr/share/omamobile/sm8150
@@ -56,9 +57,9 @@ else
   FILL=/usr/lib/omamobile/sm8150/fill-bd-address
   INFO=/usr/lib/omamobile/sm8150/boot-image-info
   BOOT_ID_FILE=/proc/sys/kernel/random/boot_id
+  INHIBIT=(systemd-inhibit --what=shutdown:sleep --mode=block --who=omamobile-sm8150-boot-update --why=boot_b)
 fi
 WRITING=$STATE_DIR/writing-boot_b
-INHIBIT=(env)
 KEEP_DIR=$MODULES/.omamobile-keep   # filled by the package's pre_upgrade
 
 say() { printf '%s: %s\n' "${0##*/}" "$*"; }
@@ -165,7 +166,7 @@ verify_staged() {
   if [[ $(sha_of "$t") != "$want" || $(sha_of "$base.img") != "$want" ]]; then
     rm -f "$t"; die "staged image differs from a fresh build of the package image; nothing written"
   fi
-  STAGED=$t; trap 'rm -f "$STAGED"' EXIT
+  STAGED=$t   # cleanup() removes it
 }
 
 # ---- write ----------------------------------------------------------------
@@ -184,10 +185,24 @@ check_boot_dev() {
 }
 
 # dd to the fixed partlabel path only; nocreat so a missing node is an error
-# (a shutdown asked for meanwhile waits: less than a second, but half an image does not start)
 put() { # src dst
-  "${INHIBIT[@]}" dd if="$1" of="$2" bs=4M conv=nocreat,notrunc,fsync status=none
+  dd if="$1" of="$2" bs=4M conv=nocreat,notrunc,fsync status=none
 }
+
+# hold_restart: no ordinary restart or suspend from here until this tool exits, so also not between a failed
+# write and the restore. "held" comes from inside systemd-inhibit: the lock is there before the first write.
+# No logind: write all the same, $WRITING covers it.
+HOLD=''
+hold_restart() {
+  local fd ans=''
+  ((${#INHIBIT[@]})) || return 0
+  exec {fd}< <(exec "${INHIBIT[@]}" sh -c 'echo held; exec sleep 600' 2>/dev/null 9>&-); HOLD=$!
+  read -r -t 10 ans <&"$fd" || true
+  exec {fd}<&-
+  [[ $ans == held ]] || say "WARNING: a restart cannot be held off while boot_b is written" >&2
+}
+cleanup() { if [[ -n $HOLD ]]; then kill "$HOLD" 2>/dev/null || true; fi; if [[ -n ${STAGED:-} ]]; then rm -f -- "$STAGED"; fi; }
+trap cleanup EXIT
 
 # put_verified SRC SHA TRIES: write SRC to boot_b and read it back; 0 only when boot_b holds it.
 # A dd error is a failed try like a wrong read-back: the caller always gets to undo it.
@@ -273,12 +288,9 @@ do_write() { # image-path; $1 is the checked image or the .prev file
   old_sha=$SAVED_SHA
   if [[ -n $undo ]]; then undo_sha=$(sha_of "$undo"); fi
 
-  if [[ ${OMA_TESTING:-} != 1 ]]; then
-    INHIBIT=(systemd-inhibit --what=shutdown:sleep --mode=block --who=omamobile-sm8150-boot-update --why="writing the boot partition")
-    "${INHIBIT[@]}" true 2>/dev/null || INHIBIT=(env)   # no logind: write all the same, the marker covers it
-  fi
   printf 'time=%s\nimage_sha256=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$newsha" > "$WRITING"
   sync
+  hold_restart
   if ! put_verified "$src" "$newsha" 1; then
     # a rollback writes the known-good image: try it again before going back to what was rolled away from
     if [[ $mode == rollback ]] && put_verified "$src" "$newsha" 2; then
@@ -326,6 +338,15 @@ release_in() { if [[ -n $INFO && -e $1 ]]; then "$INFO" "$1" 2>/dev/null | sed -
 modules_in_use() {
   { uname -r; release_in "$BOOT_DEV"; release_in "$STATE_DIR/boot_b.prev"; } | sort -u
 }
+# whole_tree REL: $MODULES/REL has every module of the kept copy, and modules.dep (the same release again, or
+# another package's): nothing to put back. The folder alone says nothing: pacman leaves it when anything
+# unowned is in it, an empty updates/ or one hand-placed module is enough.
+whole_tree() {
+  local have=$MODULES/$1 kept=$KEEP_DIR/$1 missing
+  [[ -f $have/modules.dep ]] || return 1
+  missing=$(comm -13 <(cd "$have" && find . -name '*.ko*' | sort) <(cd "$kept" && find . -name '*.ko*' | sort)) || return 1
+  [[ -z $missing ]]
+}
 keep_modules() {
   local used d rel unsure=0
   mkdir -p "$STATE_DIR"
@@ -336,9 +357,7 @@ keep_modules() {
     [[ -d $d ]] || continue
     rel=$(basename "$d")
     [[ $rel =~ ^[0-9][0-9A-Za-z._+-]*$ ]] || continue
-    # a whole tree is there (the same release again, or another package's): nothing to put back. Its folder
-    # alone says nothing: pacman leaves it when anything unowned is in it, an empty updates/ is enough
-    if [[ -f $MODULES/$rel/modules.dep && -d $MODULES/$rel/kernel ]]; then rm -rf -- "${KEEP_DIR:?}/$rel"; continue; fi
+    if whole_tree "$rel"; then rm -rf -- "${KEEP_DIR:?}/$rel"; continue; fi
     if ((unsure)) || grep -qxF -- "$rel" <<<"$used"; then
       rm -rf -- "${MODULES:?}/$rel"   # what pacman left of it; pre_upgrade copied that too
       mv -- "$KEEP_DIR/$rel" "$MODULES/$rel"

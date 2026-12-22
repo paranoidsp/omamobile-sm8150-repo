@@ -197,14 +197,29 @@ prune_roots() {
 }
 
 loud() { # the journal, every terminal, and the desktop of whoever is logged in
+  local title=${TITLE:-Do not restart the phone}
   log "$*"
   wall -- "omamobile-sm8150-update: $*" 2>/dev/null || true
   local u
   for u in $(loginctl list-users --no-legend 2>/dev/null | awk '$1 >= 1000 {print $1}'); do
     runuser -u "$(id -nu "$u")" -- env DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$u/bus" \
-      timeout 5 notify-send -u critical "Do not restart the phone" "$*" 2>/dev/null || true
+      timeout 5 notify-send -u critical "$title" "$*" 2>/dev/null || true
   done
 }
+
+# hold_restart / free_restart: no ordinary restart or suspend from the first write of boot_b until it is
+# verified, the retries included. "held" comes from inside systemd-inhibit, so the lock is there before the
+# first write. No logind: go on without it, the marker is what the next boot goes by.
+HOLD=''
+hold_restart() {
+  local fd ans=''
+  [[ -n $INHIBIT ]] || return 0
+  exec {fd}< <(exec $INHIBIT sh -c 'echo held; exec sleep 600' 2>/dev/null); HOLD=$!
+  read -r -t 10 ans <&"$fd" || true
+  exec {fd}<&-
+  [[ $ans == held ]] || { log "WARNING: a restart cannot be held off while boot_b is written"; free_restart; }
+}
+free_restart() { [[ -z $HOLD ]] || kill "$HOLD" 2>/dev/null; HOLD=''; }
 
 copy_ok() { [[ -f $1 && $(sha256sum < "$1" | cut -d' ' -f1) == "$2" ]]; } # COPY SHA
 
@@ -222,22 +237,33 @@ restore_boot_b() {
   # From here until the read-back boot_b may be half an image. The marker says so to whoever comes next (a
   # restart can still stop this: a held power key, a crash), and an ordinary shutdown is held off meanwhile.
   mkdir -p "$(dirname "$WRITING")"; printf 'time=%s\nby=omamobile-sm8150-update\n' "$(date -Iseconds)" > "$WRITING"; sync
-  $INHIBIT true 2>/dev/null || INHIBIT=
+  hold_restart
   for ((i = 1; i <= 3; i++)); do
-    if $INHIBIT dd if="$img" of="$BOOT_B" bs=4M conv=nocreat,notrunc,fsync status=none && sync; then
+    if dd if="$img" of="$BOOT_B" bs=4M conv=nocreat,notrunc,fsync status=none && sync; then
       sha=$(boot_b_sha "$img")
-      if [[ $sha == "$want" ]]; then log "boot_b restored (${sha:0:12})"; rm -f -- "$WRITING"; return 0; fi
+      if [[ $sha == "$want" ]]; then log "boot_b restored (${sha:0:12})"; rm -f -- "$WRITING"; sync; free_restart; return 0; fi
       log "WARNING: boot_b reads ${sha:0:12}, expected ${want:0:12} (try $i of 3)"
     else
       log "WARNING: writing boot_b failed (try $i of 3)"
     fi
   done
+  free_restart
   return 1
 }
 
 boot_b_failed() { # $1 = update id: stay up on what runs, and say so
   setp state boot-b-failed; hist "$1 boot-b-failed (not restarted)"
   loud "boot_b could not be restored. DO NOT RESTART THE PHONE: it may not start. Try again: sudo omamobile-sm8150-update boot-previous --yes; or write boot_b from the computer."
+}
+
+# The copy of boot_b is lost, but boot_b is whole and has started this very system (only `verify` asks, which runs
+# after a restart). Nothing can be undone and a restart is safe: / belongs with that kernel, so both stay, and
+# the phone can update, or go back to an older snapshot, again.
+no_way_back() { # $1 = update id
+  [[ ! -e $WRITING && -e $BOOT_B ]] && ! copy_ok "$STATE/$1/boot_b.img" "$(getp boot_b_sha)" || return 1
+  hist "$1 stays (boot_b copy lost)"
+  mv "$STATE/pending" "$STATE/$1/pending.done"; sync
+  TITLE="Update kept" loud "$1 did not pass its check, but it cannot be undone: the copy of the old kernel is damaged. It stays. The phone can be restarted."
 }
 
 rollback() { # boot_b from the copy if it changed, / to the snapshot, reboot
@@ -247,7 +273,10 @@ rollback() { # boot_b from the copy if it changed, / to the snapshot, reboot
   journalctl -b -o short-monotonic --no-pager 2>/dev/null | tail -n 50000 | gzip > "$STATE/$id/journal-$(date -u +%H%M%S).txt.gz"
   # never restart onto a boot_b that is not verified: nothing else is rolled back either, so the root that
   # runs now stays the default
-  if [[ -n $want ]] && ! restore_boot_b "$img" "$want"; then boot_b_failed "$id"; return 3; fi
+  if [[ -n $want ]] && ! restore_boot_b "$img" "$want"; then
+    [[ -n ${BOOTED:-} ]] && no_way_back "$id" && return 1
+    boot_b_failed "$id"; return 3
+  fi
   local was; was=$(root_path)
   if ! $SNAPTOOL rollback "$snap" --yes; then
     log "rollback of / to $snap failed: the phone stays on the update"
@@ -380,7 +409,7 @@ cmd_commit() {
 
 cmd_verify() {
   [[ -f $STATE/pending ]] || exit 0
-  local id state a out rc
+  local id state a out rc BOOTED=1
   id=$(getp id); state=$(getp state)
   case $state in
     rolled-back)
@@ -399,13 +428,7 @@ cmd_verify() {
       log "$id: the phone restarted during the upgrade: rolling back"; hist "$id interrupted"
       rollback; exit 1 ;;
     boot-b-failed)
-      # the phone was restarted all the same, and started
-      if [[ ! -e $WRITING ]] && ! copy_ok "$STATE/$id/boot_b.img" "$(getp boot_b_sha)"; then
-        # boot_b is whole and has just started the phone; only the copy to go back to is lost. / belongs with
-        # that kernel, so both stay, and the phone can update and go back to older snapshots again
-        log "$id: no way back (the copy of boot_b is damaged), and this system starts: it stays"
-        hist "$id stays (boot_b copy lost)"; mv "$STATE/pending" "$STATE/$id/pending.done"; exit 1
-      fi
+      # the phone was restarted all the same, and started: finish the rollback
       log "$id: boot_b was not restored: trying again"; hist "$id boot-b-retry"
       rollback; exit 1 ;;
     failed-changed)
