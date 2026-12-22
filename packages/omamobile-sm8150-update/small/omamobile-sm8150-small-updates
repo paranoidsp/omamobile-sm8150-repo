@@ -8,6 +8,17 @@
   omamobile-sm8150-small-updates set on|off     as root (Settings' root helper)
   omamobile-sm8150-small-updates recover        as root, at the start: put right an install that was cut off
 
+The second switch, off until someone turns it on: whole releases, with the kernel and a restart.
+  omamobile-sm8150-small-updates release         as root, from its own timer, every hour
+  omamobile-sm8150-small-updates release-check   what that would do now; changes nothing
+  omamobile-sm8150-small-updates release-get     JSON for Settings
+  omamobile-sm8150-small-updates release-set on|off
+Only the release the signed list names (published, and its gate passed on one phone), from that release's own archive and
+not from the channel, which may be ahead of it. Only while charging, with the screen off and no call; the download comes
+first. omamobile-sm8150-update does the work: snapshot, copy of the boot partition, and after the restart its health check
+keeps the release or goes back. The restart waits until the phone charges with the screen off again. Each release is
+tried once.
+
 daresso publishes one signed file per channel, small-updates.json.asc: the exact packages that are low risk and passed on
 the lab phone (mobile-os tools/fleet small-list). A run installs exactly those, and nothing else:
   - the file is signed by a key of this repository's keyring, for the channel this phone follows, and not older than
@@ -40,6 +51,11 @@ import time
 E = os.environ.get
 ROOT = E("SMALL_UPDATES_ROOT", "")     # tests only: a prefix for every path below
 OFF = ROOT + "/etc/omamobile/small-updates-off"
+RELEASE_ON = ROOT + "/etc/omamobile/release-updates-on"
+PACMAN_CONF = ROOT + "/etc/pacman.conf"
+MARKER = "omamobile-sm8150-release"
+BOOT_ID = ROOT + "/proc/sys/kernel/random/boot_id"
+DRM = ROOT + "/sys/class/drm"
 MIRRORLIST = ROOT + "/etc/pacman.d/omamobile-sm8150-mirrorlist"
 KEYS = ROOT + "/usr/share/pacman/keyrings/omamobile-sm8150"
 STATE = ROOT + "/.snapshots/omamobile-small-updates"
@@ -59,6 +75,8 @@ MIN_BATTERY = 30
 FETCH_LIMIT = 600       # seconds, for everything a run downloads
 INSTALL_LIMIT = 900     # seconds the phone is kept on for an install; one that hangs may be switched off, and is put right later
 MAX_BYTES = 100 * 1024 ** 2
+POLL = float(E("SMALL_UPDATES_POLL", "30"))
+RESTART_WAIT = float(E("SMALL_UPDATES_RESTART_WAIT", "43200"))
 LIST = "small-updates.json.asc"
 NAME = re.compile(r"[a-z0-9][a-z0-9@._+-]*")
 
@@ -109,7 +127,8 @@ def word(path):
 # ---------------------------------------------------------------- may it run now
 
 
-def battery_ok():
+def battery():
+    """(level or None, is power coming in)"""
     level, power = None, False
     for d in glob.glob(POWER + "/*"):
         if os.path.basename(d).startswith("tcpm-source-psy-") or word(d + "/scope") == "Device":
@@ -120,7 +139,18 @@ def battery_ok():
             power |= word(d + "/status") in ("Charging", "Full")
         else:
             power |= word(d + "/online") == "1"
+    return level, power
+
+
+def battery_ok():
+    level, power = battery()
     return power or (level is not None and level >= MIN_BATTERY)
+
+
+def screen_off():
+    """The phone's own panel is off. Not known counts as on"""
+    states = [word(f) for f in glob.glob(DRM + "/card*-DSI-*/dpms")]
+    return bool(states) and all(s == "Off" for s in states)
 
 
 def in_call():
@@ -493,6 +523,14 @@ def hold():
     return lock
 
 
+def switch(path, there):
+    if there:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        open(path, "w").close()
+    elif os.path.exists(path):
+        os.unlink(path)
+
+
 def run(dry):
     global FETCH_END
     if not dry:
@@ -560,6 +598,172 @@ def run(dry):
             return install(take, files, back, have)
 
 
+# ---------------------------------------------------------------- whole releases
+
+# The rest of an Omarchy update, as the update sheet and mobile-os tools/fleet do it, in the user's session
+OMARCHY_STEPS = r"""
+L=/usr/lib/omamobile-omarchy/update-bin
+[ -x $L/omarchy-migrate ] || { echo "no $L/omarchy-migrate"; exit 3; }
+export OMARCHY_PATH=${OMARCHY_PATH:-/usr/share/omarchy} PATH=$L:$PATH OMARCHY_UPDATE_LOGGED=1 OMAMOBILE_UPDATE=1 OMAMOBILE_UPDATE_NONINTERACTIVE=1
+case $1 in
+before) omarchy-update-keyring ;;
+after) omarchy-migrate || exit 4; omarchy-hook post-update ;;
+esac
+"""
+
+
+def user():
+    """(name, uid) of whoever is logged in on the phone"""
+    for d in sorted(glob.glob(ROOT + "/run/user/[1-9]*")):
+        rc, out, _ = sh("id", "-nu", os.path.basename(d))
+        if rc == 0:
+            return out.strip(), os.path.basename(d)
+    return None
+
+
+def as_user(who, *cmd, timeout=1200):
+    run = "/run/user/" + who[1]
+    return sh("runuser", "-u", who[0], "--", "env", "XDG_RUNTIME_DIR=" + run, "DBUS_SESSION_BUS_ADDRESS=unix:path=" + run + "/bus",
+              *cmd, timeout=timeout)
+
+
+def omarchy_step(who, step):
+    rc, out, err = as_user(who, "systemd-run", "--user", "--wait", "--pipe", "--collect", "--quiet", "--",
+                           "bash", "-c", OMARCHY_STEPS, "omarchy", step)
+    if rc:
+        say("Omarchy's %s step: rc %d: %s" % (step, rc, (out + err).strip()[-300:]))
+    return rc
+
+
+def awake():
+    """In front of a command: no sleep until it ends. Only sleep: a lock on shutdown would stop omamobile-sm8150-update's own
+    restart when it undoes a half installed update."""
+    return ["systemd-inhibit", "--what=sleep", "--mode=block", "--who=release-update", "--why=Installing a release"]
+
+
+def release_conf(base, version, tmp):
+    """pacman's own configuration, with [omamobile-sm8150] from the release's archive"""
+    server = "%s/v%s" % (base.rsplit("/", 1)[0], version)
+    with open(PACMAN_CONF) as f:
+        text = f.read()
+    ours = "[omamobile-sm8150]\nSigLevel = Required\nServer = %s\n" % server
+    text, n = re.subn(r"^\s*Include\s*=\s*/etc/pacman\.d/omamobile-sm8150\*\.conf\s*$", lambda m: ours, text, flags=re.M)
+    path = os.path.join(tmp, "pacman.conf")
+    with open(path, "w") as f:
+        f.write(text)
+    if n != 1 or sh("pacman-conf", "--config", path, "--repo", "omamobile-sm8150", "Server")[1].split() != [server]:
+        raise Later("pacman's configuration isn't as expected: the release can't be named in it")
+    return path
+
+
+def release_not_now():
+    if not battery()[1]:
+        return "not charging"
+    if not screen_off():
+        return "the screen is on"
+    return not_now()
+
+
+def tell(who, title, text):
+    if who:
+        as_user(who, "notify-send", "-a", "Updates", title, text, timeout=20)
+
+
+def finish_release():
+    """After the restart: what became of it, said once"""
+    r = load(STATE + "/release.json", {})
+    if not r or r.get("told") or os.path.exists(PENDING) or word(BOOT_ID) == r.get("boot"):
+        return
+    good = installed().get(MARKER, "").rsplit("-", 1)[0] == r["version"]
+    r.update(told=True, result="in" if good else "undone", time=datetime.datetime.now().astimezone().isoformat(timespec="seconds"))
+    save(STATE + "/release.json", r)
+    say("release v%s: %s" % (r["version"], r["result"]))
+    tell(user(), *(("Updated to v%s" % r["version"], "The phone restarted by itself and passed its check.") if good else
+                   ("Update to v%s undone" % r["version"], "The phone is back on the version before. It won't try this one again by itself.")))
+
+
+def release(dry):
+    global FETCH_END
+    if not dry:
+        finish_release()
+        if not os.path.exists(RELEASE_ON):
+            say("off in Settings")
+            return 0
+        lock = hold()
+    why = release_not_now()
+    if why:
+        raise Later(why)
+    who = user()
+    if not who:
+        raise Later("nobody is logged in")
+    FETCH_END = time.monotonic() + FETCH_LIMIT     # the signed list; pacman fetches the rest
+    with tempfile.TemporaryDirectory(prefix="release-update-") as tmp:
+        d, base = read_list(tmp)
+        r = d.get("release")
+        have = installed()
+        if not r or MARKER not in have:
+            say("no release to install")
+            return 0
+        v = r["version"]
+        if not re.fullmatch(r"\d+\.\d+\.\d+", v):
+            raise Later("not a release: %r" % v)
+        if not newer(v, have[MARKER].rsplit("-", 1)[0]):
+            say("already on v" + have[MARKER].rsplit("-", 1)[0])
+            return 0
+        if "release " + v in load(STATE + "/tried", []):
+            say("v%s was tried before" % v)
+            return 0
+        conf = release_conf(base, v, tmp)
+        if dry:
+            say("would install v%s and restart" % v)
+            return 0
+        # everything is fetched first, against a copy of the package lists: the phone's own stay as they are
+        db = os.path.join(tmp, "db")
+        os.makedirs(db)
+        os.symlink(ROOT + "/var/lib/pacman/local", db + "/local")
+        p = subprocess.run([*awake(), "pacman", "--config", conf, "--dbpath", db, "-Syuw", "--noconfirm"],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        if p.returncode:
+            raise Later("the download failed: " + p.stdout.strip()[-300:])
+        why = release_not_now()
+        if why:
+            raise Later(why)
+        if omarchy_step(who, "before"):
+            raise Later("Omarchy's keys could not be checked")
+        remember(["release " + v])
+        # before it starts: when the update is undone at once, the phone restarts and nothing after it runs
+        save(STATE + "/release.json", {"version": v, "boot": word(BOOT_ID)})
+        os.sync()
+        rc = subprocess.run([*awake(), "omamobile-sm8150-update", "run", "--syu", "--no-reboot"], stdin=subprocess.DEVNULL,
+                            env=dict(os.environ, OMAMOBILE_UPDATE_PACMAN="pacman --config " + conf)).returncode
+        for f in glob.glob(ROOT + "/var/lib/pacman/sync/omamobile-sm8150.db*"):
+            os.unlink(f)     # the release's: pacman would take the channel's older one for unchanged
+        if rc or not os.path.exists(PENDING):
+            say("v%s: not installed (rc %d)" % (v, rc))
+            save(STATE + "/release.json", {"version": v, "result": "failed", "told": True,
+                                          "time": datetime.datetime.now().astimezone().isoformat(timespec="seconds")})
+            tell(who, "Update to v%s failed" % v, "Nothing to do: the phone stays on, or goes back to, the version before.")
+            return 1
+        omarchy_step(who, "after")
+    end = time.monotonic() + RESTART_WAIT
+    while not battery()[1] or not screen_off() or in_call():     # hours may have passed: all of it again
+        if time.monotonic() >= end:
+            say("v%s is installed; its check waits for the next restart" % v)
+            return 0
+        time.sleep(POLL)
+    say("v%s is installed: restarting into its check" % v)
+    os.sync()
+    return sh("systemctl", "reboot")[0]
+
+
+def release_line():
+    r = load(STATE + "/release.json", {})
+    if not r.get("result"):
+        return "Waits for the next restart: v%s." % r["version"] if r else "None has come in this way yet."
+    when = datetime.datetime.fromisoformat(r["time"]).strftime("%-d %b %H:%M")
+    return {"in": "v%s came in %s.", "undone": "v%s was undone %s."}.get(r["result"], "v%s failed %s.") % (r["version"], when)
+
+
 def last_line():
     hist = load(STATE + "/history.json", [])
     if not hist:
@@ -574,12 +778,14 @@ def last_line():
 
 
 def main(argv):
-    if argv in (["run"], ["check"]):
-        if os.geteuid() and argv == ["run"] and not ROOT:
-            say("run needs root")
+    runs = {"run": (run, False), "check": (run, True), "release": (release, False), "release-check": (release, True)}
+    if len(argv) == 1 and argv[0] in runs:
+        what, dry = runs[argv[0]]
+        if os.geteuid() and not dry and not ROOT:
+            say(argv[0] + " needs root")
             return 2
         try:
-            return run(argv == ["check"])
+            return what(dry)
         except Later as e:
             say("not now: %s" % e)
             return 0
@@ -597,13 +803,14 @@ def main(argv):
     if argv == ["get"]:
         print(json.dumps({"on": not os.path.exists(OFF), "note": last_line(), "last": (load(STATE + "/history.json", []) or [None])[-1]}))
         return 0
-    if argv in (["set", "on"], ["set", "off"]):
-        if argv[1] == "on":
-            if os.path.exists(OFF):
-                os.unlink(OFF)
+    if argv == ["release-get"]:
+        print(json.dumps({"on": os.path.exists(RELEASE_ON), "note": release_line()}))
+        return 0
+    if len(argv) == 2 and argv[0] in ("set", "release-set") and argv[1] in ("on", "off"):
+        if argv[0] == "set":
+            switch(OFF, argv[1] == "off")
         else:
-            os.makedirs(os.path.dirname(OFF), exist_ok=True)
-            open(OFF, "w").close()
+            switch(RELEASE_ON, argv[1] == "on")
         return 0
     print(__doc__.strip(), file=sys.stderr)
     return 2

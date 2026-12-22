@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Install a whole release and restart, if that is switched on
+Documentation=https://github.com/paranoidsp/omamobile-sm8150-repo
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# it keeps the phone awake itself, but not while it waits for the screen to go off before the restart
+ExecStart=/usr/bin/omamobile-sm8150-small-updates release
+TimeoutStartSec=infinity
+Nice=10
+PrivateTmp=yes

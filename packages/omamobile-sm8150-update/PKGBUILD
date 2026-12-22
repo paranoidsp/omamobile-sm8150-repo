@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Update the phone, check it after the reboot, keep the update or roll it back on its own.
 pkgname=omamobile-sm8150-update
-pkgver=0.4.0
+pkgver=0.5.0
 pkgrel=1
 pkgdesc="Snapshot, update, reboot, health check, then keep or roll back unattended"
 arch=(any)
@@ -33,7 +33,8 @@ package() {
   # small updates that need no restart: timer, and its row for the Settings app
   install -Dm755 "$startdir/small/omamobile-sm8150-small-updates" "$pkgdir/usr/bin/omamobile-sm8150-small-updates"
   ln -s /usr/bin/omamobile-sm8150-small-updates "$pkgdir/usr/lib/omamobile/small-updates"   # its device-neutral name, for the update sheet
-  install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$startdir"/small/omamobile-sm8150-small-updates{.service,.timer,-recover.service}
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$startdir"/small/omamobile-sm8150-{small,release}-updates.{service,timer} \
+    "$startdir/small/omamobile-sm8150-small-updates-recover.service"
   install -Dm644 "$startdir/small/55-small-updates.toml" "$pkgdir/usr/share/omamobile/settings.d/55-small-updates.toml"
   install -Dm644 "$startdir/small/55-small-updates.conf" "$pkgdir/usr/share/omamobile/settings-root.d/55-small-updates.conf"
   install -Dm644 "$startdir/../../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
