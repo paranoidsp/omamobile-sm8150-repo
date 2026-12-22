@@ -6,7 +6,8 @@
 # <name> [fork] [base] [nocheck]
 #   nocheck: check() does not run in the arm64 build container; checks.yml
 #   runs the same test/all (tests/packages) on every push to main.
-# Not here: linux-omamobile-sm8150 (packaged on the build host from a tested
+# Not here: omamobile-sm8150-release (made from a cut) and -keyring (the signing key), built on the build host;
+# linux-omamobile-sm8150 (packaged on the build host from a tested
 # kernel build and the phones' ramdisks: no CI build can make its boot images).
 qbootctl fork base
 tqftpserv fork base
@@ -24,6 +25,8 @@ libcamera fork
 omacam fork
 omatel fork
 omamobile-volume
+omamobile-sm8150-update
+omamobile-sm8150-snapshot
 omamobile-apps fork nocheck
 omamobile-omarchy fork nocheck
 omamobile-settings fork nocheck

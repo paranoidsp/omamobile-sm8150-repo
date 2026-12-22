@@ -70,8 +70,9 @@ for p; do
   nocheck=''
   if grep -qE "^$name( .*)? nocheck( |\$)" "$ROOT/ci/sm8150/packages"; then nocheck=--nocheck; fi
   start=$(date +%s)
+  # /LICENSE: a PKGBUILD's "$startdir/../../LICENSE", seen from /work/<name>
   docker run --rm --platform linux/arm64 \
-    -v "$work:/work" -v "$repo:/repo/aarch64:ro" -v "$FORK_DIR/tools/lib/alarm-deps.sh:/alarm-deps.sh:ro" \
+    -v "$work:/work" -v "$src/LICENSE:/LICENSE:ro" -v "$repo:/repo/aarch64:ro" -v "$FORK_DIR/tools/lib/alarm-deps.sh:/alarm-deps.sh:ro" \
     -v "$ALARM_CACHE/pkg:/var/cache/pacman/pkg" -v "$ALARM_CACHE/src:/srcdest" \
     -e NAME="$name" -e NOCHECK="$nocheck" -e PACKAGER="${PACKAGER:-omamobile-sm8150 CI <ci@invalid>}" \
     "$image" bash -c '
