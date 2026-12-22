@@ -1,9 +1,0 @@
-# Changelog: squeekboard-omamobile
-
-## 1.43.1-10
-
-- Contractions: dont, im, thats and the like get their apostrophe. Where both spellings are words (its/it's, lets/let's, well/we'll ...) the next word decides, or the suggestion row offers the other one.
-- A lone i becomes I, also in i'm, i'll, i've and i'd.
-- Two new switches in Settings > System > Keyboard: Fix contractions, Capital I.
-- Backspace right after puts back what was typed.
-- A correction is no longer typed into the next text field, or lost, when the focus moves right after Space.
