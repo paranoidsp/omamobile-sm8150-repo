@@ -6,7 +6,8 @@ It sits next to upstream's `[omamobile]` repository and carries what upstream do
 repository's `packages/`, the SM8150 device packages and changes to omamobile's own packages, built from
 [paranoidsp/omamobile](https://github.com/paranoidsp/omamobile), plus a few generic packages that live in
 their own repositories ([omamobile-crash-forensics](https://github.com/paranoidsp/omamobile-crash-forensics),
-[omamobile-battery-stats](https://github.com/paranoidsp/omamobile-battery-stats)).
+[omamobile-battery-stats](https://github.com/paranoidsp/omamobile-battery-stats),
+[omamobile-skills](https://github.com/paranoidsp/omamobile-skills)).
 
 Work in progress, for our own two phones. Use at your own risk.
 
