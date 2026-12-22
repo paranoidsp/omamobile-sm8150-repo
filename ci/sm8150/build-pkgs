@@ -70,8 +70,9 @@ for p; do
   nocheck=''
   if grep -qE "^$name( .*)? nocheck( |\$)" "$ROOT/ci/sm8150/packages"; then nocheck=--nocheck; fi
   start=$(date +%s)
+  # /LICENSE: a PKGBUILD's "$startdir/../../LICENSE", seen from /work/<name>
   docker run --rm --platform linux/arm64 \
-    -v "$work:/work" -v "$repo:/repo/aarch64:ro" -v "$FORK_DIR/tools/lib/alarm-deps.sh:/alarm-deps.sh:ro" \
+    -v "$work:/work" -v "$src/LICENSE:/LICENSE:ro" -v "$repo:/repo/aarch64:ro" -v "$FORK_DIR/tools/lib/alarm-deps.sh:/alarm-deps.sh:ro" \
     -v "$ALARM_CACHE/pkg:/var/cache/pacman/pkg" -v "$ALARM_CACHE/src:/srcdest" \
     -e NAME="$name" -e NOCHECK="$nocheck" -e PACKAGER="${PACKAGER:-omamobile-sm8150 CI <ci@invalid>}" \
     "$image" bash -c '
@@ -89,6 +90,9 @@ for p; do
       cd /work/$NAME
       info=$(su builder -c "makepkg --printsrcinfo")
       source /alarm-deps.sh
+      # Without check(), only the build needs anything: the runtime depends of the shell and settings reach
+      # all of omarchy, which one library change in ALARM makes uninstallable (libdisplay-info, 2026-12-22).
+      if [[ -n $NOCHECK ]]; then info=$(awk "\$1 != \"depends\" && \$1 != \"checkdepends\"" <<<"$info"); fi
       alarm_install_deps <<<"$info"
       [[ -s /work/pgp.asc ]] && su builder -c "gpg -q --batch --import /work/pgp.asc"
       su builder -c "PACKAGER=\"$PACKAGER\" SRCDEST=/srcdest PKGDEST=/work/out PKGEXT=.pkg.tar.zst makepkg -f --nodeps --noconfirm $NOCHECK" 2>&1 | tail -40
