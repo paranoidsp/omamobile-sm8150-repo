@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Put right a small update that was cut off
+Documentation=https://github.com/paranoidsp/omamobile-sm8150-repo
+RequiresMountsFor=/.snapshots
+ConditionPathExists=/.snapshots/omamobile-small-updates/running.json
+# before the desktop starts with half a package
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/omamobile-sm8150-small-updates recover
+# the desktop doesn't wait forever; what isn't done by then is taken up again by the timer
+TimeoutStartSec=3min
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT
+# A row for omamobile-set and the Settings app; installed in /usr/share/omamobile/settings.d
+["updates.small_automatic"]
+title = "Install small updates automatically"
+page = "System"
+section = "Updates"
+order = 10
+summary = "Apps, camera, skills. Only what was tested, never with a restart."
+type = "bool"
+default = true
+scope = "system"
+per_device = true
+enforce = false              # /etc keeps the choice; "set off" by hand must stay off
+set = ["/usr/lib/omamobile-settings/backends/root.sh", "small_updates", "{value}"]
+requires = ["/usr/bin/test", "-x", "/usr/lib/omamobile-settings/backends/root.sh"]
+get = ["/usr/bin/omamobile-sm8150-small-updates", "get"]
+get_path = "on"
+note_path = "note"
+risk = "safe"
+apply = "live"
