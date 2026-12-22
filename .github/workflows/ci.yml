@@ -2,8 +2,9 @@
 # Free GitHub Actions (public repository). Nothing here signs anything:
 # the repository key never leaves the publisher (tools/repo-publish.sh in
 # the mobile-os project).
-#  - packages: shellcheck the scripts, check the key files agree, and
-#    makepkg (with check()) the keyring and snapshot packages (arch=any).
+#  - packages: shellcheck the scripts, check the key files agree and the
+#    version rules hold, and makepkg (with check()) the arch=any packages.
+#    The aarch64 ones are built by sm8150-packages.yml.
 #  - repo-health: verify the published testing and stable channels as a
 #    phone's pacman would (database and package signatures by the
 #    repository key, SHA-256 against the database); also daily, so a
@@ -29,12 +30,15 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Packages
-        run: pacman -Syu --noconfirm --needed base-devel git shellcheck gnupg
+        run: pacman -Syu --noconfirm --needed base-devel git shellcheck gnupg python
       - uses: actions/checkout@v5
       - name: shellcheck
         run: |
           shellcheck -S warning -s bash packages/omamobile-sm8150-keyring/omamobile-sm8150-repo-enable \
-            packages/omamobile-sm8150-snapshot/pacman-snapshot ci/repo-health
+            packages/omamobile-sm8150-snapshot/pacman-snapshot ci/repo-health ci/check-versions ci/sm8150/build-pkgs \
+            ci/sm8150/publish-release ci/sm8150/select-packages ci/sm8150/test
+      - name: Version rules (ci/check-versions)
+        run: ci/check-versions
       - name: Key files agree (asc, keyring .gpg, trusted, README)
         run: |
           fpr() { gpg --show-keys --with-colons "$1" | awk -F: '$1=="fpr"{print $10; exit}'; }
@@ -48,6 +52,7 @@ jobs:
         run: |
           useradd -m ci && chown -R ci: "$GITHUB_WORKSPACE"
           for p in packages/*/; do
+            grep -qx "arch=(any)" "$p/PKGBUILD" || continue
             (cd "$p" && runuser -u ci -- makepkg -f --nodeps --noconfirm)
           done
           ls -l packages/*/*.pkg.tar.*

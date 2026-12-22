@@ -1,0 +1,22 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# The packages we own carry a real semver: X.Y.Z, pkgrel 1, and a CHANGELOG.md
+# that starts with an entry for that version. A change to an owned package
+# always raises its version: the publisher skips a file name it already has,
+# so a reused version never ships. Packages that patch an upstream project
+# keep upstream's version plus our build number and are not checked, the
+# keyring's version is its key's date, and omamobile-sm8150-release's is the
+# system release (its changelog is NOTES.md).
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+fail() { echo "not ok - $*" >&2; exit 1; }
+for p in omamobile-volume omamobile-sm8150-update omamobile-sm8150-snapshot; do
+  d=packages/$p
+  if [[ -f $d/version ]]; then v=$(<"$d/version"); else v=$(sed -n 's/^pkgver=//p' "$d/PKGBUILD"); fi
+  [[ $v =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail "$p: version '$v' is not X.Y.Z"
+  grep -qxF 'pkgrel=1' "$d/PKGBUILD" || fail "$p: pkgrel is not 1 (raise version instead)"
+  [[ -f $d/CHANGELOG.md ]] || fail "$p: no CHANGELOG.md"
+  top=$(sed -n 's/^## \([^ ]*\).*/\1/p' "$d/CHANGELOG.md" | sed -n 1p)
+  [[ $top == "$v" ]] || fail "$p: version is $v but CHANGELOG.md starts at ${top:-nothing}"
+  echo "ok - $p $v"
+done

@@ -1,0 +1,128 @@
+# SPDX-License-Identifier: MIT
+# The OnePlus 7 / 7T (SM8150) packages of this repository and of the omamobile
+# fork (paranoidsp/omamobile, checked out beside it),
+# built natively for aarch64 in an Arch Linux ARM container on GitHub's free
+# arm64 runner (free for public repositories), with each package's check()
+# where it can run there. A push to main builds the packages it changed
+# (ci/sm8150/packages lists them, ci/sm8150/select-packages picks), one job
+# each. When all are green, the unsigned packages go to the rolling prerelease
+# "ci-sm8150" with SHA256SUMS; the [omamobile-sm8150] publisher signs them off
+# CI. A run started by hand on a branch builds and publishes nothing.
+name: sm8150-packages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - packages/**
+      - ci/sm8150/**
+      - .github/workflows/sm8150-packages.yml
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: "packages to build (space-separated; empty = the base set)"
+        required: false
+        default: ""
+      fork_ref:
+        description: "commit or branch of paranoidsp/omamobile to build its packages from"
+        required: false
+        default: main
+
+permissions:
+  contents: read
+
+# Pushes to main each get their own run (a shared group would drop a queued
+# run, and with it a change that only that push's diff shows).
+concurrency:
+  group: sm8150-packages-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  select:
+    name: What to build
+    if: github.repository == 'paranoidsp/omamobile-sm8150-repo'
+    runs-on: ubuntu-24.04
+    outputs:
+      packages: ${{ steps.s.outputs.packages }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        with:
+          repository: paranoidsp/omamobile
+          ref: ${{ inputs.fork_ref || 'main' }}
+          path: fork
+      - name: The builder's own tests
+        run: ci/sm8150/test
+      - id: s
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          NAMES: ${{ inputs.packages }}
+        run: |
+          if [[ $EVENT == workflow_dispatch && -n $NAMES ]]; then sel=$(ci/sm8150/select-packages --names "$NAMES")
+          elif [[ $EVENT == workflow_dispatch ]]; then sel=$(ci/sm8150/select-packages --base)
+          else sel=$(ci/sm8150/select-packages "${BEFORE:-0}"); fi
+          echo "packages=$sel" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.package }} (aarch64, ALARM)
+    needs: select
+    if: needs.select.outputs.packages != '[]'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.select.outputs.packages) }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: paranoidsp/omamobile
+          ref: ${{ inputs.fork_ref || 'main' }}
+          path: fork
+      - name: Host tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libarchive-tools >/dev/null
+      - id: week
+        run: echo "w=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/omamobile-rootfs/ArchLinuxARM-aarch64-latest.tar.gz*
+            ~/.cache/omamobile-rootfs/*.asc
+            ~/.cache/omamobile-rootfs/omarchy-keyring
+            ~/.cache/omamobile-rootfs/pgp
+          key: alarm-tarball-${{ steps.week.outputs.w }}
+          restore-keys: alarm-tarball-
+      - name: Build
+        env:
+          PKG: ${{ matrix.package }}
+        run: ci/sm8150/build-pkgs out "$PKG"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sm8150-pkg-${{ matrix.package }}
+          path: out/
+          retention-days: 30
+
+  publish:
+    name: Publish unsigned to the ci-sm8150 prerelease
+    needs: [select, build]
+    if: github.ref == 'refs/heads/main' && (inputs.fork_ref == '' || inputs.fork_ref == 'main') && needs.build.result == 'success'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-ci-sm8150
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sm8150-pkg-*
+          path: out
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: for d in out/*/; do ci/sm8150/publish-release "$d"; done

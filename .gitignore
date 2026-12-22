@@ -1,0 +1,7 @@
+prebuilt/
+*.pkg.tar.*
+packages/*/src/
+packages/*/pkg/
+__pycache__/
+*.pyc
+out/

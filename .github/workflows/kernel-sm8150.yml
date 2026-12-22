@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Fork-only (paranoidsp/omamobile): build the OnePlus 7 / 7T (SM8150) kernel from a TAG of
+# Build the OnePlus 7 / 7T (SM8150) kernel from a TAG of
 # github.com/paranoidsp/linux-sm8150-oneplus (omamobile-<x.y.z>-<N>) on GitHub's free arm64 runner
 # (free for public repositories). Unsigned: Image.gz, both DTBs, the module tree and SHA256SUMS go to the
 # prerelease "ci-kernel-<tag>" of THIS repository. No boot image is built (it needs the phone's ramdisk,

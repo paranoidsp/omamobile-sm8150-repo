@@ -1,0 +1,32 @@
+# The packages .github/workflows/sm8150-packages.yml builds, one per line.
+# "fork": the source is the omamobile fork's packages/<name>/, not this repository's; a push there doesn't start
+# a build here, so start one by hand:  gh workflow run sm8150-packages -f packages="<name> ..."
+# A push to main builds the ones whose packages/<name>/ it changed; a change
+# to ci/sm8150/ or the workflow builds the ones marked "base" too.
+# <name> [fork] [base] [nocheck]
+#   nocheck: check() does not run in the arm64 build container; checks.yml
+#   runs the same test/all (tests/packages) on every push to main.
+# Not here: linux-omamobile-sm8150 (packaged on the build host from a tested
+# kernel build and the phones' ramdisks: no CI build can make its boot images).
+qbootctl fork base
+tqftpserv fork base
+pd-mapper fork base
+omamobile-device-sm8150-oneplus fork base
+omamobile-device-guacamoleb fork base
+omamobile-device-hotdogb fork base
+qrtr fork
+rmtfs fork
+hexagonrpc fork
+81voltd fork
+modemmanager
+aquamarine
+libcamera fork
+omacam fork
+omatel fork
+omamobile-volume
+omamobile-apps fork nocheck
+omamobile-omarchy fork nocheck
+omamobile-settings fork nocheck
+omamobile-shell fork nocheck
+squeekboard-omamobile
+mesa
