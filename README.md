@@ -2,8 +2,8 @@
 
 Signed pacman repository for phones running [omamobile](https://github.com/derekross/omamobile)
 (Arch Linux ARM + Omarchy) on the Snapdragon 855 (SM8150) OnePlus 7 (`guacamoleb`) and OnePlus 7T (`hotdogb`).
-It sits next to upstream's `[omamobile]` repository and carries what upstream does not: the SM8150 device
-packages and the Qualcomm userspace they need, built from
+It sits next to upstream's `[omamobile]` repository and carries what upstream does not: the packages in this
+repository's `packages/`, the SM8150 device packages and changes to omamobile's own packages, built from
 [paranoidsp/omamobile](https://github.com/paranoidsp/omamobile), plus a few generic packages that live in
 their own repositories ([omamobile-crash-forensics](https://github.com/paranoidsp/omamobile-crash-forensics),
 [omamobile-battery-stats](https://github.com/paranoidsp/omamobile-battery-stats)).
@@ -36,13 +36,25 @@ The repository order becomes `[omamobile]`, `[omamobile-sm8150]`, `[omarchy]`, A
 
 ## Packages from this source tree
 
+Our own, for these phones (versions X.Y.Z; features raise Y, fixes raise Z; each has a `CHANGELOG.md`):
+
 - `omamobile-sm8150-keyring`: the signing key, the `[omamobile-sm8150]` section (`/etc/pacman.d/omamobile-sm8150.conf`),
   the mirrorlist (picks the channel) and `omamobile-sm8150-repo-enable`.
 - `omamobile-sm8150-snapshot`: a read-only btrfs snapshot of `/` before every pacman transaction (newest 5 kept),
   and `omamobile-sm8150-snapshot rollback <name>` to boot one again.
+- `omamobile-sm8150-update`: update, restart, health check, then keep the update or undo it.
+- `omamobile-sm8150-release`: which system release the phone runs.
+- `omamobile-volume`: separate volumes for media, calls, ringtone and alarms.
 
-Everything else is built from its own repository. Publishing is done by `tools/repo-publish.sh` in the
-(private) mobile-os project.
+Other projects with our patches (upstream's version plus our build number):
+
+- `linux-omamobile-sm8150`: the kernel, from [linux-sm8150-oneplus](https://github.com/paranoidsp/linux-sm8150-oneplus).
+- `squeekboard-omamobile`: the on-screen keyboard, from [squeekboard](https://github.com/paranoidsp/squeekboard),
+  branch `omamobile-1.43.1`.
+- `modemmanager`, `mesa` (adds the Adreno drivers), `aquamarine` (Arch's recipe, rebuilt for libdisplay-info 0.4).
+
+CI (`.github/workflows/sm8150-packages.yml`) builds these and the fork's packages for aarch64, unsigned. Signing and
+publishing happen off CI, with `tools/repo-publish.sh` in the (private) mobile-os project.
 
 ## Signing key
 

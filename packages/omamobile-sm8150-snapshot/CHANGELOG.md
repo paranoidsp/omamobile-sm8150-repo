@@ -1,0 +1,17 @@
+# Changelog: system snapshots
+
+What changes for someone using the phone, newest first. A version is what `pacman -Q` shows (without the
+final `-1`). Features raise the middle number, fixes the last.
+mobile-os `tools/release/cut` copies the entries between two releases into the release notes.
+
+## 0.1.1 (unreleased)
+
+- New version numbering; nothing else changes from 0.1.0-2.
+
+## 0.1.0-2 (2026-12-21)
+
+- After going back to an earlier system, installing and updating work again. Before, a leftover lock made pacman refuse everything.
+
+## 0.1.0-1 (2026-12-19)
+
+- A snapshot of the system is taken before every install or update. The newest five are kept, and the phone can go back to any of them.

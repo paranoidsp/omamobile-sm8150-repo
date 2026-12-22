@@ -3,10 +3,10 @@
 # own level through WirePlumber's role-based policy, and the volume keys change the one that is playing.
 pkgname=omamobile-volume
 pkgver=$(cat "${startdir:-.}/version")
-pkgrel=2
+pkgrel=1
 pkgdesc="Per-role volumes (media, calls, ringtone & notifications, alarms) for omamobile phones"
 arch=(any)
-url="https://github.com/derekross/omamobile"
+url="https://github.com/paranoidsp/omamobile-sm8150-repo"
 license=(MIT)
 depends=(python pipewire 'wireplumber>=0.5')
 optdepends=('gst-plugin-pipewire: the untagged-stream test')

@@ -8,7 +8,7 @@ pkgver=$(sed -n 's/^version = "\(.*\)"/\1/p' "${startdir:-.}/release.toml" | hea
 pkgrel=1
 pkgdesc="System release marker for OnePlus 7/7T omamobile (mobile-os): /etc/omamobile-release, manifest, notes, drift check"
 arch=(any)
-url="https://github.com/paranoidsp/omamobile"
+url="https://github.com/paranoidsp/omamobile-sm8150-repo"
 license=(MIT)
 depends=(python pacman)
 
