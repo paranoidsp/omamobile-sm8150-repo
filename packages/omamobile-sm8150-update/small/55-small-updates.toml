@@ -18,3 +18,23 @@ get_path = "on"
 note_path = "note"
 risk = "safe"
 apply = "live"
+
+# Off, and never turned on by a profile that is carried: the owner's decision, per phone
+["updates.high_risk_automatic"]
+title = "Install large updates automatically"
+page = "System"
+section = "Updates"
+order = 20
+summary = "The system and its kernel, while charging with the screen off. The phone restarts by itself."
+type = "bool"
+default = false
+scope = "system"
+per_device = true
+enforce = false
+set = ["/usr/lib/omamobile-settings/backends/root.sh", "release_updates", "{value}"]
+requires = ["/usr/bin/test", "-x", "/usr/lib/omamobile-settings/backends/root.sh"]
+get = ["/usr/bin/omamobile-sm8150-small-updates", "release-get"]
+get_path = "on"
+note_path = "note"
+risk = "safe"
+apply = "live"
