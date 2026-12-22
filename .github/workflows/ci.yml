@@ -36,7 +36,9 @@ jobs:
         run: |
           shellcheck -S warning -s bash packages/omamobile-sm8150-keyring/omamobile-sm8150-repo-enable \
             packages/omamobile-sm8150-snapshot/pacman-snapshot ci/repo-health ci/check-versions ci/sm8150/build-pkgs \
-            ci/sm8150/publish-release ci/sm8150/select-packages ci/sm8150/test
+            ci/sm8150/publish-release ci/sm8150/select-packages ci/sm8150/test ci/repo-health-test
+      - name: repo-health waits out an upload, and still fails a broken channel
+        run: pacman -S --noconfirm --needed libarchive curl && ci/repo-health-test
       - name: Version rules (ci/check-versions)
         run: ci/check-versions
       - name: Key files agree (asc, keyring .gpg, trusted, README)
@@ -59,7 +61,7 @@ jobs:
 
   repo-health:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
