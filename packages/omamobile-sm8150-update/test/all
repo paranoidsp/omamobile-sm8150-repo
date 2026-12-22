@@ -44,10 +44,29 @@ echo "snaptool \$*" >> $T/calls; exit \$(cat $T/snap-rc 2>/dev/null || echo 0)
 EOF
   printf '#!/bin/bash\necho "qbootctl $*" >> %s/calls\n' "$T" > "$T/bin/qbootctl"
   printf '#!/bin/bash\necho "journal of this boot"\n' > "$T/bin/journalctl"
+  # rollback's warning goes to every terminal and desktop: not from a test
+  printf '#!/bin/bash\necho "wall $*" >> %s/calls\n' "$T" > "$T/bin/wall"; printf '#!/bin/bash\n' > "$T/bin/loginctl"
+  # writes to boot_b stop half way while $T/dd-fails says so; with $T/dd-lies they succeed but one byte is wrong
+  cat > "$T/bin/dd" <<EOF
+#!/bin/bash
+for a; do case \$a in if=*) i=\${a#if=} ;; of=*) o=\${a#of=} ;; esac; done
+n=\$(cat $T/dd-fails 2>/dev/null || echo 0)
+if [[ \$o == $T/boot_b ]]; then
+  echo "write boot_b" >> $T/calls
+  if ((n > 0)); then
+    echo \$((n - 1)) > $T/dd-fails; head -c 20000 "\$i" | /usr/bin/dd of="\$o" conv=notrunc,nocreat status=none
+    echo "dd: error writing: Input/output error" >&2; exit 1
+  fi
+  /usr/bin/dd "\$@" || exit 1
+  if [[ -f $T/dd-lies ]]; then printf X | /usr/bin/dd of="\$o" bs=1 seek=500 conv=notrunc status=none; fi
+  exit 0
+fi
+exec /usr/bin/dd "\$@"
+EOF
   chmod +x "$T"/bin/*
   export PATH=$T/bin:$PATH OMAMOBILE_UPDATE_TEST=1 OMAMOBILE_UPDATE_STATE=$T/snap/omamobile-update \
     OMAMOBILE_UPDATE_SNAPDIR=$T/snap OMAMOBILE_UPDATE_SNAPTOOL=snaptool OMAMOBILE_UPDATE_REBOOT="systemctl reboot" \
-    OMAMOBILE_UPDATE_BOOT_B=$T/boot_b OMAMOBILE_UPDATE_CARDS=$T/cards OMAMOBILE_UPDATE_HEALTHD=$T/healthd \
+    OMAMOBILE_UPDATE_BOOT_B=$T/boot_b OMAMOBILE_UPDATE_WRITING=$T/writing-boot_b OMAMOBILE_UPDATE_CARDS=$T/cards OMAMOBILE_UPDATE_HEALTHD=$T/healthd \
     OMAMOBILE_UPDATE_IGNORE=$T/ignore OMAMOBILE_UPDATE_IGNORED=$T/ignored.d OMAMOBILE_UPDATE_WAIT_PERCENT=1 OMAMOBILE_UPDATE_QBOOTCTL=qbootctl \
     OMAMOBILE_UPDATE_TOP=$T/top OMAMOBILE_UPDATE_DRI=$T/dri OMAMOBILE_UPDATE_PROC=$T/proc
   S=$T/snap/omamobile-update; echo @omamobile > "$T/rootpath"; mkdir -p "$T/top/@omamobile"
@@ -135,6 +154,49 @@ orig=$(sha256sum < "$T/boot_b"); echo "a 2" > "$T/pacman-changes"; "$tool" run -
 head -c 65536 /dev/urandom > "$T/boot_b.new"; cp "$T/boot_b.new" "$T/boot_b"; : > "$T/cards"
 out=$("$tool" verify 2>&1)
 check "boot_b restored" "[[ \$(sha256sum < $T/boot_b) == \"$orig\" ]] && grep -q 'boot_b restored' <<<\"\$out\"" "$out"
+teardown
+
+# 4b: never a restart onto a boot_b that is not verified (review 2026-12-22, finding 1)
+broken() { # an installed update with another boot_b and no sound card, so verify rolls back
+  setup; orig=$(sha256sum < "$T/boot_b"); echo "a 2" > "$T/pacman-changes"; "$tool" run --syu >/dev/null 2>&1
+  head -c 65536 /dev/urandom > "$T/boot_b.new"; cp "$T/boot_b.new" "$T/boot_b"; : > "$T/cards"; : > "$T/calls"
+}
+same() { [[ $(sha256sum < "$T/boot_b") == "$orig" ]]; }
+stayed() { ! grep -qE 'REBOOT|snaptool' "$T/calls" && [[ $(st) == boot-b-failed ]] && grep -q 'wall .*DO NOT RESTART' "$T/calls"; }
+broken; echo 2 > "$T/dd-fails"; out=$("$tool" verify 2>&1)
+check "boot_b: a failed write is tried again, then rolled back and restarted" "same && grep -q REBOOT $T/calls && [[ \$(st) == rolled-back ]]" "$out"
+teardown
+broken; echo 99 > "$T/dd-fails"; out=$("$tool" verify 2>&1); rc=$?
+check "boot_b: never written back: no restart, / left alone, says so" "[[ $rc != 0 ]] && stayed && grep -q 'boot-b-failed (not restarted)' $S/history" "$out$(cat "$T/calls")"
+: > "$T/calls"; echo 0 > "$T/dd-fails"; out=$("$tool" boot-previous --yes 2>&1)
+check "boot_b: boot-previous finishes it once writing works" "same && grep -q snaptool $T/calls && grep -q REBOOT $T/calls && [[ \$(st) == rolled-back ]]" "$out"
+teardown
+broken; echo 99 > "$T/dd-fails"; "$tool" verify >/dev/null 2>&1; echo 0 > "$T/dd-fails"; : > "$T/calls"; out=$("$tool" verify 2>&1)
+check "boot_b: so does the next boot" "same && [[ \$(st) == rolled-back ]]" "$out"
+teardown
+broken; touch "$T/dd-lies"; out=$("$tool" verify 2>&1); rc=$?
+check "boot_b: reads back wrong every time: no restart" "[[ $rc != 0 ]] && stayed" "$out"
+teardown
+broken; printf X | /usr/bin/dd of="$(echo "$S"/update-*/boot_b.img)" bs=1 seek=9 conv=notrunc status=none; out=$("$tool" verify 2>&1)
+check "boot_b: a damaged copy is not written over it, no restart" "stayed && ! grep -qx 'write boot_b' $T/calls && cmp -s $T/boot_b $T/boot_b.new" "$out"
+teardown
+broken; rm "$S"/update-*/boot_b.img; out=$("$tool" verify 2>&1)
+check "boot_b: changed and no copy: no restart" "stayed" "$out"
+teardown
+# the kernel package's hook could not finish boot_b (its marker is there), pacman said 0
+half() { setup; orig=$(sha256sum < "$T/boot_b"); echo "a 2" > "$T/pacman-changes"
+  sed -i "2i [[ \$1 == -Syu ]] && { touch $T/writing-boot_b; head -c 65536 /dev/urandom > $T/boot_b; }" "$T/bin/pacman"; }
+half; out=$("$tool" run --syu 2>&1); rc=$?
+check "half-written boot_b after pacman: put back and rolled back before any restart" "same && [[ $rc != 0 && ! -e $T/writing-boot_b && \$(st) == rolled-back ]] && grep -q 'boot_b-write-failed' $S/history" "$out"
+teardown
+half; echo 99 > "$T/dd-fails"; out=$("$tool" run --syu 2>&1)
+check "half-written boot_b after pacman that cannot be put back: no restart" "stayed && [[ -e $T/writing-boot_b ]]" "$out"
+rm "$S/pending"; out=$("$tool" run --syu 2>&1); rc=$?
+check "no new update while boot_b is not verified" "[[ $rc != 0 ]] && grep -q 'boot_b is not verified' <<<\"\$out\"" "$out"
+teardown
+half; "$tool" begin >/dev/null 2>&1; echo "a 2" > "$T/installed"; touch "$T/writing-boot_b"; head -c 65536 /dev/urandom > "$T/boot_b"
+out=$("$tool" commit --rc 0 --reboot 2>&1); rc=$?
+check "commit: boot_b put back at once, / rolled back at the next boot" "same && [[ $rc != 0 && \$(st) == failed-changed ]] && ! grep -q REBOOT $T/calls" "$out"
 teardown
 
 # 5: pacman failures
