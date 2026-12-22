@@ -348,6 +348,16 @@ class Small(unittest.TestCase):
         self.tool("set", "on")
         self.assertIn("was undone", self.tool("run"))
 
+    def test_the_power_goes_again_while_it_is_put_right(self):    # galadriel
+        self.cut_off()
+        self.put("power-cut", "")
+        self.tool("recover", rc=-9)
+        self.assertTrue((self.t / ".snapshots/omamobile-small-updates/running.json").exists())
+        self.tool("recover")
+        self.assertEqual(self.has("cam"), "1.0-1")
+        self.assertFalse((self.t / "cam-files").exists())
+        self.assertFalse((self.t / "var/lib/pacman/db.lck").exists())
+
     def test_a_cut_off_new_package_goes_again(self):
         self.publish(self.entry("fresh", "1-1", new=True))
         self.cut_off()
