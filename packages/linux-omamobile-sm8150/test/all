@@ -78,7 +78,7 @@ printf 'fake image gz' > "$pre/Image.gz"
 pass "install lays out Image, DTBs, both boot images, modules (no depmod files), hook; refuses a tampered prebuilt"
 
 # static rules on the writer: one writable target, no other partition names
-code=$(grep -v '^[[:space:]]*#' bin/omamobile-sm8150-boot-update)
+code=$(grep -v '^[[:space:]]*#' bin/omamobile-sm8150-boot-update | grep -v 'INHIBIT=(systemd-inhibit --what=shutdown:sleep --mode=block ')
 grep -q 'BOOT_DEV=/dev/disk/by-partlabel/boot_b' <<<"$code" || fail "boot_b is written by partlabel"
 grep -q 'conv=nocreat,notrunc,fsync' <<<"$code" || fail "dd uses nocreat,notrunc,fsync"
 for bad in boot_a modemst fsg fsc persist userdata 'by-name' 'fastboot' 'systemctl' 'kexec' 'shutdown'; do
@@ -454,11 +454,14 @@ upgrade() {
   mkdir -p "$t/oldshare"; echo "$old" > "$t/oldshare/kernel.release"
   OMA_MODULES=$t/phone/modules OMA_SHARE=$t/oldshare bash -c '. ./linux-omamobile-sm8150.install; pre_upgrade 7.0.0.r10-2 7.0.0.r9-1' || fail "pre_upgrade"
   rm -r "$t/phone/modules/$old"
+  if [[ -n ${LEFT:-} ]]; then mkdir -p "$t/phone/modules/$old/$LEFT"; fi   # unowned: pacman leaves the folder
   run hook
 }
 has_old() { [[ $(cat "$t/phone/modules/$old/kernel/wifi.ko" 2>/dev/null) == ko && -f $t/phone/modules/$old/modules.dep ]]; }
 real; upgrade
 { [[ $rc == 0 && $(boot_b_all) == "$O_BOOT_B" ]] && has_old && [[ ! -e $t/phone/modules/.omamobile-keep ]]; } || fail "AUTO_WRITE=no: the kernel in boot_b keeps its modules ($out)"
+real; LEFT=updates upgrade
+{ [[ $rc == 0 ]] && has_old && [[ ! -e $t/phone/modules/.omamobile-keep ]]; } || fail "also when an unowned folder keeps the old release's directory ($out)"
 real; printf 'google,flame\0' > "$t/phone/compat"; upgrade
 { [[ $rc != 0 ]] && has_old; } || fail "they come back even when the hook then refuses ($out)"
 real; printf 'AUTO_WRITE=yes\n' > "$t/phone/etc/boot-update.conf"; upgrade

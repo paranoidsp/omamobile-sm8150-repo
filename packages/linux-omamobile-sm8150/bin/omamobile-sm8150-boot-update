@@ -58,6 +58,7 @@ else
   BOOT_ID_FILE=/proc/sys/kernel/random/boot_id
 fi
 WRITING=$STATE_DIR/writing-boot_b
+INHIBIT=(env)
 KEEP_DIR=$MODULES/.omamobile-keep   # filled by the package's pre_upgrade
 
 say() { printf '%s: %s\n' "${0##*/}" "$*"; }
@@ -183,8 +184,9 @@ check_boot_dev() {
 }
 
 # dd to the fixed partlabel path only; nocreat so a missing node is an error
+# (a shutdown asked for meanwhile waits: less than a second, but half an image does not start)
 put() { # src dst
-  dd if="$1" of="$2" bs=4M conv=nocreat,notrunc,fsync status=none
+  "${INHIBIT[@]}" dd if="$1" of="$2" bs=4M conv=nocreat,notrunc,fsync status=none
 }
 
 # put_verified SRC SHA TRIES: write SRC to boot_b and read it back; 0 only when boot_b holds it.
@@ -271,6 +273,10 @@ do_write() { # image-path; $1 is the checked image or the .prev file
   old_sha=$SAVED_SHA
   if [[ -n $undo ]]; then undo_sha=$(sha_of "$undo"); fi
 
+  if [[ ${OMA_TESTING:-} != 1 ]]; then
+    INHIBIT=(systemd-inhibit --what=shutdown:sleep --mode=block --who=omamobile-sm8150-boot-update --why="writing the boot partition")
+    "${INHIBIT[@]}" true 2>/dev/null || INHIBIT=(env)   # no logind: write all the same, the marker covers it
+  fi
   printf 'time=%s\nimage_sha256=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$newsha" > "$WRITING"
   sync
   if ! put_verified "$src" "$newsha" 1; then
@@ -330,8 +336,11 @@ keep_modules() {
     [[ -d $d ]] || continue
     rel=$(basename "$d")
     [[ $rel =~ ^[0-9][0-9A-Za-z._+-]*$ ]] || continue
-    if [[ -e $MODULES/$rel ]]; then rm -rf -- "${KEEP_DIR:?}/$rel"; continue; fi
+    # a whole tree is there (the same release again, or another package's): nothing to put back. Its folder
+    # alone says nothing: pacman leaves it when anything unowned is in it, an empty updates/ is enough
+    if [[ -f $MODULES/$rel/modules.dep && -d $MODULES/$rel/kernel ]]; then rm -rf -- "${KEEP_DIR:?}/$rel"; continue; fi
     if ((unsure)) || grep -qxF -- "$rel" <<<"$used"; then
+      rm -rf -- "${MODULES:?}/$rel"   # what pacman left of it; pre_upgrade copied that too
       mv -- "$KEEP_DIR/$rel" "$MODULES/$rel"
       grep -qxF -- "$rel" "$STATE_DIR/kept-modules" 2>/dev/null || echo "$rel" >> "$STATE_DIR/kept-modules"
       say "kept the modules of $rel: that kernel is still in use"

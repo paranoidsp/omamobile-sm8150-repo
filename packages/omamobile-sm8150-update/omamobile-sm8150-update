@@ -18,7 +18,8 @@
 #        omamobile-sm8150-snapshot rollback, boot_b from the copy if it changed) and reboot.
 #        One rollback at most: the boot after it only records its health.
 #        boot_b that cannot be written back and verified (3 tries): the phone is NOT restarted and / is left
-#        alone; it says so on every terminal and the desktop. boot-previous, or the next boot, tries again.
+#        alone; it says so on every terminal and the desktop (exit 3 from boot-previous, boot_b_unverified in
+#        status --json). boot-previous, or the next boot, tries again.
 #   omamobile-sm8150-update health    the gate now, against the phone as it is (exit 1 on a FAIL)
 #   omamobile-sm8150-update status [--json]   the pending update and the history
 #   omamobile-sm8150-update previous [--json]  the snapshot boot-previous would go back to (exit 1: none)
@@ -49,6 +50,7 @@ QBOOTCTL=${OMAMOBILE_UPDATE_QBOOTCTL:-qbootctl}
 BOOT_B=${OMAMOBILE_UPDATE_BOOT_B:-/dev/disk/by-partlabel/boot_b}
 # there while a write of boot_b by the kernel package (omamobile-sm8150-boot-update) is not verified
 WRITING=${OMAMOBILE_UPDATE_WRITING:-/var/lib/omamobile/boot/writing-boot_b}
+INHIBIT=${OMAMOBILE_UPDATE_INHIBIT-systemd-inhibit --what=shutdown:sleep --mode=block --who=omamobile-sm8150-update --why=boot_b}
 CARDS=${OMAMOBILE_UPDATE_CARDS:-/proc/asound/cards}
 DRI=${OMAMOBILE_UPDATE_DRI:-/dev/dri}
 PROC=${OMAMOBILE_UPDATE_PROC:-/proc}
@@ -204,19 +206,25 @@ loud() { # the journal, every terminal, and the desktop of whoever is logged in
   done
 }
 
+copy_ok() { [[ -f $1 && $(sha256sum < "$1" | cut -d' ' -f1) == "$2" ]]; } # COPY SHA
+
 # restore_boot_b COPY SHA: boot_b holds COPY (SHA) again, written only when it does not. 0 = read back and right.
 # The copy is checked first: a damaged one must not go over a boot_b that may still be good.
 restore_boot_b() {
   local img=$1 want=$2 i sha
   [[ -e $BOOT_B ]] || { log "boot_b: $BOOT_B is missing"; return 1; }
-  if [[ ! -f $img || $(sha256sum < "$img" | cut -d' ' -f1) != "$want" ]]; then
+  if ! copy_ok "$img" "$want"; then
     # no usable copy: fine only if boot_b (the copy was all of it) never changed
     [[ $(sha256sum < "$BOOT_B" | cut -d' ' -f1) == "$want" ]] && { rm -f -- "$WRITING"; return 0; }
     log "boot_b changed and its copy $img is missing or damaged"; return 1
   fi
   [[ $(boot_b_sha "$img") == "$want" ]] && { rm -f -- "$WRITING"; return 0; }
+  # From here until the read-back boot_b may be half an image. The marker says so to whoever comes next (a
+  # restart can still stop this: a held power key, a crash), and an ordinary shutdown is held off meanwhile.
+  mkdir -p "$(dirname "$WRITING")"; printf 'time=%s\nby=omamobile-sm8150-update\n' "$(date -Iseconds)" > "$WRITING"; sync
+  $INHIBIT true 2>/dev/null || INHIBIT=
   for ((i = 1; i <= 3; i++)); do
-    if dd if="$img" of="$BOOT_B" bs=4M conv=nocreat,notrunc,fsync status=none && sync; then
+    if $INHIBIT dd if="$img" of="$BOOT_B" bs=4M conv=nocreat,notrunc,fsync status=none && sync; then
       sha=$(boot_b_sha "$img")
       if [[ $sha == "$want" ]]; then log "boot_b restored (${sha:0:12})"; rm -f -- "$WRITING"; return 0; fi
       log "WARNING: boot_b reads ${sha:0:12}, expected ${want:0:12} (try $i of 3)"
@@ -239,7 +247,7 @@ rollback() { # boot_b from the copy if it changed, / to the snapshot, reboot
   journalctl -b -o short-monotonic --no-pager 2>/dev/null | tail -n 50000 | gzip > "$STATE/$id/journal-$(date -u +%H%M%S).txt.gz"
   # never restart onto a boot_b that is not verified: nothing else is rolled back either, so the root that
   # runs now stays the default
-  if [[ -n $want ]] && ! restore_boot_b "$img" "$want"; then boot_b_failed "$id"; return 1; fi
+  if [[ -n $want ]] && ! restore_boot_b "$img" "$want"; then boot_b_failed "$id"; return 3; fi
   local was; was=$(root_path)
   if ! $SNAPTOOL rollback "$snap" --yes; then
     log "rollback of / to $snap failed: the phone stays on the update"
@@ -381,13 +389,23 @@ cmd_verify() {
       log "boot after the rollback of $id: $(grep -c '^ok' <<<"$out") ok, $(grep -c '^FAIL' <<<"$out") FAIL"
       hist "$id rollback-booted $(grep '^FAIL' <<<"$out" | paste -sd';' -)"
       mv "$STATE/pending" "$STATE/$id/pending.done"; exit 0 ;;
-    pending-reboot|checking) ;;
+    pending-reboot|checking)
+      if [[ -e $WRITING ]]; then   # a restart cut a rollback short while it wrote boot_b
+        log "$id: boot_b was being written when the phone restarted: finishing the rollback"; hist "$id boot-b-interrupted"
+        rollback; exit 1
+      fi ;;
     upgrading)
       # pacman (or the update begun with `begin`) never finished: the phone rebooted mid-transaction
       log "$id: the phone restarted during the upgrade: rolling back"; hist "$id interrupted"
       rollback; exit 1 ;;
     boot-b-failed)
-      # the phone was restarted all the same, and started: finish the rollback
+      # the phone was restarted all the same, and started
+      if [[ ! -e $WRITING ]] && ! copy_ok "$STATE/$id/boot_b.img" "$(getp boot_b_sha)"; then
+        # boot_b is whole and has just started the phone; only the copy to go back to is lost. / belongs with
+        # that kernel, so both stay, and the phone can update and go back to older snapshots again
+        log "$id: no way back (the copy of boot_b is damaged), and this system starts: it stays"
+        hist "$id stays (boot_b copy lost)"; mv "$STATE/pending" "$STATE/$id/pending.done"; exit 1
+      fi
       log "$id: boot_b was not restored: trying again"; hist "$id boot-b-retry"
       rollback; exit 1 ;;
     failed-changed)
@@ -494,7 +512,7 @@ cmd_boot_previous() {
     if ! restore_boot_b "$img" "$want"; then
       hist "boot-previous boot-b-failed $snap"
       loud "boot_b could not be written; / is left as it is. DO NOT RESTART THE PHONE: it may not start. Run boot-previous again, or write boot_b from the computer."
-      exit 1
+      exit 3
     fi
   fi
   was=$(root_path)
@@ -520,7 +538,8 @@ cmd_status() {
       printf '}'
     else printf 'null'; fi
     last=$(tail -n1 "$STATE/history" 2>/dev/null | tr '\t"' ' \047')
-    printf ', "last": "%s"}\n' "$last"
+    # true: nothing may restart the phone or start an update (the update sheet, the guards)
+    printf ', "last": "%s", "boot_b_unverified": %s}\n' "$last" "$( [[ -e $WRITING || $(getp state) == boot-b-failed ]] && echo true || echo false)"
     return 0
   fi
   if [[ -f $STATE/pending ]]; then echo "pending:"; sed 's/^/  /' "$STATE/pending"; else echo "pending: none"; fi
