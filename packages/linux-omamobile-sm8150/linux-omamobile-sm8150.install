@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# pacman deletes the old release's modules with the old package, but boot_b can go on holding that kernel
+# (AUTO_WRITE=no, or a refused write). Copy them aside first; the hook (omamobile-sm8150-boot-update hook)
+# puts back what a kernel still needs and deletes the rest. A scriptlet and not a PreTransaction hook,
+# because it runs from the new package: the first upgrade to it is covered too.
+pre_upgrade() {
+  local m=${OMA_MODULES:-/usr/lib/modules} rel
+  for rel in "$(cat "${OMA_SHARE:-/usr/share/omamobile/sm8150}/kernel.release" 2>/dev/null)" "$(uname -r)"; do
+    [[ $rel =~ ^[0-9][0-9A-Za-z._+-]*$ && -d $m/$rel && ! -e $m/.omamobile-keep/$rel ]] || continue
+    # under another name until it is whole: a copy cut short must not come back as a module tree
+    rm -rf "${m:?}/.omamobile-keep/.partial"
+    mkdir -p "$m/.omamobile-keep"
+    if ! { cp -a --reflink=auto "$m/$rel" "$m/.omamobile-keep/.partial" && mv "$m/.omamobile-keep/.partial" "$m/.omamobile-keep/$rel"; }; then
+      rm -rf "${m:?}/.omamobile-keep/.partial"
+      echo "WARNING: could not keep the modules of $rel: do not restart before boot_b holds the new kernel" >&2
+    fi
+  done
+}

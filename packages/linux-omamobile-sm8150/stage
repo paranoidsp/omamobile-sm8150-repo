@@ -5,7 +5,8 @@
 # directory of mobile-os tools/kernel-build.sh (Image.gz, both DTBs,
 # modules-<release>.tar, SHA256SUMS; the unified path) or, for old releases,
 # the pmbootstrap kernel apk; plus the two boot images built from it with
-# tools/kernel-bootimg.sh. Checks each boot image carries that kernel.
+# tools/kernel-bootimg.sh. Checks each boot image carries that kernel and its own
+# phone's DTB (both phones share the kernel: swapped images differ only there).
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 apk=${1:?Usage: ./stage APK OP7_BOOT_IMG OP7T_BOOT_IMG TAG COMMIT [PREBUILT]}
@@ -41,6 +42,8 @@ for pair in guacamoleb:"$op7" hotdogb:"$op7t"; do
   [[ $(head -c8 "$img") == 'ANDROID!' ]] || die "$img is not a boot image"
   unpack_bootimg --boot_img "$img" --out "$t/$cn" >/dev/null
   cmp -n "$n" "$t/$cn/kernel" "$pre/Image.gz" || die "$img does not carry this kernel"
+  tail -c "+$((n + 1))" "$t/$cn/kernel" | cmp - "$pre/dtbs/qcom/sm8150-oneplus-$cn.dtb" \
+    || die "$img does not carry $cn's DTB from this build (the two phones' images swapped?)"
   cp "$img" "$pre/boot-$cn.img"
 done
 rm -rf "$pre/x"

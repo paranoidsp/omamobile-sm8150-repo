@@ -20,6 +20,7 @@ url="https://github.com/paranoidsp/linux-sm8150-oneplus"
 license=(GPL-2.0-only)
 depends=(bash coreutils util-linux kmod grep sed python)
 checkdepends=(shellcheck)
+install=linux-omamobile-sm8150.install
 # The Image is not ELF, the modules are stripped already, and the boot
 # images must stay byte for byte as tested
 options=(!strip !debug)
