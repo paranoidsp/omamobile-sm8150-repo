@@ -10,6 +10,7 @@ type = "bool"
 default = true
 scope = "system"
 per_device = true
+enforce = false              # /etc keeps the choice; "set off" by hand must stay off
 set = ["/usr/lib/omamobile-settings/backends/root.sh", "small_updates", "{value}"]
 requires = ["/usr/bin/test", "-x", "/usr/lib/omamobile-settings/backends/root.sh"]
 get = ["/usr/bin/omamobile-sm8150-small-updates", "get"]
