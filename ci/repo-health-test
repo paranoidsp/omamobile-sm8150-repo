@@ -1,0 +1,37 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Offline test of ci/repo-health: a throwaway key, a one-package channel, and a fake curl that serves it. $t/hide holds
+# lines "N NAME": NAME is a 404 for the first N requests (999: always).
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd); t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+export HOME=$t; mkdir -m700 "$t/g"; mkdir -p "$t/bin" "$t/db/a-1-1"
+g() { GNUPGHOME=$t/g gpg -q --batch --pinentry-mode loopback --passphrase '' "$@"; }
+g --quick-gen-key 'test <t@example.invalid>' ed25519 sign never 2>/dev/null; g --armor --export > "$t/key.asc"
+cat > "$t/bin/curl" <<EOF
+#!/bin/bash
+o=; for ((i = 1; i <= \$#; i++)); do [[ \${!i} == -o ]] && { j=\$((i + 1)); o=\${!j}; }; done
+u=\${!#}; f=\${u##*/}
+if [[ \$u == */tag/* ]]; then [[ -d $t/ch ]] && echo 200 || echo 404; exit; fi
+n=\$(awk -v f="\$f" '\$2 == f { print \$1 }' $t/hide)
+if ((\${n:-0} > 0)); then [[ \$n == 999 ]] || sed -i "s/^\$n \$f\\\$/\$((n - 1)) \$f/" $t/hide; exit 22; fi
+cp $t/ch/"\$f" "\$o" 2>/dev/null || exit 22
+EOF
+chmod +x "$t/bin/curl"
+channel() {
+  rm -rf "$t/ch"; mkdir "$t/ch"; : > "$t/hide"; echo package > "$t/ch/a-1-1-any.pkg.tar.zst"
+  printf '%%FILENAME%%\na-1-1-any.pkg.tar.zst\n\n%%SHA256SUM%%\n%s\n' "$(sha256sum < "$t/ch/a-1-1-any.pkg.tar.zst" | cut -d' ' -f1)" > "$t/db/a-1-1/desc"
+  bsdtar -czf "$t/ch/omamobile-sm8150.db" -C "$t/db" a-1-1
+  for f in "$t"/ch/*; do g --detach-sign -o "$f.sig" "$f"; done
+}
+health() { set +e; out=$(PATH=$t/bin:$PATH HEALTH_PAUSE=1 HEALTH_WAIT=4 HEALTH_RELEASES=http://x "$here/repo-health" testing "$t/key.asc" 2>&1); rc=$?; set -e; }
+want() { # RC TEXT NAME
+  if [[ $rc == "$1" && $out == *"$2"* ]]; then echo "ok - $3"; else echo "not ok - $3 (rc $rc)"; echo "$out"; exit 1; fi; }
+channel; health; want 0 "1 packages checked" "a good channel passes at the first look"
+[[ $out != *"looking again"* ]] || { echo "not ok - it looked twice"; exit 1; }
+channel; echo "2 a-1-1-any.pkg.tar.zst" > "$t/hide"; health; want 0 "right at look 3" "a package missing during an upload: looks again"
+channel; echo "1 omamobile-sm8150.db" > "$t/hide"; health; want 0 "right at look 2" "the database missing during an upload: looks again"
+channel; echo "999 omamobile-sm8150.db" > "$t/hide"; health; want 1 "has no database" "a release that stays without a database fails"
+channel; echo "999 a-1-1-any.pkg.tar.zst" > "$t/hide"; health; want 1 "still wrong after" "a package that stays missing fails"
+channel; echo tampered > "$t/ch/a-1-1-any.pkg.tar.zst"; health; want 1 "SHA-256 differs" "a changed package fails"
+channel; echo bad > "$t/ch/omamobile-sm8150.db.sig"; health; want 1 "database signature" "a bad database signature fails"
+rm -rf "$t/ch"; health; want 0 "no testing channel yet" "no release yet is a note"

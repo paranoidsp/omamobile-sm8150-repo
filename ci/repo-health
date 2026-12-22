@@ -7,36 +7,60 @@
 #
 #   ci/repo-health CHANNEL [KEYFILE]     (CHANNEL: testing or stable)
 #
-# Exit 0 when every check passes, 1 otherwise; a channel that doesn't exist
-# yet (no release) is a pass with a note.
+# An upload replaces files one after another, the database last, so while one runs the channel's files disagree. A
+# failed look is therefore repeated from the start, database included, for up to 10 minutes (HEALTH_WAIT seconds). A
+# channel that is still wrong then fails; every look checks everything.
+#
+# Exit 0 when one whole look passes, 1 otherwise. A channel whose release doesn't exist yet is a pass with a note; a
+# release without its database is not.
 set -euo pipefail
 ch=$1 key=${2:-omamobile-sm8150.asc}
+wait=${HEALTH_WAIT:-600} pause=${HEALTH_PAUSE:-60}
 fpr=$(gpg --show-keys --with-colons "$key" | awk -F: '$1=="fpr"{print $10; exit}')
-base=https://github.com/paranoidsp/omamobile-sm8150-repo/releases/download/$ch
+rel=${HEALTH_RELEASES:-https://github.com/paranoidsp/omamobile-sm8150-repo/releases}
+base=$rel/download/$ch
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 export GNUPGHOME=$tmp/gnupg; mkdir -m700 "$GNUPGHOME"; gpg -q --batch --import "$key"
-fail=0; bad() { echo "not ok - $*"; fail=1; }
+bad() { echo "not ok - $*"; fail=1; }
 verify() {  # file sig: VALIDSIG must name the repository key
   grep -Eq "^\[GNUPG:\] VALIDSIG .* $fpr\$" <<<"$(gpg --batch --status-fd 1 --verify "$2" "$1" 2>/dev/null || true)"
 }
-if ! curl -fsSL --retry 3 --retry-all-errors -o "$tmp/db" "$base/omamobile-sm8150.db"; then
-  echo "note: no $ch channel yet ($base/omamobile-sm8150.db not found)"; exit 0
-fi
-curl -fsSL --retry 3 --retry-all-errors -o "$tmp/db.sig" "$base/omamobile-sm8150.db.sig" || bad "$ch: no database signature"
-if verify "$tmp/db" "$tmp/db.sig"; then echo "ok - $ch: database signed by $fpr"; else bad "$ch: database signature"; fi
-mkdir "$tmp/x"; bsdtar -xf "$tmp/db" -C "$tmp/x"
-n=0
-for d in "$tmp"/x/*/desc; do
-  file=$(awk '/^%FILENAME%$/{getline; print; exit}' "$d")
-  sum=$(awk '/^%SHA256SUM%$/{getline; print; exit}' "$d")
-  n=$((n + 1))
-  if ! curl -fsSL --retry 3 --retry-all-errors -o "$tmp/pkg" "$base/$file"; then bad "$file: listed but not on the release"; continue; fi
-  [[ $(sha256sum < "$tmp/pkg" | cut -d' ' -f1) == "$sum" ]] || bad "$file: SHA-256 differs from the database"
-  if curl -fsSL --retry 3 --retry-all-errors -o "$tmp/pkg.sig" "$base/$file.sig" && verify "$tmp/pkg" "$tmp/pkg.sig"; then
-    echo "ok - $file"
-  else
-    bad "$file: missing or bad signature"
+get() { rm -f "$1"; curl -fsSL --retry 2 --retry-all-errors -o "$1" "$base/$2"; }
+
+look() {  # one whole check of the channel; sets fail
+  local d file sum n=0
+  fail=0; rm -rf "$tmp/x"; mkdir "$tmp/x"
+  if ! get "$tmp/db" omamobile-sm8150.db; then
+    if [[ $(curl -sL -o /dev/null -w '%{http_code}' "$rel/tag/$ch") == 404 ]]; then echo "note: no $ch channel yet"; return; fi
+    bad "$ch: the release has no database"; return
   fi
+  get "$tmp/db.sig" omamobile-sm8150.db.sig || bad "$ch: no database signature"
+  if verify "$tmp/db" "$tmp/db.sig"; then echo "ok - $ch: database signed by $fpr"; else bad "$ch: database signature"; fi
+  if ! bsdtar -xf "$tmp/db" -C "$tmp/x"; then bad "$ch: the database can't be read"; return; fi
+  for d in "$tmp"/x/*/desc; do
+    [[ -f $d ]] || { bad "$ch: the database lists no package"; return; }
+    file=$(awk '/^%FILENAME%$/{getline; print; exit}' "$d")
+    sum=$(awk '/^%SHA256SUM%$/{getline; print; exit}' "$d")
+    n=$((n + 1))
+    if ! get "$tmp/pkg" "$file"; then bad "$file: listed but not on the release"; continue; fi
+    [[ $(sha256sum < "$tmp/pkg" | cut -d' ' -f1) == "$sum" ]] || bad "$file: SHA-256 differs from the database"
+    if get "$tmp/pkg.sig" "$file.sig" && verify "$tmp/pkg" "$tmp/pkg.sig"; then
+      echo "ok - $file"
+    else
+      bad "$file: missing or bad signature"
+    fi
+  done
+  echo "$ch: $n packages checked"
+}
+
+looks=0
+while :; do
+  looks=$((looks + 1)); look
+  ((fail)) || break
+  ((SECONDS + pause <= wait)) || break
+  echo "note: look $looks failed. An upload may be running: looking again in $pause s"
+  sleep "$pause"
 done
-echo "$ch: $n packages checked"
-exit $fail
+if ((fail)); then echo "$ch: still wrong after $looks looks in $SECONDS s"
+elif ((looks > 1)); then echo "note: $ch: right at look $looks; the earlier ones are above"; fi
+exit "$fail"
