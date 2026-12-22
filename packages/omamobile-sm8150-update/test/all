@@ -206,19 +206,20 @@ out=$("$tool" run --syu 2>&1); rc=$?
 check "ours: when it fails the update failed and is rolled back" "[[ $rc != 0 && \$(st) == rolled-back ]]" "$out"
 teardown
 # the lock against a restart: there before the first write, still there for the last retry, gone afterwards
-cat > "$here/.inh.$$" <<'EOF'
+inh=$(mktemp)   # not in the package, and not in $T: teardown removes that
+cat > "$inh" <<'EOF'
 #!/bin/bash
 trap 'echo unlock >> "$CALLS"; kill $c 2>/dev/null; exit' TERM
 echo lock >> "$CALLS"; "$@" & c=$!; wait
 EOF
-chmod +x "$here/.inh.$$"
-broken; echo 2 > "$T/dd-fails"; out=$(CALLS=$T/calls OMAMOBILE_UPDATE_INHIBIT="$here/.inh.$$" "$tool" verify 2>&1); sleep 0.2
+chmod +x "$inh"
+broken; echo 2 > "$T/dd-fails"; out=$(CALLS=$T/calls OMAMOBILE_UPDATE_INHIBIT="$inh" "$tool" verify 2>&1); sleep 0.2
 order=$(grep -xE 'lock|unlock|write boot_b' "$T/calls" | paste -sd,)
 check "boot_b: a restart is held off from the first write to the last retry" "[[ '$order' == 'lock,write boot_b,write boot_b,write boot_b,unlock' ]]" "$order"
 teardown
 broken; echo 2 > "$T/dd-fails"; out=$(OMAMOBILE_UPDATE_INHIBIT=/bin/false "$tool" verify 2>&1)
 check "boot_b: without logind it is written all the same" "same && [[ \$(st) == rolled-back ]]" "$out"
-teardown; rm -f "$here/.inh.$$"
+teardown; rm -f "$inh"
 # a marker and no pending update: it blocks only in the boot it was written in
 setup; mkdir -p "$T/proc/sys/kernel/random"; echo now > "$T/proc/sys/kernel/random/boot_id"
 echo boot_id=now > "$T/writing-boot_b"; "$tool" begin >/dev/null 2>&1; a=$?; j=$("$tool" status --json)
