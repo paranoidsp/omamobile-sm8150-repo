@@ -429,7 +429,8 @@ cmd_run() {
   if [[ $mode == files ]]; then
     OMAMOBILE_SNAPSHOT=off $PACMAN -U --noconfirm "${files[@]}" || rc=$?
   else
-    OMAMOBILE_SNAPSHOT=off $PACMAN -Syu --noconfirm "${ign[@]}" || rc=$?
+    # Omarchy's pacman hook refuses a -Syu that isn't "omarchy update"; this is its own switch for one that is meant
+    OMARCHY_ALLOW_DIRECT_PACMAN=1 OMAMOBILE_SNAPSHOT=off $PACMAN -Syu --noconfirm "${ign[@]}" || rc=$?
     ((rc)) || install_ours "${ign[@]}" || rc=$?
   fi
   finish_update "$rc" 1; local r=$?

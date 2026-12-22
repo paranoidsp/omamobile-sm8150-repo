@@ -25,6 +25,8 @@ EOF
   cat > "$T/bin/pacman" <<EOF
 #!/bin/bash
 echo "pacman \$* OMAMOBILE_SNAPSHOT=\${OMAMOBILE_SNAPSHOT:-}" >> $T/calls
+# Omarchy's 00-omarchy-update-guard hook refuses every -Syu but its own (first factory deliver, 2026-12-22)
+[[ \$1 != -Syu || \${OMARCHY_ALLOW_DIRECT_PACMAN:-} == 1 ]] || exit 1
 case \$1 in
   -Q) cat $T/installed ;;
   -Sl) cat $T/sync 2>/dev/null ;;

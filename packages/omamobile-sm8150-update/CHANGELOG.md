@@ -5,6 +5,7 @@ final `-1`). Features raise the middle number, fixes the last.
 
 ## 0.3.3 (unreleased)
 
+- Updates sent from the computer work again. Omarchy's own check had been refusing them.
 - If undoing a bad update can't put the old kernel back, the phone stays on, says so, and doesn't restart into a system that may not start.
 - Nothing can restart the phone while the kernel is being written.
 - An update also brings our newer shell, lock screen and app fixes. Before, they had to be installed by hand.
