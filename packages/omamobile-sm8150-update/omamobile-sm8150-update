@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: MIT
 # omamobile-sm8150-update: an update the phone keeps only if it comes back healthy.
 #
-#   omamobile-sm8150-update run [--syu | --files DIR] [--ignore PKG]... [--no-reboot] [--force]
+#   omamobile-sm8150-update run [--syu | --files DIR] [--ignore PKG]... [--no-reboot | --next-boot] [--force]
 #        as root: baseline health -> copy of boot_b -> read-only btrfs snapshot /.snapshots/update-<UTC>
 #        -> pacman -Syu (default) or pacman -U DIR/*.pkg.tar.zst -> mark pending -> reboot.
-#        (tools/fleet update runs this.)
+#        (tools/fleet update runs this.) A failed update that changed packages is undone at once, with a restart, also
+#        with --no-reboot; --next-boot: never restart from here, the next boot undoes it.
 #   omamobile-sm8150-update begin [--force]   /   commit [--rc N] [--reboot]
 #        the same, around someone else's pacman (the shell's update sheet: Omarchy's update runs between them;
 #        /usr/lib/omamobile/update-guard is this tool). begin = baseline + boot_b copy + snapshot;
@@ -406,13 +407,15 @@ finish_update() {
 }
 
 cmd_run() {
-  local mode=syu dir='' reboot=1 force=0 ign=()
+  local mode=syu dir='' reboot=1 force=0 now=1 ign=()
   while (($#)); do
     case $1 in
       --syu) mode=syu ;;
       --files) mode=files; dir=${2:?--files DIR}; shift ;;
       --ignore) ign+=(--ignore "${2:?--ignore PKG}"); shift ;;
       --no-reboot) reboot=0 ;;
+      # no restart at all from here, not even to undo a failed update: the next boot does that
+      --next-boot) reboot=0; now=0 ;;
       --force) force=1 ;;
       *) die "unknown option $1" ;;
     esac; shift
@@ -433,7 +436,7 @@ cmd_run() {
     OMARCHY_ALLOW_DIRECT_PACMAN=1 OMAMOBILE_SNAPSHOT=off $PACMAN -Syu --noconfirm "${ign[@]}" || rc=$?
     ((rc)) || install_ours "${ign[@]}" || rc=$?
   fi
-  finish_update "$rc" 1; local r=$?
+  finish_update "$rc" "$now"; local r=$?
   ((r == 10)) || return "$r"
   if ((reboot)); then log "$ID installed; rebooting into the health check"; $REBOOT
   else log "$ID installed; the health check runs at the next boot"; fi

@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Whole releases: every hour, and after a start to say how it went
+
+[Timer]
+OnBootSec=8min
+OnCalendar=*-*-* *:40:00
+
+[Install]
+WantedBy=timers.target
