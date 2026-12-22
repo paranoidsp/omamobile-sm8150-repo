@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Small updates: after a start and every 6 hours
+
+[Timer]
+OnBootSec=15min
+# by the clock: a timer that counts running time stands still while the phone sleeps
+OnCalendar=*-*-* 00/6:20:00
+
+[Install]
+WantedBy=timers.target

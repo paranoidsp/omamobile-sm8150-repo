@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Install small updates that need no restart
+Documentation=https://github.com/paranoidsp/omamobile-sm8150-repo
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# it keeps the phone awake by itself, and only for so long
+ExecStart=/usr/bin/omamobile-sm8150-small-updates run
+# never cut pacman off: the downloads have their own limits
+TimeoutStartSec=infinity
+Nice=15
+IOSchedulingClass=idle
+PrivateTmp=yes
