@@ -51,7 +51,7 @@ rollback)
   trap 'umount "$top" 2>/dev/null || true' EXIT
   # the snapshot's path relative to the top level
   rel=$(btrfs subvolume show "$SNAP/$name" | awk 'NR==1{print $1}')
-  new=@rollback-$name; [[ ! -e $top/$new ]] || new+=-$(date -u +%Y%m%dT%H%M%SZ)   # there: btrfs would put the copy inside it
+  new=@rollback-$name; [[ ! -e $top/$new ]] || new=@rollback-$(date +%s)-$name   # there: btrfs would copy into it. The name's end stays
   btrfs subvolume snapshot "$top/$rel" "$top/$new" >/dev/null
   # A pacman-* snapshot is taken by the PreTransaction hook while pacman holds its lock: the copy
   # would boot with a stale /var/lib/pacman/db.lck and every pacman call would refuse ("unable to
