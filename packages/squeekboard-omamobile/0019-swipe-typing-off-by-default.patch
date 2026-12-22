@@ -1,0 +1,888 @@
+Subject: swipe typing: slide over the letters to type a word; off by default
+
+squeekboard bilbo/swipe-next 38f31b7..1961955 (mobile-os docs/decisions/
+2026-12-22-swipe-typing.md)
+---
+diff --git a/data/sm.puri.Squeekboard.gschema.xml b/data/sm.puri.Squeekboard.gschema.xml
+index 9995cd6..8e6116c 100644
+--- a/data/sm.puri.Squeekboard.gschema.xml
++++ b/data/sm.puri.Squeekboard.gschema.xml
+@@ -65,6 +65,17 @@
+         terminal fields.
+       </description>
+     </key>
++    <key name='swipe-typing' type='b'>
++      <default>false</default>
++      <summary>Type words by sliding over the letters</summary>
++      <description>
++        squeekboard-omamobile, experimental: slide from letter to letter
++        without lifting the finger. The strip offers other readings; Backspace
++        right after takes the word back. While this is on, a letter is typed
++        when the finger lifts. English only; never in password, URL, email,
++        number or terminal fields.
++      </description>
++    </key>
+     <key name='suggestions' type='b'>
+       <default>true</default>
+       <summary>Show the word suggestion strip above the keys</summary>
+diff --git a/src/autocorrect/mod.rs b/src/autocorrect/mod.rs
+index 33386a8..c2b76c6 100644
+--- a/src/autocorrect/mod.rs
++++ b/src/autocorrect/mod.rs
+@@ -75,6 +75,11 @@ pub fn load_engine() -> Option<Engine> {
+     Some(Engine::new(lex, speller, Personal::load(personal_path())))
+ }
+ 
++/// Swipe typing's words: the same list
++pub fn load_swiper() -> crate::swipe::Swiper {
++    crate::swipe::Swiper::parse(&read_lexicon("en").unwrap_or_default())
++}
++
+ /// The word right before the cursor, and the token (since whitespace) holding it.
+ /// Leading apostrophes/quotes belong to the token, not the word.
+ pub fn split_tail(before_cursor: &str) -> (&str, &str) {
+diff --git a/src/autocorrect/tracker.rs b/src/autocorrect/tracker.rs
+index 9dc268d..f52e6c5 100644
+--- a/src/autocorrect/tracker.rs
++++ b/src/autocorrect/tracker.rs
+@@ -31,6 +31,20 @@ struct LastCorrection {
+     learn: bool,
+ }
+ 
++/// The word a swipe put in, until the next key
++#[derive(Debug, Clone)]
++struct Swiped {
++    /// As inserted: the word and the space before it, if we added one
++    inserted: String,
++    /// What else the path could mean, best first
++    others: Vec<String>,
++}
++
++fn first_upper(w: &str) -> String {
++    let mut c = w.chars();
++    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
++}
++
+ /// Separators that trigger autocorrect
+ fn is_trigger(text: &str) -> bool {
+     matches!(text, " " | "." | "," | "!" | "?" | ";" | ":")
+@@ -191,6 +205,7 @@ pub struct Tracker {
+     /// again after erasing our word, it is what the owner wants
+     corrected: Option<(String, u32)>,
+     learned: Vec<String>,
++    swiped: Option<Swiped>,
+ }
+ 
+ /// Marks written right after a word
+@@ -411,9 +426,35 @@ impl Tracker {
+         Some(Edit { delete_bytes: word.len() as u32, insert: format!("{}{}", up, next), deleted: word })
+     }
+ 
++    /// A swiped word: `words` best first. It gets a space before it when it
++    /// follows a word or a stop, and a capital at a sentence start or with
++    /// shift. Backspace right after takes the whole word away.
++    pub fn swipe(&mut self, words: &[String], shifted: bool) -> Option<Edit> {
++        let best = words.first()?;
++        let space = self.token.chars().last().map(|c| c.is_alphanumeric() || ".,!?;:)'\"%".contains(c)).unwrap_or(false);
++        let starts = self.at_start == Some(true)
++            || (space && self.pending_end && self.caps_after && !is_abbreviation(&self.token));
++        let case = |w: &String| if starts || shifted { first_upper(w) } else { w.clone() };
++        let word = case(best);
++        let inserted = format!("{}{}", if space { " " } else { "" }, word);
++        if space { self.token.clear(); }
++        self.token.push_str(&word);
++        self.word = word;
++        self.last = None;
++        self.pending_end = false;
++        self.at_start = Some(false);
++        self.run = Some(String::new());
++        self.auto_space = None;
++        self.taps.clear();
++        self.sent.replace("", &inserted);
++        self.swiped = Some(Swiped { inserted: inserted.clone(), others: words[1..].iter().take(2).map(case).collect() });
++        Some(Edit { delete_bytes: 0, insert: inserted, deleted: String::new() })
++    }
++
+     pub fn reset(&mut self) {
+         self.sent.restart(None);
+         self.auto_space = None;
++        self.swiped = None;
+         self.run = Some(String::new());
+         self.at_start = None;
+         self.pending_end = false;
+@@ -439,6 +480,7 @@ impl Tracker {
+         let (w, t) = split_tail(before_cursor);
+         if w != self.word || t != self.token {
+             self.own_capital = self.capital_in(before_cursor);
++            self.swiped = None;
+             self.word = w.to_string();
+             self.token = t.to_string();
+             self.last = None;
+@@ -482,6 +524,14 @@ impl Tracker {
+                 return Some(Edit { delete_bytes: 1, insert: text.to_string(), deleted: " ".into() });
+             }
+         }
++        // a letter tapped after a swiped word starts the next word
++        if self.swiped.take().is_some() && text.chars().count() == 1 && text.chars().all(char::is_alphabetic) {
++            self.word = text.to_string();
++            self.token = text.to_string();
++            self.taps = vec![self.tap.take()];
++            self.own_capital = false;
++            return Some(Edit { delete_bytes: 0, insert: format!(" {}", text), deleted: String::new() });
++        }
+         let mut edit = None;
+         let mut cap = None;
+         let late = if text.chars().all(is_word_char) { self.late_capital(text, surrounding_before) } else { None };
+@@ -586,6 +636,7 @@ impl Tracker {
+     /// learns the original); otherwise None and the key goes out as usual.
+     pub fn on_erase(&mut self, engine: &mut Engine) -> Option<Edit> {
+         self.auto_space = None;
++        if let Some(e) = self.erase_swiped() { return Some(e); }
+         self.forget_start();
+         self.note_erase();
+         if let Some(l) = self.last.take() {
+@@ -611,6 +662,16 @@ impl Tracker {
+         None
+     }
+ 
++    /// Backspace right after a swipe takes the word (and its space) back
++    pub fn erase_swiped(&mut self) -> Option<Edit> {
++        let s = self.swiped.take()?;
++        self.word.clear();
++        self.token.clear();
++        self.at_start = None;
++        self.sent.replace(&s.inserted, "");
++        Some(Edit { delete_bytes: s.inserted.len() as u32, insert: String::new(), deleted: s.inserted })
++    }
++
+     /// Backspace: a capital we made stays as the owner wants it (lower case),
+     /// and after any erase the sentence start is no longer known
+     fn forget_start(&mut self) {
+@@ -647,6 +708,15 @@ impl Tracker {
+             Pick::Verbatim(w) | Pick::Word(w) => {
+                 if let Pick::Verbatim(_) = pick { engine.personal.add(w); }
+                 if self.word.is_empty() { return None; }
++                if let Some(s) = &mut self.swiped {
++                    // another reading of the swipe: swap it, the one replaced stays on offer
++                    let old = std::mem::replace(&mut self.word, w.clone());
++                    if let Some(o) = s.others.iter_mut().find(|o| *o == w) { *o = old.clone(); }
++                    s.inserted = format!("{}{}", s.inserted.strip_suffix(old.as_str()).unwrap_or(""), w);
++                    self.token = format!("{}{}", self.token.strip_suffix(old.as_str()).unwrap_or(""), w);
++                    self.sent.replace(&old, w);
++                    return Some(Edit { delete_bytes: old.len() as u32, insert: w.clone(), deleted: old });
++                }
+                 let e = Edit { delete_bytes: self.word.len() as u32, insert: format!("{} ", w), deleted: self.word.clone() };
+                 self.word.clear();
+                 self.token.clear();
+@@ -659,6 +729,10 @@ impl Tracker {
+     }
+ 
+     pub fn strip(&self, engine: &Engine, autocorrect: bool, surrounding_before: Option<&str>) -> Strip {
++        if let Some(s) = &self.swiped {
++            let other = |i: usize| s.others.get(i).cloned().map(Pick::Word);
++            return [other(0), Some(Pick::Word(self.word.clone())), other(1)];
++        }
+         if let Some(l) = &self.last {
+             return [Some(Pick::Undo(l.original.clone())), None, None];
+         }
+@@ -1140,6 +1214,39 @@ mod tests {
+         assert_eq!(t.take_learned(), vec!["helko".to_string()]);
+     }
+ 
++    #[test]
++    fn swiped_words() {
++        let mut e = engine();
++        let w = |l: &[&str]| -> Vec<String> { l.iter().map(|s| s.to_string()).collect() };
++        let mut t = Tracker::new();
++        t.set_caps(true, true);
++        t.adopt("");
++        assert_eq!(t.swipe(&w(&["hello", "help"]), false).unwrap().insert, "Hello", "the first word");
++        assert_eq!(t.swipe(&w(&["you", "yo", "tou"]), false).unwrap().insert, " you");
++        assert_eq!(t.strip(&e, true, None), [Some(Pick::Word("yo".into())), Some(Pick::Word("you".into())), Some(Pick::Word("tou".into()))]);
++        let ed = t.pick(&Pick::Word("yo".into()), &mut e).unwrap();
++        assert_eq!((ed.deleted.as_str(), ed.insert.as_str()), ("you", "yo"));
++        assert_eq!(t.word(), "yo");
++        let ed = t.on_erase(&mut e).unwrap();
++        assert_eq!((ed.deleted.as_str(), ed.insert.as_str()), (" yo", ""), "the whole word goes");
++        assert!(t.on_erase(&mut e).is_none(), "the next one is a plain BackSpace");
++        assert!(!e.personal.contains("yo"), "nothing is learned");
++        // punctuation, then a sentence
++        t.adopt("we ");
++        assert_eq!(t.swipe(&w(&["help"]), false).unwrap().insert, "help");
++        assert!(t.on_text(".", &e, true, None).is_none());
++        assert_eq!(t.swipe(&w(&["the"]), false).unwrap().insert, " The");
++        // a tapped letter starts a new word, a space is a space
++        assert_eq!(t.on_text("s", &e, true, None).unwrap().insert, " s");
++        assert_eq!(t.word(), "s");
++        assert_eq!(t.swipe(&w(&["the"]), true).unwrap().insert, " The", "shift");
++        assert!(t.on_text(" ", &e, true, None).is_none());
++        assert_eq!(t.swipe(&w(&["you"]), false).unwrap().insert, "you");
++        t.adopt("(");
++        assert_eq!(t.swipe(&w(&["you"]), false).unwrap().insert, "you");
++        assert!(t.swipe(&[], false).is_none());
++    }
++
+     #[test]
+     fn abbreviations_do_not_end_a_sentence() {
+         for t in ["i.e.", "e.g.", "(i.e.", "a.m.", "U.S.", "etc.", "vs."] { assert!(is_abbreviation(t), "{}", t); }
+diff --git a/src/layout.rs b/src/layout.rs
+index c127a51..db62adb 100644
+--- a/src/layout.rs
++++ b/src/layout.rs
+@@ -237,6 +237,21 @@ pub mod c {
+                 keyboard: ui_keyboard,
+             };
+ 
++            if let Some(swipe) = layout.state.swipe.take() {
++                layout.state.active_buttons.remove(&swipe.button);
++                if swipe.moving {
++                    let action = layout.shape.get_button(&swipe.button).map(|b| b.action.clone());
++                    let shifted = layout.shape.get_button(&swipe.button).and_then(key_letter).map(|l| l.is_uppercase()).unwrap_or(false);
++                    submission.submit_swipe(&swipe.keys, &swipe.path, shifted, time);
++                    // as after a key: a latched shift lets go
++                    if let Some(action) = action { layout.apply_view_transition(&action); }
++                } else {
++                    // a tap: pressed now, released below
++                    submission.note_tap(swipe.tap);
++                    seat::handle_press_key(layout, &mut submission, time, &swipe.button);
++                }
++            }
++
+             // The list must be copied,
+             // because it will be mutated in the loop
+             let pressed_buttons
+@@ -267,6 +282,10 @@ pub mod c {
+             // after the borrow ends: watch a commit held behind BackSpaces
+             let _watch = crate::submission::WatchHeldOnDrop(submission_rc.clone());
+             let mut submission = submission_rc.borrow_mut();
++            // an unfinished swipe is dropped, its key was never sent
++            if let Some(swipe) = layout.state.swipe.take() {
++                layout.state.active_buttons.remove(&swipe.button);
++            }
+             // The list must be copied,
+             // because it will be mutated in the loop
+             let pressed_buttons = layout.state.active_buttons.clone();
+@@ -302,6 +321,7 @@ pub mod c {
+             );
+ 
+             let tap = layout.tap_at(&point);
++            let start = (point.x as f32, point.y as f32);
+             let index = layout.find_index_by_position(point);
+ 
+             if let Some((row, position_in_row)) = index {
+@@ -310,13 +330,19 @@ pub mod c {
+                     row,
+                     position_in_row,
+                 };
+-                submission.note_tap(tap);
+-                seat::handle_press_key(
+-                    layout,
+-                    &mut submission,
+-                    Timestamp(time),
+-                    &button,
+-                );
++                let letter = layout.shape.get_button(&button).and_then(key_letter).is_some();
++                let keys = if letter && submission.swipe_wanted() { layout.swipe_keys() } else { None };
++                match keys {
++                    Some(keys) => {
++                        // looks pressed; what it types is decided when the finger lifts
++                        layout.state.active_buttons.insert(button.clone(), KeyState { pressed: PressType::Pressed });
++                        layout.state.swipe = Some(Swipe { button, keys, path: vec![start], moving: false, tap });
++                    },
++                    None => {
++                        submission.note_tap(tap);
++                        seat::handle_press_key(layout, &mut submission, Timestamp(time), &button);
++                    },
++                }
+                 // maybe TODO: draw on the display buffer here
+                 drawing::queue_redraw(ui_keyboard);
+                 unsafe {
+@@ -358,6 +384,18 @@ pub mod c {
+                 Point { x: x_widget, y: y_widget }
+             );
+ 
++            if let Some(swipe) = &mut layout.state.swipe {
++                let was = swipe.moving;
++                swipe.drag((point.x as f32, point.y as f32));
++                if swipe.moving && !was {
++                    let button = swipe.button.clone();
++                    submission.swipe_begins();
++                    layout.state.active_buttons.remove(&button);
++                    drawing::queue_redraw(ui_keyboard);
++                }
++                return;
++            }
++
+             let pressed_buttons = layout.state.active_buttons.clone();
+             let pressed_buttons = pressed_buttons.iter_pressed();
+             // One touch types one key, the one it landed on. A thumb rolls a
+@@ -709,6 +747,44 @@ pub struct LayoutState {
+     /// Latched/locked appearance is derived from current view
+     /// and button metadata.
+     pub active_buttons: ActiveButtons,
++    /// A finger that went down on a letter while swipe typing is on
++    swipe: Option<Swipe>,
++}
++
++/// A touch that is a tap until it has moved off its key, then a swipe. The
++/// letter waits for the finger to lift: typed at once it would have to be
++/// taken back from the app when the finger moves on.
++struct Swipe {
++    button: ButtonPosition,
++    keys: crate::swipe::Keys,
++    /// Where on the key it went down
++    tap: Option<(f32, f32)>,
++    path: Vec<(f32, f32)>,
++    moving: bool,
++}
++
++/// How far from where it went down, in key widths, a finger is swiping.
++/// A tap's roll stays below half a key.
++const SWIPE_STARTS: f32 = 0.8;
++
++impl Swipe {
++    fn drag(&mut self, p: (f32, f32)) {
++        let far = |a: (f32, f32)| ((a.0 - p.0).powi(2) + (a.1 - p.1).powi(2)).sqrt() / self.keys.unit();
++        if self.path.last().map(|l| far(*l) < 0.03).unwrap_or(false) { return; }
++        self.moving = self.moving || far(self.path[0]) > SWIPE_STARTS;
++        self.path.push(p);
++    }
++}
++
++/// The letter a key types, if it types one
++fn key_letter(button: &Button) -> Option<char> {
++    match &button.action {
++        Action::Submit { text: Some(t), .. } => {
++            let mut c = t.to_str().ok()?.chars();
++            c.next().filter(|l| c.next().is_none() && l.is_ascii_alphabetic())
++        },
++        _ => None,
++    }
+ }
+ 
+ /// A builder structure for picking up layout data from storage
+@@ -846,6 +922,7 @@ impl Layout {
+                 current_view: "base".to_owned(),
+                 view_latched: LatchedState::Not,
+                 active_buttons: ActiveButtons(HashMap::new()),
++                swipe: None,
+             },
+         }
+     }
+@@ -889,6 +966,17 @@ impl Layout {
+         best.map(|b| b.1)
+     }
+ 
++    /// The letters on screen, for swipe typing
++    fn swipe_keys(&self) -> Option<crate::swipe::Keys> {
++        let mut letters = Vec::new();
++        self.foreach_visible_button(|offset, button, _| {
++            if let Some(l) = key_letter(button) {
++                letters.push((l.to_ascii_lowercase(), (offset.x + button.size.width / 2.0) as f32, (offset.y + button.size.height / 2.0) as f32));
++            }
++        });
++        crate::swipe::Keys::new(letters)
++    }
++
+     fn find_index_by_position(&self, point: c::Point) -> Option<(usize, usize)> {
+         let (offset, view) = self.get_current_view_position();
+         view.find_button_by_position(point - offset)
+@@ -1345,6 +1433,7 @@ mod test {
+                 current_view: "base".into(),
+                 view_latched: LatchedState::Not,
+                 active_buttons: ActiveButtons(HashMap::new()),
++                swipe: None,
+             },
+             shape: LayoutData {
+                 keymaps: Vec::new(),
+@@ -1425,6 +1514,7 @@ mod test {
+                 current_view: "base".into(),
+                 view_latched: LatchedState::Not,
+                 active_buttons: ActiveButtons(HashMap::new()),
++                swipe: None,
+             },
+             shape: LayoutData {
+                 keymaps: Vec::new(),
+@@ -1496,6 +1586,7 @@ mod test {
+                 current_view: "base".into(),
+                 view_latched: LatchedState::Not,
+                 active_buttons: ActiveButtons(HashMap::new()),
++                swipe: None,
+             },
+             shape: LayoutData {
+                 keymaps: Vec::new(),
+@@ -1589,7 +1680,7 @@ mod test {
+     fn a_rolling_finger_stays_on_its_key() {
+         let key = |n: &str| Button { size: Size { width: 36.0, height: 52.0 }, ..make_button(n.into()) };
+         let view = View::new(vec![(0.0, Row::new(vec![(0.0, key("i")), (40.0, key("o")), (80.0, key("p"))]))]);
+-        let layout = Layout { state: LayoutState { current_view: "base".into(), view_latched: LatchedState::Not, active_buttons: ActiveButtons(HashMap::new()) }, shape: LayoutData {
++        let layout = Layout { state: LayoutState { current_view: "base".into(), view_latched: LatchedState::Not, swipe: None, active_buttons: ActiveButtons(HashMap::new()) }, shape: LayoutData {
+             keymaps: Vec::new(),
+             kind: ArrangementKind::Base,
+             margins: Margins { top: 0.0, left: 0.0, right: 0.0, bottom: 0.0 },
+diff --git a/src/lib.rs b/src/lib.rs
+index cfe0c7c..abc3605 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -44,6 +44,7 @@ pub mod resources;
+ mod state;
+ mod style;
+ mod submission;
++pub mod swipe;
+ pub mod tests;
+ pub mod util;
+ mod vkeyboard;
+diff --git a/src/submission.rs b/src/submission.rs
+index 5780755..de6e4d3 100644
+--- a/src/submission.rs
++++ b/src/submission.rs
+@@ -111,6 +111,8 @@ struct AutoCorrect {
+     late_reports: bool,
+     strip: Strip,
+     settings: Option<gio::Settings>,
++    /// Swipe typing's word index, built when it is first wanted
++    swiper: Option<crate::swipe::Swiper>,
+ }
+ 
+ impl AutoCorrect {
+@@ -133,6 +135,7 @@ impl AutoCorrect {
+             late_reports: false,
+             strip: [None, None, None],
+             settings,
++            swiper: None,
+         })
+     }
+ 
+@@ -141,6 +144,17 @@ impl AutoCorrect {
+         self.settings.as_ref().map(|s| s.boolean(key)).unwrap_or(true)
+     }
+ 
++    /// Swipe typing here? Off unless switched on (an older schema has no key)
++    fn swipe_wanted(&self, imservice: &IMService) -> bool {
++        use gio::prelude::SettingsExt;
++        use imservice::{ContentHint, ContentPurpose};
++        let has_key = self.settings.as_ref().and_then(|s| s.settings_schema()).map(|s| s.has_key("swipe-typing")).unwrap_or(false);
++        has_key && self.settings.as_ref().map(|s| s.boolean("swipe-typing")).unwrap_or(false)
++            && imservice.is_active()
++            && !imservice.hint().intersects(ContentHint::HIDDEN_TEXT | ContentHint::SENSITIVE_DATA)
++            && matches!(imservice.purpose(), ContentPurpose::Normal | ContentPurpose::Alpha)
++    }
++
+     /// (autocorrect, suggestions) for this text field
+     fn wanted(&self, imservice: &IMService) -> (bool, bool) {
+         use imservice::{ContentHint, ContentPurpose};
+@@ -557,7 +571,8 @@ impl Submission {
+                 Err(_) => { ac.tracker.reset(); None },
+             },
+             SubmitData::Erase => {
+-                if want_ac || want_i { ac.tracker.on_erase(&mut ac.engine) } else { ac.tracker.on_erase_plain(); None }
++                if want_ac || want_i { ac.tracker.on_erase(&mut ac.engine) }
++                else { let e = ac.tracker.erase_swiped(); if e.is_none() { ac.tracker.on_erase_plain(); } e }
+             },
+             SubmitData::Keycodes => { ac.tracker.reset(); None },
+         };
+@@ -817,6 +832,45 @@ impl Submission {
+         }
+     }
+ 
++    /// May a swipe start here? Never with a modifier held.
++    pub fn swipe_wanted(&self) -> bool {
++        self.modifiers_active.is_empty() && match (&self.autocorrect, &self.imservice) {
++            (Some(ac), Some(im)) => ac.swipe_wanted(im),
++            _ => false,
++        }
++    }
++
++    /// The finger has left its key. Chromium does not tell when its page has
++    /// emptied the field; asked now, it answers before the finger lifts, and
++    /// the first word gets its capital.
++    pub fn swipe_begins(&mut self) {
++        if self.waiting.is_some() || self.pending.is_held() { return; }
++        if let Some(im) = self.imservice.as_mut().filter(|im| im.is_active()) { let _ = im.commit(); }
++    }
++
++    /// The word a path over the keys means goes into the text
++    pub fn submit_swipe(&mut self, keys: &crate::swipe::Keys, path: &[(f32, f32)], shifted: bool, time: Timestamp) {
++        self.last_time = time;
++        self.last_key = std::time::Instant::now();
++        self.flush_waiting();
++        self.flush_pending();
++        self.deliver_parked();
++        let (ac, im) = match (&mut self.autocorrect, &self.imservice) {
++            (Some(ac), Some(im)) if ac.swipe_wanted(im) => (ac, im),
++            _ => return,
++        };
++        let swiper = ac.swiper.get_or_insert_with(autocorrect::load_swiper);
++        let words: Vec<String> = swiper.decode(keys, path, 3).into_iter().map(|(w, _)| w.to_string()).collect();
++        let (first, after) = ac.caps_wanted(im);
++        ac.tracker.set_caps(first, after);
++        ac.sync(im, Some(time));
++        ac.tracker.on_key_time(time.0, im.text_before_cursor().is_some());
++        if let Some(edit) = ac.tracker.swipe(&words, shifted) {
++            self.apply_edit(edit, false, String::new(), time);
++        }
++        self.autocorrect_update_strip();
++    }
++
+     /// A tap on the strip. True if its commit is held behind BackSpace
+     /// key events: the caller then runs watch_held().
+     pub fn pick_suggestion(&mut self, index: usize) -> bool {
+diff --git a/src/swipe.rs b/src/swipe.rs
+new file mode 100644
+index 0000000..3f23e5d
+--- /dev/null
++++ b/src/swipe.rs
+@@ -0,0 +1,353 @@
++/*! Swipe typing: from the finger's path over the letter keys to words.
++ *
++ * Pure code: no GTK, no Wayland, testable on the host. Design and numbers:
++ * mobile-os docs/decisions/2026-12-22-swipe-typing.md.
++ *
++ * Written from the published method (SHARK2, Kristensson & Zhai 2004): the
++ * path is compared with each word's ideal path, the straight lines through
++ * its key centres, by place and by shape, plus how near the path passes each
++ * letter in order, plus how common the word is. No code or data of another
++ * keyboard is used; the word list is the one autocorrect already has.
++ */
++
++/// Points per resampled path
++const N: usize = 32;
++/// Words longer than this are not swiped
++const MAX_LETTERS: usize = 24;
++
++pub type Point = (f32, f32);
++
++fn dist(a: Point, b: Point) -> f32 { ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt() }
++
++pub fn length(path: &[Point]) -> f32 { path.windows(2).map(|w| dist(w[0], w[1])).sum() }
++
++/// `N` points at equal distances along the path
++fn resample(path: &[Point]) -> [Point; N] {
++    let mut out = [path[0]; N];
++    let step = length(path) / (N - 1) as f32;
++    if step <= f32::EPSILON { return out; }
++    let (mut i, mut walked) = (1, 0.0f32);
++    for seg in path.windows(2) {
++        let l = dist(seg[0], seg[1]);
++        while i < N - 1 && walked + l >= step * i as f32 {
++            let t = (step * i as f32 - walked) / l;
++            out[i] = (seg[0].0 + (seg[1].0 - seg[0].0) * t, seg[0].1 + (seg[1].1 - seg[0].1) * t);
++            i += 1;
++        }
++        walked += l;
++    }
++    for p in out.iter_mut().skip(i) { *p = path[path.len() - 1]; }
++    out
++}
++
++/// The path without its place and size: centred, longer side 1
++fn shape(p: &[Point; N]) -> [Point; N] {
++    let (mut x0, mut x1, mut y0, mut y1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
++    let (mut sx, mut sy) = (0.0, 0.0);
++    for q in p { x0 = x0.min(q.0); x1 = x1.max(q.0); y0 = y0.min(q.1); y1 = y1.max(q.1); sx += q.0; sy += q.1; }
++    let (cx, cy, s) = (sx / N as f32, sy / N as f32, (x1 - x0).max(y1 - y0).max(1.0));
++    let mut out = *p;
++    for q in out.iter_mut() { *q = ((q.0 - cx) / s, (q.1 - cy) / s); }
++    out
++}
++
++fn mean_dist(a: &[Point; N], b: &[Point; N]) -> f32 { a.iter().zip(b).map(|(p, q)| dist(*p, *q)).sum::<f32>() / N as f32 }
++
++/// The letter keys of the layout on screen, in units of one key's width
++#[derive(Clone, Debug)]
++pub struct Keys {
++    centres: [Option<Point>; 26],
++    unit: f32,
++}
++
++impl Keys {
++    /// From (letter, centre) in any unit. None if the view is not a full
++    /// a-z letters view (numbers, another script).
++    pub fn new(letters: impl IntoIterator<Item = (char, f32, f32)>) -> Option<Keys> {
++        let mut c = [None; 26];
++        for (ch, x, y) in letters {
++            if ch.is_ascii_lowercase() { c[ch as usize - 'a' as usize] = Some((x, y)); }
++        }
++        if c.iter().any(Option::is_none) { return None; }
++        let at = |i: usize| c[i].unwrap();
++        // the closest pair of keys is one key apart
++        let mut unit = f32::MAX;
++        for i in 0..26 { for j in 0..i { unit = unit.min(dist(at(i), at(j))); } }
++        if unit <= 0.0 { return None; }
++        for p in c.iter_mut().flatten() { *p = (p.0 / unit, p.1 / unit); }
++        Some(Keys { centres: c, unit })
++    }
++
++    pub fn unit(&self) -> f32 { self.unit }
++    #[inline]
++    fn at(&self, l: u8) -> Point { self.centres[l as usize].unwrap() }
++}
++
++/// a-z without apostrophes and doubled letters ("hello" -> h e l o)
++fn letters(word: &str) -> Option<Vec<u8>> {
++    let mut v: Vec<u8> = Vec::new();
++    for c in word.chars() {
++        let c = c.to_ascii_lowercase();
++        if c == '\'' { continue; }
++        if !c.is_ascii_lowercase() { return None; }
++        let l = c as u8 - b'a';
++        if v.last() != Some(&l) { v.push(l); }
++    }
++    if v.is_empty() || v.len() > MAX_LETTERS { None } else { Some(v) }
++}
++
++struct Word { display: String, path: Vec<u8>, ln_freq: f32 }
++
++/// How much each measure counts, in natural-log units per squared key width
++#[derive(Clone, Debug)]
++pub struct Weights { pub place: f32, pub shape: f32, pub pass: f32, pub len: f32, pub freq: f32, pub ends: f32 }
++
++impl Default for Weights {
++    fn default() -> Weights { Weights { place: 6.0, shape: 120.0, pass: 2.1, len: 8.4, freq: 0.6, ends: 2.1 } }
++}
++
++/// How far from the first and last letter's centre the finger may start and end
++const END_REACH: f32 = 1.7;
++
++pub struct Swiper {
++    words: Vec<Word>,
++    /// word indices by first and last letter
++    by_ends: Vec<Vec<u32>>,
++    pub weights: Weights,
++}
++
++impl Swiper {
++    /// Words with their counts, as in data/words/en.txt
++    pub fn new<'a>(list: impl IntoIterator<Item = (&'a str, u32)>) -> Swiper {
++        let mut words = Vec::new();
++        let mut by_ends = vec![Vec::new(); 26 * 26];
++        for (w, f) in list {
++            let path = match letters(w) { Some(p) if p.len() > 1 => p, _ => continue };
++            by_ends[path[0] as usize * 26 + path[path.len() - 1] as usize].push(words.len() as u32);
++            words.push(Word { display: w.to_string(), path, ln_freq: (f.max(1) as f32).ln() });
++        }
++        Swiper { words, by_ends, weights: Weights::default() }
++    }
++
++    pub fn parse(text: &str) -> Swiper {
++        Swiper::new(text.lines().filter(|l| !l.starts_with('#')).filter_map(|l| {
++            let mut it = l.split_whitespace();
++            Some((it.next()?, it.next().and_then(|f| f.parse().ok()).unwrap_or(1)))
++        }))
++    }
++
++    pub fn len(&self) -> usize { self.words.len() }
++
++    /// The best words for a path (layout units), best first, with scores
++    pub fn decode(&self, keys: &Keys, path: &[Point], limit: usize) -> Vec<(&str, f32)> {
++        if path.len() < 2 { return Vec::new(); }
++        let p: Vec<Point> = path.iter().map(|q| (q.0 / keys.unit, q.1 / keys.unit)).collect();
++        let (first, last, plen) = (p[0], p[p.len() - 1], length(&p));
++        let place = resample(&p);
++        let form = shape(&place);
++        let near = |q: Point| -> Vec<(usize, f32)> {
++            (0..26).map(|l| (l, dist(q, keys.at(l as u8)))).filter(|(_, d)| *d <= END_REACH).collect()
++        };
++        let w = &self.weights;
++        let mut out: Vec<(u32, f32)> = Vec::new();
++        for (a, da) in near(first) {
++            for (b, db) in near(last) {
++                for &i in &self.by_ends[a * 26 + b] {
++                    let word = &self.words[i as usize];
++                    let mut c = [(0.0, 0.0); MAX_LETTERS];
++                    for (k, l) in word.path.iter().enumerate() { c[k] = keys.at(*l); }
++                    let c = &c[..word.path.len()];
++                    let wlen = length(c);
++                    // an ideal path twice as long, or half as long, is another word
++                    if wlen > plen * 1.8 + 1.0 || plen > wlen * 1.8 + 1.5 { continue; }
++                    let ideal = resample(c);
++                    let d_place = mean_dist(&place, &ideal);
++                    if d_place > 1.3 { continue; }
++                    let d_shape = mean_dist(&form, &shape(&ideal));
++                    let d_pass = passes(&place, c);
++                    let d_len = (plen - wlen) / (wlen + 1.0);
++                    let s = w.freq * word.ln_freq - w.place * d_place * d_place - w.shape * d_shape * d_shape
++                        - w.pass * d_pass - w.len * d_len * d_len - w.ends * (da * da + db * db);
++                    out.push((i, s));
++                }
++            }
++        }
++        out.sort_by(|a, b| b.1.total_cmp(&a.1));
++        out.truncate(limit);
++        out.into_iter().map(|(i, s)| (self.words[i as usize].display.as_str(), s)).collect()
++    }
++}
++
++/// Mean squared distance from each letter to the path point given to it,
++/// the letters taking points in order
++fn passes(p: &[Point; N], c: &[Point]) -> f32 {
++    // best[j]: cheapest way to have placed the letters so far with the last at or before point j
++    let mut best = [0.0f32; N];
++    for (k, l) in c.iter().enumerate() {
++        let mut low = f32::MAX;
++        let mut next = [0.0f32; N];
++        for j in 0..N {
++            let before = if k == 0 { 0.0 } else { best[j] };
++            let d = dist(p[j], *l);
++            low = low.min(before + d * d);
++            next[j] = low;
++        }
++        best = next;
++    }
++    best[N - 1] / c.len() as f32
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    /// Letter key centres of the phones' English layout, in panel pixels
++    /// (kbd-bench keymap, OP7/7T, 1080 wide)
++    const OMAMOBILE: &[(char, f32, f32)] = &[
++        ('q', 63., 2056.), ('w', 168., 2056.), ('e', 273., 2056.), ('r', 378., 2056.), ('t', 483., 2056.),
++        ('y', 603., 2056.), ('u', 708., 2056.), ('i', 813., 2056.), ('o', 918., 2056.), ('p', 1023., 2056.),
++        ('a', 108., 2146.), ('s', 219., 2146.), ('d', 333., 2146.), ('f', 438., 2146.), ('g', 543., 2146.),
++        ('h', 648., 2146.), ('j', 753., 2146.), ('k', 858., 2146.), ('l', 972., 2146.),
++        ('z', 228., 2251.), ('x', 333., 2251.), ('c', 438., 2251.), ('v', 543., 2251.), ('b', 648., 2251.),
++        ('n', 753., 2251.), ('m', 873., 2251.),
++    ];
++
++    fn keys() -> Keys { Keys::new(OMAMOBILE.iter().copied()).unwrap() }
++
++    /// xorshift, so runs repeat
++    struct Rng(u64);
++    impl Rng {
++        fn f(&mut self) -> f32 { self.0 ^= self.0 << 13; self.0 ^= self.0 >> 7; self.0 ^= self.0 << 17; (self.0 >> 40) as f32 / (1u64 << 24) as f32 }
++        fn gauss(&mut self) -> f32 { (-2.0 * self.f().max(1e-7).ln()).sqrt() * (std::f32::consts::TAU * self.f()).cos() }
++    }
++
++    /// A finger model that is not the decoder's own template: it aims near
++    /// each letter (`aim`, in key widths), and its strokes from letter to
++    /// letter are minimum-jerk movements that overlap in time (`blend`), so
++    /// corners are cut; then a per-swipe offset, sampling at 60 Hz, jitter.
++    #[derive(Clone, Copy)]
++    struct Finger { aim: f32, offset: f32, blend: f32, jitter: f32 }
++    const CAREFUL: Finger = Finger { aim: 0.15, offset: 0.08, blend: 0.15, jitter: 0.01 };
++    const NORMAL: Finger = Finger { aim: 0.28, offset: 0.15, blend: 0.35, jitter: 0.02 };
++    const SLOPPY: Finger = Finger { aim: 0.42, offset: 0.25, blend: 0.5, jitter: 0.03 };
++
++    fn swipe(word: &str, f: Finger, r: &mut Rng) -> Option<Vec<Point>> {
++        let u = keys().unit;
++        let l = letters(word)?;
++        if l.len() < 2 { return None; }
++        let at = |c: u8| { let k = OMAMOBILE.iter().find(|k| k.0 as u8 == c + b'a').unwrap(); (k.1, k.2) };
++        let off = (r.gauss() * f.offset * u, r.gauss() * f.offset * u);
++        let via: Vec<Point> = l.iter().map(|c| { let p = at(*c); (p.0 + off.0 + r.gauss() * f.aim * u, p.1 + off.1 + r.gauss() * f.aim * u) }).collect();
++        // (start, duration) of each stroke, s: Fitts-like
++        let mut t0 = 0.0; let mut strokes = Vec::new();
++        for w in via.windows(2) {
++            let d = 0.07 + 0.055 * (dist(w[0], w[1]) / u + 1.0).log2();
++            strokes.push((t0, d, w[1].0 - w[0].0, w[1].1 - w[0].1));
++            t0 += d * (1.0 - f.blend);
++        }
++        let end = strokes.last().map(|s| s.0 + s.1).unwrap();
++        let mut path = Vec::new(); let mut t = 0.0;
++        while t < end + 1.0 / 60.0 {
++            let mut p = via[0];
++            for (s, d, dx, dy) in &strokes {
++                let q = ((t - s) / d).clamp(0.0, 1.0);
++                let m = q * q * q * (10.0 - 15.0 * q + 6.0 * q * q);
++                p = (p.0 + dx * m, p.1 + dy * m);
++            }
++            path.push((p.0 + r.gauss() * f.jitter * u, p.1 + r.gauss() * f.jitter * u));
++            t += 1.0 / 60.0;
++        }
++        Some(path)
++    }
++
++    fn list() -> String { std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/data/words/en.txt")).unwrap() }
++
++    /// (first, in the first three, words) for the words given
++    fn accuracy(s: &Swiper, words: &[String], f: Finger, seed: u64) -> (usize, usize, usize) {
++        let k = keys(); let mut r = Rng(seed); let (mut one, mut three, mut n) = (0, 0, 0);
++        for w in words {
++            let path = match swipe(w, f, &mut r) { Some(p) => p, None => continue };
++            n += 1;
++            let got = s.decode(&k, &path, 3);
++            if got.first().map(|g| g.0.eq_ignore_ascii_case(w)).unwrap_or(false) { one += 1; }
++            if got.iter().any(|g| g.0.eq_ignore_ascii_case(w)) { three += 1; }
++        }
++        (one, three, n)
++    }
++
++    /// `n` words drawn as often as the list says they are used, or evenly
++    fn draw(text: &str, n: usize, by_use: bool, seed: u64) -> Vec<String> {
++        let all: Vec<(&str, f64)> = text.lines().filter(|l| !l.starts_with('#')).filter_map(|l| l.split_once(' '))
++            .map(|(w, f)| (w, if by_use { f.parse().unwrap() } else { 1.0 })).filter(|(w, _)| letters(w).map(|l| l.len() > 1).unwrap_or(false)).collect();
++        let mut sum = 0.0; let cum: Vec<f64> = all.iter().map(|a| { sum += a.1; sum }).collect(); let mut r = Rng(seed);
++        (0..n).map(|_| { let x = r.f() as f64 * sum; all[cum.partition_point(|c| *c < x).min(all.len() - 1)].0.to_string() }).collect()
++    }
++
++    #[test]
++    fn paths() {
++        let p = resample(&[(0., 0.), (31., 0.)]);
++        assert!((p[5].0 - 5.0).abs() < 0.01 && p[31] == (31., 0.), "{:?}", p);
++        assert_eq!(letters("Hello"), Some(vec![7, 4, 11, 14]));
++        assert_eq!(letters("don't"), letters("dont"));
++        assert_eq!(letters("caf\u{e9}"), None);
++        assert!(Keys::new([('a', 0., 0.), ('b', 1., 0.)]).is_none());
++    }
++
++    #[test]
++    fn clean_swipes_give_their_word() {
++        let s = Swiper::parse(&list());
++        let k = keys();
++        for w in ["hello", "keyboard", "phone", "the", "that", "weather", "don't", "people", "because", "tomorrow"] {
++            let c: Vec<Point> = letters(w).unwrap().iter().map(|l| { let p = k.at(*l); (p.0 * k.unit, p.1 * k.unit) }).collect();
++            assert_eq!(s.decode(&k, &c, 3).first().map(|g| g.0), Some(w));
++        }
++        assert!(s.decode(&k, &[(0., 0.)], 3).is_empty());
++    }
++
++    /// The bar, on words and fingers not used for setting the weights
++    #[test]
++    fn simulated_swipes() {
++        let text = list(); let s = Swiper::parse(&text);
++        let words = draw(&text, 2000, true, 77);
++        for (f, bar) in [(CAREFUL, 0.93), (NORMAL, 0.85)] {
++            let (one, three, n) = accuracy(&s, &words, f, 4242);
++            assert!(one as f32 >= bar * n as f32, "first {} / three {} of {}", one, three, n);
++        }
++    }
++
++    /// cargo test --release --lib swipe::tests::report -- --ignored --nocapture
++    #[test]
++    #[ignore]
++    fn report() {
++        let text = list(); let t = std::time::Instant::now(); let s = Swiper::parse(&text);
++        eprintln!("{} words loaded in {:?}", s.len(), t.elapsed());
++        for (name, by_use) in [("as used", true), ("every word equally", false)] {
++            let words = draw(&text, 5000, by_use, 991);
++            for (fname, f) in [("careful", CAREFUL), ("normal", NORMAL), ("sloppy", SLOPPY)] {
++                let t = std::time::Instant::now();
++                let (one, three, n) = accuracy(&s, &words, f, 5150);
++                eprintln!("{:20} {:8} first {:.1} %  in three {:.1} %  ({} swipes, {:.2} ms each)", name, fname,
++                    100.0 * one as f32 / n as f32, 100.0 * three as f32 / n as f32, n, t.elapsed().as_secs_f32() * 1000.0 / n as f32);
++            }
++        }
++    }
++
++    /// Coordinate search over the weights, on its own seeds
++    #[test]
++    #[ignore]
++    fn tune() {
++        let text = list(); let mut s = Swiper::parse(&text);
++        let sets: Vec<(Vec<String>, Finger, u64)> = vec![(draw(&text, 1200, true, 11), NORMAL, 21), (draw(&text, 1200, true, 12), SLOPPY, 22), (draw(&text, 1200, false, 13), NORMAL, 23)];
++        let run = |s: &Swiper| -> usize { std::thread::scope(|sc| sets.iter().map(|(w, f, d)| sc.spawn(move || accuracy(s, w, *f, *d))).collect::<Vec<_>>().into_iter().map(|h| { let a = h.join().unwrap(); 2 * a.0 + a.1 }).sum()) };
++        let mut best = run(&s);
++        for round in 0..3 {
++            for i in 0..6 { for m in [0.5, 0.7, 1.4, 2.0] {
++                let old = s.weights.clone();
++                { let w = &mut s.weights; let v = [&mut w.place, &mut w.shape, &mut w.pass, &mut w.len, &mut w.freq, &mut w.ends]; for (j, x) in v.into_iter().enumerate() { if j == i { *x *= m; } } }
++                let got = run(&s);
++                if got > best { best = got; } else { s.weights = old; }
++            } }
++            eprintln!("round {} score {} {:?}", round, best, s.weights);
++        }
++    }
++}

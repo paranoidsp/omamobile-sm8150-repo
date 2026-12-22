@@ -1,5 +1,9 @@
 # Changelog: squeekboard-omamobile
 
+## 1.43.1-12
+
+- New, experimental and off: swipe typing (Settings > System > Keyboard). Slide over the letters of a word; Backspace right after takes it back.
+
 ## 1.43.1-11
 
 - Autocorrect changes a word only when it is almost certainly a slip. Names, technical words and British spelling are left alone; other guesses are offered in the suggestion row.
