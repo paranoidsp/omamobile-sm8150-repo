@@ -89,6 +89,9 @@ for p; do
       cd /work/$NAME
       info=$(su builder -c "makepkg --printsrcinfo")
       source /alarm-deps.sh
+      # Without check(), only the build needs anything: the runtime depends of the shell and settings reach
+      # all of omarchy, which one library change in ALARM makes uninstallable (libdisplay-info, 2026-12-22).
+      if [[ -n $NOCHECK ]]; then info=$(awk "\$1 != \"depends\" && \$1 != \"checkdepends\"" <<<"$info"); fi
       alarm_install_deps <<<"$info"
       [[ -s /work/pgp.asc ]] && su builder -c "gpg -q --batch --import /work/pgp.asc"
       su builder -c "PACKAGER=\"$PACKAGER\" SRCDEST=/srcdest PKGDEST=/work/out PKGEXT=.pkg.tar.zst makepkg -f --nodeps --noconfirm $NOCHECK" 2>&1 | tail -40
