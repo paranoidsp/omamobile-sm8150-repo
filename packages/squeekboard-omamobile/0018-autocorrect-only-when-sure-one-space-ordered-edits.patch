@@ -1,6 +1,6 @@
 Subject: autocorrect: only when sure, one space after a picked word, edits that keys cannot overtake
 
-squeekboard bilbo/fewer-corrections 7ab736a..fbdd0b2 (mobile-os docs/problems/
+squeekboard bilbo/fewer-corrections 7ab736a..31bbfd6 (mobile-os docs/problems/
 2026-12-22-osk-double-space-wrong-corrections-lag.md)
 ---
 diff --git a/data/words/extra.txt b/data/words/extra.txt
