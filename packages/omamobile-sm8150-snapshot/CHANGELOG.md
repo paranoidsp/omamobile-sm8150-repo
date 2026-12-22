@@ -4,6 +4,10 @@ What changes for someone using the phone, newest first. A version is what `pacma
 final `-1`). Features raise the middle number, fixes the last.
 mobile-os `tools/release/cut` copies the entries between two releases into the release notes.
 
+## 0.1.2 (unreleased)
+
+- Going back to the same earlier system a second time gives a fresh copy of it. Before, the phone restarted into the first copy, with whatever had gone wrong in it since.
+
 ## 0.1.1 (unreleased)
 
 - New version numbering; nothing else changes from 0.1.0-2.
