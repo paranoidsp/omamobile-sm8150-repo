@@ -1,0 +1,405 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""omamobile-sm8150-small-updates with a real signature, a channel in a folder and a fake phone: no root, no network."""
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+TOOL = HERE.parent / "small/omamobile-sm8150-small-updates"
+
+FAKES = {
+    # the installed packages are a file; -U takes "name version" from the package files' names
+    "pacman": r'''
+echo "pacman $*" >> $T/calls
+case $1 in
+-Q) cat $T/installed; exit ;;
+-Qp) cat $2; echo; exit ;;
+-R) shift; for n; do [[ $n == -* ]] || sed -i "/^$n /d" $T/installed; done; exit ;;
+-U) [[ $* == *--print* || ! -f $T/var/lib/pacman/db.lck && ! -f $T/owner-first ]] || { [[ $LC_ALL$LANGUAGE == C.UTF-8 ]] && echo "error: unable to lock database" || echo "Fehler: Datenbank gesperrt"; exit 1; }
+  if [[ $* != *--print* && -f $T/power-cut ]]; then rm $T/power-cut; touch $T/var/lib/pacman/db.lck
+    sed -i "s/^cam .*/cam 1.1-1/" $T/installed; echo half > $T/cam-files; kill -9 $PPID; exit 1; fi
+  [[ $* == *--print* ]] || rm -f $T/cam-files
+  shift; p=; fs=(); for a; do case $a in --print) p=1 ;; *.pkg.tar.zst) fs+=("$a") ;; esac; done
+  [[ -n $p && -f $T/refuses ]] && { echo "error: refused"; exit 1; }
+  for f in "${fs[@]}"; do b=${f##*/}; b=${b%-*}; r=${b##*-}; b=${b%-*}; n=${b%-*}; v=${b##*-}-$r
+    if [[ -n $p ]]; then echo "PLAN $n $v"; else
+      sed -i "/^$n /d" $T/installed; echo "$n $v" >> $T/installed; [[ $v == $(cat $T/bad 2>/dev/null) ]] && echo bad.service > $T/failed || : > $T/failed; fi
+  done
+  [[ -n $p && "${fs[*]}" == */cam-* ]] && cat $T/plan-extra 2>/dev/null
+  [[ -z $p && -f $T/dies ]] && { rm $T/dies; exit 1; }; exit 0 ;;
+esac''',
+    "pacman-conf": "cat $T/ignored 2>/dev/null",
+    "vercmp": '[[ $1 == "$2" ]] && echo 0 && exit; [[ $(printf "%s\\n" "$1" "$2" | sort -V | tail -1) == "$1" ]] && echo 1 || echo -1',
+    "systemctl": 'case $* in *is-active*) exit 0 ;; --user*) ;; *--failed*) cat $T/failed 2>/dev/null ;; esac',
+    "busctl": 'case $* in *State) echo "u $(cat $T/state)" ;; *Metered) echo "u $(cat $T/metered)" ;; esac',
+    "mmcli": 'case $* in -L) echo "  /org/freedesktop/ModemManager1/Modem/0 [x]" ;; *) cat $T/call-rc >/dev/null 2>&1 && exit 1; cat $T/calls-up 2>/dev/null || echo "No calls were found" ;; esac',
+    "pgrep": "exit 0",
+    "systemd-inhibit": 'echo "inhibit $1 ${@: -1}" >> $T/calls',
+    "omamobile-sm8150-snapshot": '[[ -f $T/no-snap ]] && exit 0; [[ -f $T/owner-installs ]] && { rm $T/owner-installs; touch $T/var/lib/pacman/db.lck; }; echo snapshot >> $T/calls; mkdir $T/.snapshots/pacman-$(date +%s%N)',
+}
+
+
+def gpg(home, *a, **k):
+    return subprocess.run(["gpg", "--homedir", home, "--batch", "--yes", "-q", "--pinentry-mode", "loopback", "--passphrase", "", *a],
+                          check=True, capture_output=True, text=True, **k).stdout
+
+
+class Small(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.keys = tempfile.mkdtemp(prefix="su-k.")
+        cls.fpr = []
+        for who in ("ours", "other"):
+            gpg(cls.keys, "--quick-gen-key", who, "ed25519", "sign", "never")
+        out = gpg(cls.keys, "--list-keys", "--with-colons")
+        cls.fpr = [l.split(":")[9] for l in out.splitlines() if l.startswith("fpr")]
+
+    @classmethod
+    def tearDownClass(cls):
+        subprocess.run(["gpgconf", "--homedir", cls.keys, "--kill", "all"], capture_output=True)
+        shutil.rmtree(cls.keys, ignore_errors=True)
+
+    def setUp(self):
+        self.t = t = Path(tempfile.mkdtemp(prefix="su-t."))
+        self.addCleanup(shutil.rmtree, t, True)
+        for d in ("bin", "testing", ".snapshots", "etc/pacman.d", "usr/share/pacman/keyrings", "sys/class/power_supply/bat",
+                  "var/cache/pacman/pkg", "var/lib/pacman", "run"):
+            (t / d).mkdir(parents=True)
+        for n, body in FAKES.items():
+            (t / "bin" / n).write_text(f"#!/bin/bash\nT={t}\n{body}\n")
+            (t / "bin" / n).chmod(0o755)
+        self.put("etc/pacman.d/omamobile-sm8150-mirrorlist", f"# Server = https://no\nServer = file://{t}/testing\n")
+        ring = "usr/share/pacman/keyrings/omamobile-sm8150"
+        self.put(ring + ".gpg", gpg(self.keys, "--armor", "--export"))     # both keys: only the trusted one counts
+        self.put(ring + "-trusted", f"{self.fpr[0]}:4:\n")
+        self.put(ring + "-revoked", "")
+        for f, v in {"type": "Battery", "capacity": "80", "status": "Discharging"}.items():
+            self.put("sys/class/power_supply/bat/" + f, v + "\n")
+        self.put("state", "70")
+        self.put("metered", "4")
+        self.put("installed", "bash 5-1\ncam 1.0-1\nstore 2-1\n")
+        self.old = self.package("cam", "1.0-1")
+        self.publish(self.entry("cam", "1.1-1"))
+
+    def put(self, name, text):
+        (self.t / name).parent.mkdir(parents=True, exist_ok=True)
+        (self.t / name).write_text(text)
+
+    def package(self, name, ver, where="testing", key=0):
+        f = self.t / where / f"{name}-{ver}-any.pkg.tar.zst"
+        f.write_bytes(f"{name} {ver}".encode())
+        gpg(self.keys, "-u", self.fpr[key], "--detach-sign", "-o", str(f) + ".sig", str(f))
+        return f
+
+    def entry(self, name, ver, **k):
+        f = self.package(name, ver)
+        return {"name": name, "version": ver, "file": f.name, "sha256": hashlib.sha256(f.read_bytes()).hexdigest(), "what": "the " + name, **k}
+
+    def publish(self, *pkgs, key=0, **k):
+        d = {"format": 1, "channel": "testing", "serial": 10, "packages": list(pkgs), **k}
+        gpg(self.keys, "-u", self.fpr[key], "--clearsign", "-o", str(self.t / "testing/small-updates.json.asc"), input=json.dumps(d, indent=1))
+
+    def tool(self, *a, rc=0):
+        r = subprocess.run([sys.executable, TOOL, *a], capture_output=True, text=True, env={
+            **os.environ, "LANG": "de_DE.UTF-8", "LANGUAGE": "de", "PATH": f"{self.t}/bin:{os.environ['PATH']}", "SMALL_UPDATES_ROOT": str(self.t), "SMALL_UPDATES_SETTLE": "0",
+            "SMALL_UPDATES_NET_WAIT": "0"})
+        self.assertEqual(r.returncode, rc, r.stdout + r.stderr)
+        self.assertEqual(r.stderr, "")
+        return r.stdout
+
+    def has(self, name):
+        return next((l.split()[1] for l in (self.t / "installed").read_text().splitlines() if l.startswith(name + " ")), None)
+
+    def untouched(self, why, *a):
+        self.assertIn(why, self.tool("run", *a))
+        self.assertEqual(self.has("cam"), "1.0-1")
+        calls = self.t / "calls"
+        self.assertNotRegex(calls.read_text() if calls.exists() else "", r"(?m)^pacman -[UR] (?!.*--print )")
+
+    def test_it_installs_exactly_the_listed_version_after_a_snapshot(self):
+        self.assertIn("in: cam 1.1-1", self.tool("run"))
+        self.assertEqual(self.has("cam"), "1.1-1")
+        calls = (self.t / "calls").read_text()
+        self.assertLess(calls.index("snapshot"), calls.rindex("pacman -U"))
+        g = json.loads(self.tool("get"))
+        self.assertTrue(g["on"])
+        self.assertRegex(g["note"], r"^Came in .*: the cam 1\.1-1\.$")
+        self.assertIn("nothing to install", self.tool("run"))
+
+    def test_check_changes_nothing(self):
+        self.assertIn("would install cam 1.0-1 -> 1.1-1", self.tool("check"))
+        self.assertEqual(self.has("cam"), "1.0-1")
+        self.assertEqual(list((self.t / ".snapshots").iterdir()), [])
+
+    def test_the_switch(self):
+        self.tool("set", "off")
+        self.assertFalse(json.loads(self.tool("get"))["on"])
+        self.untouched("off in Settings")
+        self.tool("set", "on")
+        self.tool("run")
+        self.assertEqual(self.has("cam"), "1.1-1")
+
+    def test_a_list_that_isnt_ours_is_not_used(self):
+        self.publish(self.entry("cam", "1.1-1"), key=1)
+        self.untouched("no good signature")
+        self.publish(self.entry("cam", "1.1-1"))
+        f = self.t / "testing/small-updates.json.asc"
+        f.write_text(f.read_text().replace("the cam", "the CAM"))
+        self.untouched("no good signature")
+        self.publish(self.entry("cam", "1.1-1"))
+        self.put("usr/share/pacman/keyrings/omamobile-sm8150-revoked", self.fpr[0] + "\n")
+        self.untouched("no good signature")
+
+    def test_text_around_the_signed_part_is_not_read(self):
+        f = self.t / "testing/small-updates.json.asc"
+        f.write_text('{"format": 1, "packages": []}\n' + f.read_text())
+        self.tool("run")
+        self.assertEqual(self.has("cam"), "1.1-1")
+
+    def test_another_channel_an_older_list_and_a_broken_one_are_not_used(self):
+        self.publish(self.entry("cam", "1.1-1"), channel="stable")
+        self.untouched("the list is for stable")
+        self.publish(self.entry("cam", "1.0-1"), serial=20)
+        self.tool("run")
+        self.publish(self.entry("cam", "1.1-1"), serial=19)
+        self.untouched("older than the last one")
+        self.publish({"name": "cam"}, serial=30)
+        self.untouched("can't be read")
+        self.publish({**self.entry("cam", "1.1-1"), "file": "../cam-1.1-1-any.pkg.tar.zst"}, serial=30)
+        self.untouched("may not have")
+
+    def test_a_file_with_another_hash_is_not_used(self):
+        self.publish({**self.entry("cam", "1.1-1"), "sha256": "0" * 64})
+        self.untouched("isn't the file in the list")
+
+    def test_when_it_may_not_run(self):
+        for name, text, why in (
+                ("metered", "3", "metered"), ("metered", "1", "metered"), ("metered", "0", "metered"), ("state", "50", "no internet"),
+                ("calls-up", "/org/freedesktop/ModemManager1/Call/1", "a call"), ("call-rc", "", "a call"),
+                ("run/op7t-call/audio.json", '{"in_call": true}', "a call"),
+                ("sys/class/power_supply/bat/capacity", "29", "battery"),
+                (".snapshots/omamobile-update/pending", "x", "a bigger update"), ("var/lib/pacman/db.lck", "", "pacman is busy"),
+                ("no-snap", "", "no snapshot")):
+            with self.subTest(name=name, text=text):
+                f = self.t / name
+                was = f.read_text() if f.exists() else None
+                self.put(name, text)
+                self.untouched("not now: " + why if why != "metered" else "metered")
+                f.unlink() if was is None else f.write_text(was)
+        self.put("sys/class/power_supply/bat/capacity", "10")
+        self.put("sys/class/power_supply/bat/status", "Charging")
+        self.tool("run")        # none of the refusals counted as the one try
+        self.assertEqual(self.has("cam"), "1.1-1")
+
+    def test_something_breaks_and_the_old_version_comes_back_for_good(self):
+        self.put("bad", "1.1-1")
+        self.assertIn("undone: cam 1.1-1", self.tool("run", rc=1))
+        self.assertEqual(self.has("cam"), "1.0-1")
+        self.assertIn("Undone", json.loads(self.tool("get"))["note"])
+        self.assertIn("was here before and was undone", self.tool("run"))
+        self.publish(self.entry("cam", "1.2-1"))
+        self.tool("run")
+        self.assertEqual(self.has("cam"), "1.2-1")
+
+    def test_pacman_fails_halfway(self):
+        self.put("dies", "")
+        self.assertIn("undone", self.tool("run", rc=1))
+        self.assertEqual(self.has("cam"), "1.0-1")
+
+    def test_what_was_broken_before_doesnt_count(self):
+        self.put("failed", "bad.service\n")
+        self.put("bad", "1.1-1")
+        self.tool("run")
+        self.assertEqual(self.has("cam"), "1.1-1")
+
+    def test_the_owner_goes_back_to_a_snapshot(self):
+        self.tool("run")
+        self.put("installed", "bash 5-1\ncam 1.0-1\n")
+        self.assertIn("was here before and was undone", self.tool("run"))
+        self.assertEqual(self.has("cam"), "1.0-1")
+
+    def test_a_first_install_and_its_removal_by_the_owner(self):
+        self.publish(self.entry("skills", "1-1"))
+        self.assertIn("nothing to install", self.tool("run"))
+        self.publish(self.entry("skills", "1-1", new=True))
+        self.tool("run")
+        self.assertEqual(self.has("skills"), "1-1")
+        self.put("installed", "bash 5-1\ncam 1.0-1\n")
+        self.publish(self.entry("skills", "2-1", new=True))
+        self.assertIn("leaves skills: it was removed", self.tool("run"))
+        self.assertIsNone(self.has("skills"))
+
+    def test_a_package_that_came_another_way_and_was_removed_stays_away(self):
+        self.put("installed", "cam 1.0-1\nskills 1-1\n")
+        self.publish(self.entry("skills", "1-1", new=True))
+        self.tool("run")
+        self.put("installed", "cam 1.0-1\n")
+        self.assertIn("leaves skills: it was removed", self.tool("run"))
+
+    def test_a_first_install_that_breaks_something_is_removed(self):
+        self.publish(self.entry("skills", "1-1", new=True))
+        self.put("bad", "1-1")
+        self.tool("run", rc=1)
+        self.assertIsNone(self.has("skills"))
+
+    def test_only_with_the_store_it_was_tested_with(self):
+        self.publish(self.entry("cam", "1.1-1", **{"with": {"store": ["3-1"]}}))
+        self.untouched("only tested with another version of store")
+        self.publish(self.entry("cam", "1.1-1", **{"with": {"store": ["2-1", "3-1"]}}))
+        self.tool("run")
+        self.assertEqual(self.has("cam"), "1.1-1")
+
+    def test_it_doesnt_fit(self):
+        self.put("plan-extra", "PLAN qt 7-1\n")
+        self.publish(self.entry("cam", "1.1-1"))
+        self.untouched("doesn't fit without a bigger update: it also needs qt")
+        (self.t / "plan-extra").unlink()
+        self.put("refuses", "")
+        self.untouched("pacman says no")
+
+    def test_ignorepkg_and_older(self):
+        self.put("ignored", "cam\n")
+        self.untouched("in IgnorePkg")
+        self.put("ignored", "")
+        self.put("installed", "cam 1.5-1\n")
+        self.assertIn("nothing to install", self.tool("run"))
+
+    def test_without_a_way_back_it_stays(self):
+        self.old.unlink()
+        self.untouched("no way back")
+        self.package("cam", "1.0-1", key=1)
+        self.untouched("no way back")
+        self.package("cam", "1.0-1", "var/cache/pacman/pkg")
+        self.tool("run")
+        self.assertEqual(self.has("cam"), "1.1-1")
+
+    def test_one_that_cant_go_doesnt_hold_up_the_others(self):
+        self.put("installed", "cam 1.0-1\napps 1-1\n")
+        self.publish(self.entry("apps", "2-1"), self.entry("cam", "1.1-1"))
+        self.assertIn("leaves apps: no way back", self.tool("run"))
+        self.assertEqual(self.has("cam"), "1.1-1")
+
+    def test_one_that_doesnt_fit_doesnt_hold_up_the_others(self):
+        self.put("installed", "cam 1.0-1\napps 1-1\n")
+        self.package("apps", "1-1")
+        self.publish(self.entry("apps", "2-1"), self.entry("cam", "1.1-1"))
+        self.put("plan-extra", "PLAN qt 7-1\n")
+        self.assertIn("leaves cam: doesn't fit", self.tool("run"))
+        self.assertEqual((self.has("apps"), self.has("cam")), ("2-1", "1.0-1"))
+
+    def test_one_whose_file_is_gone_doesnt_hold_up_the_others(self):
+        self.put("installed", "cam 1.0-1\napps 1-1\n")
+        self.package("apps", "1-1")
+        self.publish(self.entry("apps", "2-1"), self.entry("cam", "1.1-1"))
+        (self.t / "testing/cam-1.1-1-any.pkg.tar.zst").unlink()
+        self.assertIn("leaves cam: could not get", self.tool("run"))
+        self.assertEqual(self.has("apps"), "2-1")
+
+    # galadriel, 2026-12-23
+    def test_the_power_goes_while_pacman_writes(self):
+        self.put("power-cut", "")
+        with self.assertRaises(AssertionError):     # killed, like everything else
+            self.tool("run")
+        self.assertEqual((self.t / "cam-files").read_text(), "half\n")
+        os.utime(self.t / "var/lib/pacman/db.lck", (1, 1))      # from before this start
+        with self.subTest("the package's files are put right"):
+            subprocess.run([sys.executable, TOOL, "run"], capture_output=True, env={**os.environ, "PATH": f"{self.t}/bin:{os.environ['PATH']}",
+                            "SMALL_UPDATES_ROOT": str(self.t), "SMALL_UPDATES_SETTLE": "0", "SMALL_UPDATES_NET_WAIT": "0"})
+            self.assertFalse((self.t / "cam-files").exists(), "half a package stays")
+        with self.subTest("the dead pacman's lock doesn't end small updates for good"):
+            self.publish(self.entry("cam", "1.2-1"), serial=11)
+            self.assertNotIn("pacman is busy", self.tool("run"))
+        with self.subTest("the owner can see it"):
+            self.assertNotIn("Nothing has come in", json.loads(self.tool("get"))["note"])
+
+    def cut_off(self):
+        self.put("power-cut", "")
+        with self.assertRaises(AssertionError):
+            self.tool("run")
+
+    def test_put_right_at_the_start_with_half_a_record(self):
+        self.cut_off()
+        db = self.t / "var/lib/pacman/local"
+        (db / "cam-1.1-1").mkdir(parents=True)                  # pacman makes it first and fills it last
+        self.put("var/lib/pacman/local/cam-1.0-1/desc", "x")
+        self.put("var/lib/pacman/local/cam-1.0-1/files", "x")
+        self.tool("set", "off")                                # also when switched off since
+        self.tool("recover")
+        self.assertEqual(list(db.iterdir()), [])
+        self.assertEqual(self.has("cam"), "1.0-1")
+        self.assertRegex(json.loads(self.tool("get"))["note"], "^Undone .*, the phone went off while it came in: the cam 1.1-1")
+        self.assertRegex((self.t / "calls").read_text(), r"(?s)-U --noscriptlet --overwrite \* \S+cam-1.1-1\S+ --noconfirm.*-U --overwrite \* \S+cam-1.0-1")
+        state = self.t / ".snapshots/omamobile-small-updates"
+        self.assertFalse((state / "running.json").exists() or (state / "files").exists())
+        self.tool("set", "on")
+        self.assertIn("was undone", self.tool("run"))
+
+    def test_the_power_goes_again_while_it_is_put_right(self):    # galadriel
+        self.cut_off()
+        self.put("power-cut", "")
+        self.tool("recover", rc=-9)
+        self.assertTrue((self.t / ".snapshots/omamobile-small-updates/running.json").exists())
+        self.tool("recover")
+        self.assertEqual(self.has("cam"), "1.0-1")
+        self.assertFalse((self.t / "cam-files").exists())
+        self.assertFalse((self.t / "var/lib/pacman/db.lck").exists())
+
+    def test_a_cut_off_new_package_goes_again(self):
+        self.publish(self.entry("fresh", "1-1", new=True))
+        self.cut_off()
+        self.put("installed", (self.t / "installed").read_text() + "fresh 1-1\n")
+        self.tool("recover")
+        self.assertIsNone(self.has("fresh"))
+
+    def test_what_moved_on_since_is_left_alone(self):
+        self.cut_off()
+        (self.t / "var/lib/pacman/db.lck").unlink()
+        self.put("installed", "bash 5-1\ncam 1.3-1\n")
+        self.tool("recover")
+        self.assertEqual(self.has("cam"), "1.3-1")
+
+    def test_a_living_pacman_keeps_its_lock(self):
+        self.cut_off()
+        self.put("proc/77/maps", "7f00 r-xp 0 0 0 /usr/lib/libalpm.so.16.0.1\n")
+        self.assertIn("pacman is busy", self.tool("recover"))
+        self.assertTrue((self.t / "var/lib/pacman/db.lck").exists())
+        shutil.rmtree(self.t / "proc")
+        self.tool("recover")
+        self.assertEqual(self.has("cam"), "1.0-1")
+
+    def test_awake_only_for_so_long(self):
+        self.tool("run")
+        got = [l for l in (self.t / "calls").read_text().splitlines() if l.startswith("inhibit")]
+        self.assertEqual(sorted(got), ["inhibit --what=sleep 600", "inhibit --what=sleep:shutdown 900"])
+
+    def test_the_owner_starts_pacman_first(self):
+        self.put("owner-installs", "")
+        subprocess.run([sys.executable, TOOL, "run"], capture_output=True, env={**os.environ, "PATH": f"{self.t}/bin:{os.environ['PATH']}",
+                        "SMALL_UPDATES_ROOT": str(self.t), "SMALL_UPDATES_SETTLE": "0", "SMALL_UPDATES_NET_WAIT": "0"})
+        self.assertEqual(self.has("cam"), "1.0-1")
+        (self.t / "var/lib/pacman/db.lck").unlink()
+        self.assertIn("in: cam 1.1-1", self.tool("run"), "it never got its one try")
+
+    def test_the_owner_starts_pacman_in_the_last_moment(self):
+        self.put("owner-first", "")
+        self.assertIn("pacman is busy", self.tool("run"))
+        (self.t / "owner-first").unlink()
+        self.assertIn("in: cam 1.1-1", self.tool("run"))
+
+    def test_the_way_back_is_that_package(self):
+        # signed by us, but another package under this name
+        other = self.package("bash", "4-1")
+        for end in ("", ".sig"):
+            shutil.copy(str(other) + end, str(self.old) + end)
+        self.untouched("no way back")
+
+
+if __name__ == "__main__":
+    unittest.main(argv=[sys.argv[0], *sys.argv[1:]])

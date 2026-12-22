@@ -1,3 +1,11 @@
-post_install() { systemctl enable omamobile-sm8150-update-verify.service >/dev/null 2>&1 || true; }
+small=omamobile-sm8150-small-updates.timer
+post_install() {
+  systemctl enable omamobile-sm8150-update-verify.service omamobile-sm8150-small-updates-recover.service >/dev/null 2>&1 || true
+  systemctl daemon-reload >/dev/null 2>&1 || true
+  systemctl enable --now $small >/dev/null 2>&1 || true
+}
 post_upgrade() { post_install; }
-pre_remove() { systemctl disable omamobile-sm8150-update-verify.service >/dev/null 2>&1 || true; }
+pre_remove() {
+  systemctl disable omamobile-sm8150-update-verify.service omamobile-sm8150-small-updates-recover.service >/dev/null 2>&1 || true
+  systemctl disable --now $small >/dev/null 2>&1 || true
+}
