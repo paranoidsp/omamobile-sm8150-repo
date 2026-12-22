@@ -20,6 +20,10 @@
 #        boot_b that cannot be written back and verified (3 tries): the phone is NOT restarted and / is left
 #        alone; it says so on every terminal and the desktop (exit 3 from boot-previous, boot_b_unverified in
 #        status --json). boot-previous, or the next boot, tries again.
+#   omamobile-sm8150-update ours [--list [--dbpath DIR]]   install our build of every installed package that
+#        [omamobile-sm8150] has newer (run --syu does this after pacman -Syu). pacman takes a name from the first
+#        repository that has it, and upstream's comes first, so -Syu alone never offers our build of a name both
+#        have (omamobile-shell, -omarchy, -apps). --list: only print "name old -> new", as any user.
 #   omamobile-sm8150-update health    the gate now, against the phone as it is (exit 1 on a FAIL)
 #   omamobile-sm8150-update status [--json]   the pending update and the history
 #   omamobile-sm8150-update previous [--json]  the snapshot boot-previous would go back to (exit 1: none)
@@ -47,6 +51,7 @@ BTRFS=${OMAMOBILE_UPDATE_BTRFS:-btrfs}
 SNAPTOOL=${OMAMOBILE_UPDATE_SNAPTOOL:-omamobile-sm8150-snapshot}
 REBOOT=${OMAMOBILE_UPDATE_REBOOT:-systemctl reboot}
 QBOOTCTL=${OMAMOBILE_UPDATE_QBOOTCTL:-qbootctl}
+OURS=${OMAMOBILE_UPDATE_REPO:-omamobile-sm8150}
 BOOT_B=${OMAMOBILE_UPDATE_BOOT_B:-/dev/disk/by-partlabel/boot_b}
 # there while a write of boot_b by the kernel package (omamobile-sm8150-boot-update) is not verified
 WRITING=${OMAMOBILE_UPDATE_WRITING:-/var/lib/omamobile/boot/writing-boot_b}
@@ -300,6 +305,49 @@ rollback() { # boot_b from the copy if it changed, / to the snapshot, reboot
   $REBOOT
 }
 
+# ours_newer [--dbpath DIR] [--ignore PKG]...: "name old new" for each installed package that $OURS has newer.
+# Never a downgrade, and never a package held back in pacman.conf or by --ignore.
+ours_newer() {
+  local db=() hold=() name old new have p skip
+  while (($#)); do
+    case $1 in --dbpath) db=(--dbpath "$2") ;; --ignore) hold+=("$2") ;; esac; shift 2
+  done
+  mapfile -t -O "${#hold[@]}" hold < <(pacman-conf IgnorePkg 2>/dev/null)
+  have=$($PACMAN "${db[@]}" -Q) || return 1
+  while read -r _ name new _; do
+    old=$(awk -v n="$name" '$1 == n { print $2; exit }' <<<"$have")
+    [[ -n $old && $(vercmp "$new" "$old") -gt 0 ]] || continue
+    skip=0
+    # shellcheck disable=SC2053   # IgnorePkg takes patterns
+    for p in "${hold[@]}"; do [[ $name == $p ]] && skip=1; done
+    ((skip)) || echo "$name $old $new"
+  done < <($PACMAN "${db[@]}" -Sl "$OURS" 2>/dev/null)
+}
+
+install_ours() { # [--ignore PKG]...
+  local list; list=$(ours_newer "$@") || return 1
+  [[ -n $list ]] || return 0
+  log "from $OURS: $(awk '{print $1, $2, "->", $3}' <<<"$list" | paste -sd, | sed 's/,/, /g')"
+  local names; mapfile -t names < <(awk -v r="$OURS" '{print r "/" $1}' <<<"$list")
+  OMAMOBILE_SNAPSHOT=off $PACMAN -S --noconfirm "${names[@]}"
+}
+
+cmd_ours() {
+  local list=0 args=()
+  while (($#)); do
+    case $1 in
+      --list) list=1 ;;
+      --dbpath) args+=(--dbpath "${2:?--dbpath DIR}"); shift ;;
+      --ignore) args+=(--ignore "${2:?--ignore PKG}"); shift ;;
+      *) die "unknown option $1" ;;
+    esac; shift
+  done
+  if ((list)); then ours_newer "${args[@]}" | awk '{print $1, $2, "->", $3}'; return; fi
+  [[ " ${args[*]} " != *" --dbpath "* ]] || die "--dbpath only goes with --list"
+  [[ $(id -u) == 0 || -n ${OMAMOBILE_UPDATE_TEST:-} ]] || die "run as root"
+  install_ours "${args[@]}"
+}
+
 begin_update() { # $1 mode, $2 force: baseline, boot_b copy, snapshot; sets ID and D
   local mode=$1 force=$2
   [[ $(id -u) == 0 || -n ${OMAMOBILE_UPDATE_TEST:-} ]] || die "run as root"
@@ -382,6 +430,7 @@ cmd_run() {
     OMAMOBILE_SNAPSHOT=off $PACMAN -U --noconfirm "${files[@]}" || rc=$?
   else
     OMAMOBILE_SNAPSHOT=off $PACMAN -Syu --noconfirm "${ign[@]}" || rc=$?
+    ((rc)) || install_ours "${ign[@]}" || rc=$?
   fi
   finish_update "$rc" 1; local r=$?
   ((r == 10)) || return "$r"
@@ -586,6 +635,7 @@ case ${1:-} in
   run) shift; cmd_run "$@" ;;
   begin) shift; cmd_begin "$@" ;;
   commit) shift; cmd_commit "$@" ;;
+  ours) shift; cmd_ours "$@" ;;
   verify) cmd_verify ;;
   health)
     b=$(mktemp); baseline > "$b"; health "$b"; rc=$?; rm -f -- "$b"; exit $rc ;;

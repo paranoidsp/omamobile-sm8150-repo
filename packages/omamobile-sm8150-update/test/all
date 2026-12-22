@@ -27,6 +27,8 @@ EOF
 echo "pacman \$* OMAMOBILE_SNAPSHOT=\${OMAMOBILE_SNAPSHOT:-}" >> $T/calls
 case \$1 in
   -Q) cat $T/installed ;;
+  -Sl) cat $T/sync 2>/dev/null ;;
+  -S) exit \$(cat $T/pacman-S-rc 2>/dev/null || echo 0) ;;
   -U|-Syu) [[ -f $T/pacman-changes ]] && cp $T/pacman-changes $T/installed; exit \$(cat $T/pacman-rc 2>/dev/null || echo 0) ;;
 esac
 EOF
@@ -42,6 +44,7 @@ EOF
 #!/bin/bash
 echo "snaptool \$*" >> $T/calls; exit \$(cat $T/snap-rc 2>/dev/null || echo 0)
 EOF
+  printf '#!/bin/bash\ncat %s/held 2>/dev/null\n' "$T" > "$T/bin/pacman-conf"
   printf '#!/bin/bash\necho "qbootctl $*" >> %s/calls\n' "$T" > "$T/bin/qbootctl"
   printf '#!/bin/bash\necho "journal of this boot"\n' > "$T/bin/journalctl"
   # rollback's warning goes to every terminal and desktop: not from a test
@@ -186,6 +189,21 @@ check "boot_b: changed and no copy: no restart, it stays" "! grep -qE 'REBOOT|sn
 teardown
 broken; rm "$S"/update-*/boot_b.img; touch "$T/writing-boot_b"; out=$("$tool" verify 2>&1)
 check "boot_b: no copy and a write that never finished: do not restart" "stayed" "$out"
+teardown
+# our build of a name upstream's repository has too: pacman -Syu never offers it
+setup; printf 'a 1\nshell 0.2.182-1.24\nmesa 1:26.0-1\nold 3-1\nheld 1-1\n' > "$T/installed"; echo 'he*' > "$T/held"
+printf 'r a 1\nr shell 0.2.182-1.25 [installed: 0.2.182-1.24]\nr mesa 26.1-1\nr old 2-1\nr held 2-1\nr notinstalled 1-1\n' > "$T/sync"
+out=$("$tool" ours --list)
+check "ours: only what is installed, newer and not held back" "[[ '$out' == 'shell 0.2.182-1.24 -> 0.2.182-1.25' ]]" "$out"
+cp "$T/installed" "$T/pacman-changes"; echo "b 1" >> "$T/pacman-changes"; out=$("$tool" run --syu --no-reboot 2>&1)
+check "ours: run --syu installs it after pacman -Syu, by repository name" "grep -q '^pacman -S --noconfirm omamobile-sm8150/shell OMAMOBILE_SNAPSHOT=off' $T/calls && [[ \$(st) == pending-reboot ]]" "$out"
+teardown
+setup; printf 'a 1\nshell 1-1\n' > "$T/installed"; echo 'r shell 2-1' > "$T/sync"; out=$("$tool" run --syu --ignore shell 2>&1)
+check "ours: --ignore holds it back" "! grep -q 'pacman -S ' $T/calls" "$out"
+teardown
+setup; printf 'a 1\nshell 1-1\n' > "$T/installed"; echo 'r shell 2-1' > "$T/sync"; echo 1 > "$T/pacman-S-rc"; printf 'a 2\nshell 1-1\n' > "$T/pacman-changes"
+out=$("$tool" run --syu 2>&1); rc=$?
+check "ours: when it fails the update failed and is rolled back" "[[ $rc != 0 && \$(st) == rolled-back ]]" "$out"
 teardown
 # the lock against a restart: there before the first write, still there for the last retry, gone afterwards
 cat > "$here/.inh.$$" <<'EOF'
