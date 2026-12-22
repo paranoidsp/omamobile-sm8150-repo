@@ -13,7 +13,9 @@ keys, keeping squeekboard's look. Replaces (`provides`/`conflicts`) the stock
   one, and Space after the next word corrects clear pairs (`its a`, `so well see`).
   A lone `i` becomes `I`. Backspace right after restores the text and leaves the
   word alone in that field (it is not learned).
-- Never corrected: known words, ALL CAPS, camelCase, tokens with digits or
+- Changes a word only when it is almost surely a slip: short words need a letter swap or a tap near the edge of
+  the key; anything less sure is only offered in the strip. About 190 common misspellings are always fixed.
+- Never corrected: known words (also names, slang and British spelling, `data/words/seen.txt` and `extra.txt`), ALL CAPS, camelCase, tokens with digits or
   `. / @ _ : -`, a word already earlier in the text, and password, PIN, number,
   phone, URL, email and terminal fields (no strip there either).
 - Strip: middle = what Space commits (bold when it is a correction), left = the
@@ -23,6 +25,6 @@ keys, keeping squeekboard's look. Replaces (`provides`/`conflicts`) the stock
   `... contractions false`, `... capitalize-i false` (works with autocorrect off).
   `SQUEEKBOARD_NO_AUTOCORRECT=1` turns all of it off.
 
-Patches are `git format-patch v1.43.1..kilo/contractions` of the source
+Patches are `git format-patch v1.43.1..kilo/contractions` of the source; 0018 is `git diff` from there to `bilbo/fewer-corrections`
 tree; regenerate them there, not by hand. Word list: `tools/gen-lexicon.py`
 (in patch 0003).
