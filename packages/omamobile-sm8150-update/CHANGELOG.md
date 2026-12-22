@@ -7,6 +7,7 @@ final `-1`). Features raise the middle number, fixes the last.
 
 - If undoing a bad update can't put the old kernel back, the phone stays on, says so, and doesn't restart into a system that may not start.
 - Nothing can restart the phone while the kernel is being written.
+- An update also brings our newer shell, lock screen and app fixes. Before, they had to be installed by hand.
 - "Previous snapshot" in the power menu says what went wrong instead of "Nothing changed".
 
 ## 0.3.2 (2026-12-21)
