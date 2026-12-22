@@ -1,4 +1,4 @@
-small=omamobile-sm8150-small-updates.timer
+small="omamobile-sm8150-small-updates.timer omamobile-sm8150-release-updates.timer"
 post_install() {
   systemctl enable omamobile-sm8150-update-verify.service omamobile-sm8150-small-updates-recover.service >/dev/null 2>&1 || true
   systemctl daemon-reload >/dev/null 2>&1 || true

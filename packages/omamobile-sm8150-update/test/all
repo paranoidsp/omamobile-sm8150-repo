@@ -207,6 +207,12 @@ setup; printf 'a 1\nshell 1-1\n' > "$T/installed"; echo 'r shell 2-1' > "$T/sync
 out=$("$tool" run --syu 2>&1); rc=$?
 check "ours: when it fails the update failed and is rolled back" "[[ $rc != 0 && \$(st) == rolled-back ]]" "$out"
 teardown
+setup; printf 'a 1\nshell 1-1\n' > "$T/installed"; echo 'r shell 2-1' > "$T/sync"; echo 1 > "$T/pacman-S-rc"; printf 'a 2\nshell 1-1\n' > "$T/pacman-changes"
+out=$("$tool" run --syu --next-boot 2>&1); rc=$?
+check "run --next-boot: a failed update doesn't restart the phone" "[[ $rc != 0 && \$(st) == failed-changed ]] && ! grep -qE 'REBOOT|snaptool' $T/calls" "$out"
+out=$("$tool" verify 2>&1); rc=$?
+check "run --next-boot: the next boot undoes it" "[[ $rc != 0 && \$(st) == rolled-back ]] && grep -q REBOOT $T/calls" "$out"
+teardown
 # the lock against a restart: there before the first write, still there for the last retry, gone afterwards
 inh=$(mktemp)   # not in the package, and not in $T: teardown removes that
 cat > "$inh" <<'EOF'
