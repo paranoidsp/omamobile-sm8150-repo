@@ -46,6 +46,11 @@
 #    hunspell suggestions on every key (2026-12-22; mobile-os
 #    docs/problems/2026-12-22-osk-double-space-wrong-corrections-lag.md).
 #    data/words/seen.txt is from the same CC-BY-SA-4.0 list as en.txt.
+#  - 0019: no correction on a late or an old report of the app.
+#  - 0020: words around, next word, own words; a correction follows its Space
+#    once the app shows that Space in the same field, or is left out.
+#    data/words/pairs.txt is counted from the English sentences of Tatoeba
+#    (https://tatoeba.org), CC BY 2.0 FR.
 #  - 45-squeekboard.toml: the Keyboard settings page entries (omamobile-settings
 #    settings.d + its generic gsettings backend, 0.2.0-9 or later).
 # Source tree with history: ~/locker/src/squeekboard on daresso (not pushed
@@ -55,11 +60,11 @@
 pkgname=squeekboard-omamobile
 _pkgname=squeekboard
 pkgver=1.43.1
-pkgrel=11
+pkgrel=14
 pkgdesc='On-screen keyboard for Wayland, with autocorrect and word suggestions (omamobile)'
 arch=(aarch64 x86_64)
 url='https://gitlab.gnome.org/World/Phosh/squeekboard'
-license=(GPL-3.0-or-later CC-BY-SA-4.0)
+license=(GPL-3.0-or-later CC-BY-SA-4.0 CC-BY-2.0)
 depends=(cairo dconf feedbackd gdk-pixbuf2 glib2 glibc gnome-desktop gtk3 hunspell
          hunspell-en_us libgcc libxkbcommon pango wayland)
 makedepends=(glib2-devel libbsd meson python-gobject rust wayland-protocols)
@@ -86,6 +91,8 @@ source=("$_pkgname-v$pkgver.tar.gz::https://gitlab.gnome.org/World/Phosh/squeekb
         0016-autocorrect-contractions-and-standalone-i.patch
         0017-autocorrect-keep-a-held-commit-with-its-field-and-switches.patch
         0018-autocorrect-only-when-sure-one-space-ordered-edits.patch
+        0019-late-report.patch
+        0020-words-around.patch
         45-squeekboard.toml)
 sha256sums=('64c73636f6d8a6ffe9f1094c4084b184db3f60ac4e02bf8bff860060308c61ab'
             '58c6bfce82b94669dfef20e0747b18e3c82cdb0a4105fc04b424255504188da6'
@@ -106,7 +113,9 @@ sha256sums=('64c73636f6d8a6ffe9f1094c4084b184db3f60ac4e02bf8bff860060308c61ab'
             '3a89157a4ee54a4eb0d2644c7e232a8674eccafe02c2f87c0fcf1ac707bd7479'
             '124e0fa5173ae47830f174dcfd4aef639183b58639dfa36919d5e942d02243b8'
             '85da8f57c980cbe694ac0f7a41407c177edff5e5f7adb9dfc236145cfda35ce7'
-            'ee40cf0c4021aec7c375cb71f886890f4286f218f0998014d6ed34004436a639')
+            'bf8a88c607f09ae3adaf68174faa2d837d0d765dcb2bc3631f28d67377e9aebf'
+            'de5810a22b11ca7c5847b39c9bfa422bb1b82838f5f6984bc07a7765fe33db63'
+            '8bf0c25efbdda2d6f5becd24e36443bfce5955e5372dddb7397018259e0f738f')
 
 prepare() {
   cd "$_pkgname-v$pkgver"
