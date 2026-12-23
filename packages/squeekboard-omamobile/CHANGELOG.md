@@ -1,5 +1,14 @@
 # Changelog: squeekboard-omamobile
 
+## 1.43.1-17
+
+- Swipe from letter to letter to type a word (off until you turn it on).
+- Hold a letter for the number or symbol in its corner. The letter shows above your finger while a key is down, never in password fields.
+- The row above the keys offers an emoji for words such as pizza, and the sign-in code from an SMS that just came in.
+- A row of digits, lower or taller keys, and a one-handed keyboard on the left or right.
+- A tap between two keys types the letter the word goes on with.
+- Each has a switch in Settings > System > Keyboard.
+
 ## 1.43.1-15
 
 - Autocorrect also looks at the word before. The row above the keys offers the next word. A word of yours that you typed three times is remembered, on the phone only. Two spaces make a full stop, sliding on the space bar moves the cursor, Backspace held down deletes whole words. The keyboard comes back when you tap the same field after Hide. Each has a switch in Settings > System > Keyboard, and learned words can be deleted there. Word pairs come from Tatoeba (CC BY 2.0 FR).
