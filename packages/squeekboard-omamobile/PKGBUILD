@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: 0BSD
 #
 # squeekboard 1.43.1 with autocorrect and a word-suggestion strip, for
-# omamobile phones (KV 2026-12-20: "Autocorrect is going to have to be on the
-# 3.0 list - can we add it to squeekboard?"). Arch's PKGBUILD (Balló György)
+# omamobile phones. Arch's PKGBUILD (Balló György)
 # with its two patches, plus ours. Design and tests: mobile-os
 # docs/decisions/2026-12-20-squeekboard-autocorrect.md.
 #  - 0001, 0002: Arch's (systemd unit for GNOME 49; Rust >= 1.98 build fix).
@@ -109,7 +108,7 @@ sha256sums=('64c73636f6d8a6ffe9f1094c4084b184db3f60ac4e02bf8bff860060308c61ab'
             '0380f2a7c9c8b32aca105f0bf0baab792df0aaac817cf0144115a297b0188934'
             'aab32b897188ff64a2ad264b8334ec98f4a77f7be46cb42925029c87eb543f48'
             '124e0fa5173ae47830f174dcfd4aef639183b58639dfa36919d5e942d02243b8'
-            '8984cf3f357740ce7862abe8d4f69c2527965fd00da064865c4f918e2233686a'
+            '20c3cdb26c5cebefdbd27e2937adc9e20a6b2291e82fbfa255c0f66e39772aed'
             'bf8a88c607f09ae3adaf68174faa2d837d0d765dcb2bc3631f28d67377e9aebf'
             'eaabbf5f72ab6c278b19d2ee1cef2332e42a6f9ea3eaa25b6369a7cbf0c5dfe5'
             '8bf0c25efbdda2d6f5becd24e36443bfce5955e5372dddb7397018259e0f738f')
