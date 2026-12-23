@@ -159,3 +159,111 @@ get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Sque
 set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "space-moves-cursor", "{value}"]
 requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "space-moves-cursor"]
 apply = "live"
+
+["keyboard.hold-symbols"]
+title = "Hold a letter for a number or symbol"
+summary = "The one in the corner of the key. Not while swipe typing is on, and not in password fields."
+page = "System"
+section = "Keyboard"
+order = 34
+type = "bool"
+default = true
+get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Squeekboard", "hold-symbols"]
+set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "hold-symbols", "{value}"]
+requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "hold-symbols"]
+apply = "live"
+
+["keyboard.likely-keys"]
+title = "Likely letters are easier to hit"
+summary = "A tap between two keys types the letter the word goes on with. The middle of a key is always that key. Needs Autocorrect."
+page = "System"
+section = "Keyboard"
+order = 26
+type = "bool"
+default = true
+get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Squeekboard", "likely-keys"]
+set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "likely-keys", "{value}"]
+requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "likely-keys"]
+apply = "live"
+
+["keyboard.swipe-typing"]
+title = "Swipe to type"
+summary = "Draw a line from letter to letter instead of tapping. Tapping still works."
+page = "System"
+section = "Keyboard"
+order = 35
+type = "bool"
+default = false
+get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Squeekboard", "swipe-typing"]
+set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "swipe-typing", "{value}"]
+requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "swipe-typing"]
+apply = "live"
+
+["keyboard.emoji-suggestions"]
+title = "Suggest an emoji for a word"
+summary = "pizza offers its picture on the right of the row above the keys. Needs Word suggestions."
+page = "System"
+section = "Keyboard"
+order = 38
+type = "bool"
+default = true
+get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Squeekboard", "emoji-suggestions"]
+set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "emoji-suggestions", "{value}"]
+requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "emoji-suggestions"]
+apply = "live"
+
+["keyboard.key-popups"]
+title = "Show the letter above the finger"
+summary = "While a key is down. Never in password fields."
+page = "System"
+section = "Keyboard"
+order = 39
+type = "bool"
+default = true
+get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Squeekboard", "key-popups"]
+set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "key-popups", "{value}"]
+requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "key-popups"]
+apply = "live"
+
+["keyboard.number-row"]
+title = "Row of digits"
+summary = "1 to 0 above the letters. The keyboard gets a little taller."
+page = "System"
+section = "Keyboard"
+order = 40
+type = "bool"
+default = false
+get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Squeekboard", "number-row"]
+set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "number-row", "{value}"]
+requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "number-row"]
+apply = "live"
+
+["keyboard.key-height"]
+title = "Height of the keys"
+summary = "Takes effect when the keyboard next opens."
+page = "System"
+section = "Keyboard"
+order = 41
+type = "enum"
+choices = ["short", "normal", "tall"]
+labels = { short = "short", normal = "normal", tall = "tall" }
+default = "normal"
+get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Squeekboard", "key-height"]
+set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "key-height", "{value}"]
+requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "key-height"]
+apply = "live"
+
+["keyboard.one-handed"]
+title = "One-handed"
+summary = "The keys keep to one side, for one thumb."
+page = "System"
+section = "Keyboard"
+order = 42
+type = "enum"
+choices = ["off", "left", "right"]
+labels = { off = "off", left = "left side", right = "right side" }
+default = "off"
+get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Squeekboard", "one-handed"]
+set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "one-handed", "{value}"]
+requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "one-handed"]
+apply = "live"
