@@ -1,5 +1,9 @@
 # Changelog: squeekboard-omamobile
 
+## 1.43.1-18
+
+- Tap a word you wrote and the row above the keys offers what it was meant to be; a tap there replaces the whole word. Not in GTK 3 apps, which don't tell the keyboard about the tap.
+
 ## 1.43.1-17
 
 - Swipe from letter to letter to type a word (off until you turn it on).
