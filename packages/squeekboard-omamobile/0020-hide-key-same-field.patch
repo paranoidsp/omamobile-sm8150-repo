@@ -1,0 +1,140 @@
+Subject: after the Hide key, a tap on the same field brings the keyboard back
+
+squeekboard 0b8645d..49d58ea
+---
+diff --git a/src/imservice.rs b/src/imservice.rs
+index f9b7383..30113a7 100644
+--- a/src/imservice.rs
++++ b/src/imservice.rs
+@@ -65,6 +65,7 @@ pub mod c {
+         let imservice = check_imservice(imservice, im).unwrap();
+         imservice.preedit_string = String::new();
+         imservice.fields.activate(imservice.pending.active);
++        imservice.enabled_again = true;
+         imservice.pending = IMProtocolState {
+             active: true,
+             ..IMProtocolState::default()
+@@ -156,9 +157,14 @@ pub mod c {
+         let imservice = check_imservice(imservice, im).unwrap();
+ 
+         imservice.fields.done();
++        let tapped = imservice.pending.tapped_since(&imservice.current, std::mem::take(&mut imservice.enabled_again));
+         imservice.current = imservice.pending.clone();
+         imservice.serial += Wrapping(1u32);
+         imservice.send_event();
++        if tapped {
++            imservice.sender.send(Event::Visibility(state::visibility::Event::FieldTapped))
++                .or_warn(&mut logging::Print, logging::Problem::Warning, "Can't send to state manager");
++        }
+     }
+     
+     // TODO: this is really untested
+@@ -326,6 +332,17 @@ impl Default for IMProtocolState {
+ }
+ 
+ impl IMProtocolState {
++    /// Was the field that already had the focus tapped? No app says so. GTK3
++    /// enables its field once more; Qt 6 reports the cursor in another place
++    /// of the same text (wire logs, 2026-12-23). A changed text is no tap:
++    /// dictation or a real keyboard writes while ours is hidden.
++    fn tapped_since(&self, old: &Self, enabled_again: bool) -> bool {
++        self.active && old.active && (enabled_again
++            || (self.surrounding_known && old.surrounding_known
++                && self.surrounding_text == old.surrounding_text
++                && self.surrounding_cursor != old.surrounding_cursor))
++    }
++
+     /// The field's content type as `activate` leaves it.
+     ///
+     /// The protocol resets the content type on every activation and the
+@@ -398,6 +415,8 @@ pub struct IMService {
+     serial: Wrapping<u32>,
+     /// Counts activations (a new text field), for the autocorrect tracker
+     fields: FieldCounter,
++    /// An activate came since the last `done`
++    enabled_again: bool,
+ }
+ 
+ /// Counts text fields. A deactivate and an activate can arrive before one
+@@ -434,6 +453,26 @@ mod field_counter_pending_tests {
+     }
+ }
+ 
++#[cfg(test)]
++mod tapped_pending_tests {
++    use super::*;
++
++    #[test]
++    fn a_tap_on_the_field_in_focus() {
++        let s = |text: &str, cursor: u32| IMProtocolState { surrounding_text: CString::new(text).unwrap(), surrounding_cursor: cursor, surrounding_known: true, active: true, ..IMProtocolState::default() };
++        assert!(s("hello", 2).tapped_since(&s("hello", 5), false), "the cursor moved");
++        assert!(s("hello", 5).tapped_since(&s("hello", 5), true), "enabled once more");
++        assert!(!s("hello", 5).tapped_since(&s("hello", 5), false), "nothing new");
++        assert!(!s("hello ", 6).tapped_since(&s("hello", 5), false), "typed or dictated");
++        assert!(!s("", 0).tapped_since(&s("hello", 5), false), "sent and emptied");
++        let off = IMProtocolState { active: false, ..s("hello", 5) };
++        assert!(!s("hello", 2).tapped_since(&off, true), "another field: shown anyway");
++        assert!(!off.tapped_since(&s("hello", 2), false));
++        let unknown = IMProtocolState { surrounding_known: false, ..s("", 0) };
++        assert!(!s("hello", 5).tapped_since(&unknown, false), "the first report is no move");
++    }
++}
++
+ /// The byte length of `tail` at the end of `text`, a non-breaking space
+ /// counting as a space
+ fn tail_bytes(text: &str, tail: &str) -> Option<u32> {
+@@ -480,6 +519,7 @@ impl IMService {
+             preedit_string: String::new(),
+             serial: Wrapping(0u32),
+             fields: FieldCounter::default(),
++            enabled_again: false,
+         });
+         unsafe {
+             c::imservice_connect_listeners(
+diff --git a/src/state.rs b/src/state.rs
+index ca991f3..d6ccc87 100644
+--- a/src/state.rs
++++ b/src/state.rs
+@@ -116,6 +116,8 @@ pub mod visibility {
+         ForceVisible,
+         /// The user requested the panel to go down
+         ForceHidden,
++        /// The app told of a tap in the text field that has the focus
++        FieldTapped,
+     }
+ 
+     #[derive(Clone, PartialEq, Debug, Copy)]
+@@ -261,6 +263,11 @@ impl Application {
+                 visibility_override: match visibility {
+                     visibility::Event::ForceHidden => visibility::State::ForcedHidden,
+                     visibility::Event::ForceVisible => visibility::State::ForcedVisible,
++                    // hidden by hand until the owner wants to type again
++                    visibility::Event::FieldTapped => match self.visibility_override {
++                        visibility::State::ForcedHidden => visibility::State::NotForced,
++                        other => other,
++                    },
+                 },
+                 ..self
+             },
+@@ -610,6 +617,21 @@ pub mod test {
+         );
+     }
+ 
++    /// Hidden by hand, a tap on the same field brings the panel back; only that
++    #[test]
++    fn a_tap_after_hiding_by_hand() {
++        let now = Instant::now();
++        let state = Application { im: InputMethod::Active(imdetails_new()), ..Application::new(now) };
++        let hidden = state.apply_event(Event::Visibility(visibility::Event::ForceHidden), now);
++        let hidden = hidden.apply_event(Event::InputMethod(InputMethod::Active(imdetails_new())), now);
++        assert_eq!(hidden.visibility_override, visibility::State::ForcedHidden, "the app's other news change nothing");
++        let back = hidden.apply_event(Event::Visibility(visibility::Event::FieldTapped), now);
++        assert_eq!(back.visibility_override, visibility::State::NotForced);
++        let forced = back.apply_event(Event::Visibility(visibility::Event::ForceVisible), now)
++            .apply_event(Event::Visibility(visibility::Event::FieldTapped), now);
++        assert_eq!(forced.visibility_override, visibility::State::ForcedVisible);
++    }
++
+     /// Make sure that hiding works when input method goes away
+     #[test]
+     fn hide() {
