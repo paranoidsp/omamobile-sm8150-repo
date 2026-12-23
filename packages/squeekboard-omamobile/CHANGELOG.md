@@ -1,6 +1,6 @@
 # Changelog: squeekboard-omamobile
 
-## 1.43.1-14
+## 1.43.1-15
 
 - Autocorrect also looks at the word before. The row above the keys offers the next word. A word of yours that you typed three times is remembered, on the phone only. Two spaces make a full stop, sliding on the space bar moves the cursor, Backspace held down deletes whole words. The keyboard comes back when you tap the same field after Hide. Each has a switch in Settings > System > Keyboard, and learned words can be deleted there. Word pairs come from Tatoeba (CC BY 2.0 FR).
 - A corrected word can no longer land in another text field when you move on quickly. If the app is too slow to show where you are, the word stays as you typed it.
