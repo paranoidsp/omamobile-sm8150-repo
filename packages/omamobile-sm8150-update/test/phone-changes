@@ -1,0 +1,87 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# health.d/20-phone-changes: exits 1 only when the phone's changes to Omarchy are certainly lost, 0 for everything else.
+# Made-up roots: "snapshot" before the update, "root" after it. Then the same through omamobile-sm8150-update's own verify.
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd); chk=$here/../health.d/20-phone-changes
+T=$(mktemp -d "${TMPDIR:-/tmp}/phone-changes.XXXXXX"); trap 'rm -r -- "$T"' EXIT; bad=0
+mkdir -p "$T/bin"; printf '#!/bin/sh\n' > "$T/bin/logger"; chmod +x "$T/bin/logger"
+export PATH=$T/bin:$PATH OMAMOBILE_UPDATE_STATE=$T/snap/state OMAMOBILE_UPDATE_SNAPDIR=$T/snap OMAMOBILE_UPDATE_ROOT=$T/root OMAMOBILE_UPDATE_CHECK_WAIT=20
+
+# ROOT VERSION RECORDED-VERSION FILE=SHIPPED:PATCHED:ON-DISK...
+mk() {
+  rm -rf -- "$1"; python3 -I - "$@" <<'PY'
+import gzip, hashlib, json, os, sys
+root, version, recorded, *files = sys.argv[1:]
+h = lambda t: hashlib.sha256(t.encode()).hexdigest()
+db = "%s/var/lib/pacman/local/omarchy-%s" % (root, version); os.makedirs(db)
+open(db + "/desc", "w").write("%%NAME%%\nomarchy\n\n%%VERSION%%\n%s\n" % version)
+rec, mtree = {}, "#mtree\n/set type=file uid=0\n"
+for f in files:
+    name, v = f.split("="); shipped, patched, disk = v.split(":")
+    mtree += "./%s time=1.0 size=1 sha256digest=%s\n" % (name, h(shipped)) if shipped else ""
+    rec[name] = {"patched": h(patched)}
+    os.makedirs(os.path.dirname("%s/%s" % (root, name)), exist_ok=True)
+    open("%s/%s" % (root, name), "w").write(disk)
+gzip.open(db + "/mtree", "wt").write(mtree)
+s = root + "/var/lib/omamobile/omarchy-patches"; os.makedirs(s)
+json.dump({"omarchy": "omarchy " + recorded, "files": rec}, open(s + "/state.json", "w"))
+PY
+}
+L=usr/share/omarchy/lock/View.qml M=usr/share/omarchy/menu.qml P=usr/share/omarchy/lock/Pad.qml   # Pad: a file only our changes bring
+before() { mk "$T/snap/u1" 4.5-1 4.5-1 $L=lock:lock+pin:lock+pin $M=menu:menu+touch:menu+touch $P=:pad:pad; }
+pending() { mkdir -p "$T/snap/state"; echo snapshot=u1 > "$T/snap/state/pending"; }
+is() { # WHAT RC TEXT
+  local out rc; out=$("$chk" 2>&1); rc=$?
+  if [[ $rc == "$2" && $out == *"$3"* ]]; then echo "ok   $1"; else echo "FAIL $1: rc $rc (want $2), $out"; bad=1; fi
+}
+before; pending
+mk "$T/root" 4.6-1 4.6-1 $L=lock2:lock2+pin:lock2+pin $M=menu2:menu2+touch:menu2+touch $P=:pad:pad
+is "a new Omarchy with the changes put on again: kept" 0 "in place"
+mk "$T/root" 4.6-1 4.5-1 $L=lock2:lock+pin:lock2 $M=menu2:menu+touch:menu2 $P=:pad:pad
+is "a new Omarchy they no longer fit: lost" 1 "LOST in 2 files, among them $L"
+mk "$T/root" 4.5-1 4.5-1 $L=lock:lock+pin:lock $M=menu:menu+touch:menu $P=:pad:pad
+is "the same Omarchy again, without them: lost" 1 "LOST"
+mk "$T/root" 4.6-1 4.5-1 $L=lock2:lock+pin:lock2 $M=menu2:menu+touch:menu2; rm -r "$T/root/var/lib/omamobile"
+is "the package with the changes is gone too: lost" 1 "LOST"
+mk "$T/root" 4.5-1 4.5-1 $L=lock:lock+pin:lock+pin $M=menu:menu+touch:by-hand $P=:pad:pad
+is "one file changed by hand: kept" 0 "not judged"
+mk "$T/root" 4.6-1 4.6-1 $L=lock2:lock2+pin:lock2+pin $M=menu+touch:menu+touch:menu+touch $P=:pad:by-hand
+is "Omarchy took one change over, another file changed by hand: kept" 0 "not judged"
+mk "$T/root" 4.6-1 4.6-1 $L=lock2:lock2+pin:by-hand; mkdir -p "$T/root/usr/share/omarchy"; echo -n menu > "$T/root/$M"
+is "the changes leave one file alone from now on, another changed by hand: kept" 0 "not judged"
+
+# From here on they are lost now, so every "kept" comes from what the check can't know
+gone() { mk "$T/root" 4.6-1 4.5-1 $L=lock2:lock+pin:lock2 $M=menu2:menu+touch:menu2; }
+gone; mk "$T/snap/u1" 4.5-1 4.5-1 $L=lock:lock+pin:lock
+is "missing before the update already: kept" 0 "weren't all in place before"
+before; echo '{' > "$T/snap/u1/var/lib/omamobile/omarchy-patches/state.json"
+is "the old record can't be read: kept" 0 "not judged"
+before; echo x > "$T/root/var/lib/pacman/local/omarchy-4.6-1/mtree"
+is "pacman's list of files is damaged: kept" 0 "not judged"
+gone; rm -r "$T/root/var/lib/pacman"
+is "pacman's database can't be read: kept" 0 "not judged"
+gone; printf '#!/bin/sh\necho broken >&2; exit 1\n' > "$T/bin/python3"; chmod +x "$T/bin/python3"
+is "Python doesn't work: kept" 0 ""; rm "$T/bin/python3"
+r=$T/snap/u1/var/lib/omamobile/omarchy-patches/state.json; rm "$r"; mkfifo "$r"
+t0=$SECONDS; OMAMOBILE_UPDATE_CHECK_WAIT=3 is "a read that hangs: kept, in time" 0 "no answer after 3 s"
+((SECONDS - t0 < 10)) || { echo "FAIL the hanging check took $((SECONDS - t0)) s"; bad=1; }
+rm "$r"; before; rm -r "$T/snap/u1"; is "no snapshot: kept" 0 "not judged"
+before; rm "$T/snap/state/pending"; is "no update pending: kept" 0 "not judged"
+
+# The whole way: the update's own verify goes back, once, and names this check
+pending; for f in systemctl snaptool wall loginctl journalctl pgrep; do printf '#!/bin/sh\necho "%s $*" >> %s/calls\n[ "$1" != is-system-running ] || echo running\n' $f "$T" > "$T/bin/$f"; chmod +x "$T/bin/$f"; done
+verify() {
+  mkdir -p "$T/snap/state/u1"; : > "$T/calls"; printf 'card=0\nsshd=0\nhyprland=0\ngpu=0\nhypr_gpu=0\nfailed=\n' > "$T/snap/state/u1/baseline"
+  printf 'id=u1\nsnapshot=u1\nboot_b_sha=\nattempts=0\nstate=pending-reboot\n' > "$T/snap/state/pending"
+  OMAMOBILE_UPDATE_TEST=1 OMAMOBILE_UPDATE_HEALTHD=$here/../health.d OMAMOBILE_UPDATE_SNAPTOOL=snaptool OMAMOBILE_UPDATE_REBOOT="systemctl reboot" \
+    OMAMOBILE_UPDATE_QBOOTCTL=none OMAMOBILE_UPDATE_BTRFS=true OMAMOBILE_UPDATE_BOOT_B=$T/none OMAMOBILE_UPDATE_WRITING=$T/writing \
+    OMAMOBILE_UPDATE_IGNORE=$T/none OMAMOBILE_UPDATE_IGNORED=$T/none "$here/../omamobile-sm8150-update" verify > "$T/out" 2>&1
+}
+gone; verify
+if grep -q 'FAIL check 20-phone-changes' "$T/snap/state/u1/health" && grep -q '^snaptool rollback u1' "$T/calls" && grep -q '^systemctl reboot' "$T/calls"; then
+  echo "ok   verify: the update is undone"; else echo "FAIL verify after a loss: $(cat "$T/out" "$T/calls")"; bad=1; fi
+mk "$T/root" 4.6-1 4.6-1 $L=lock2:lock2+pin:lock2+pin; verify
+if grep -q 'u1 kept' "$T/snap/state/history" && ! grep -qE 'rollback|reboot' "$T/calls"; then
+  echo "ok   verify: a good update stays"; else echo "FAIL verify of a good update: $(cat "$T/out" "$T/calls")"; bad=1; fi
+exit $bad
