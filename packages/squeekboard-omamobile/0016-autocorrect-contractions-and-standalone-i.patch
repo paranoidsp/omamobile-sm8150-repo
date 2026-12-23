@@ -707,7 +707,7 @@ index 1540b16..f9cb11f 100644
  lol -> =
  idk -> =
  btw -> =
-+# Contractions, both ways (osk-contractions, KV 2026-12-22)
++# Contractions, both ways (osk-contractions, 2026-12-22)
 +ive -> I've
 +Im -> I'm
 +youre -> you're
@@ -742,7 +742,7 @@ index 1540b16..f9cb11f 100644
 +wed -> =
 +whore -> =
 +DONT -> =
-+# Standalone i (osk-capital-i, KV 2026-12-22)
++# Standalone i (osk-capital-i, 2026-12-22)
 +when i think i -> I
 +i'm -> I'm
 +i'll -> I'll
@@ -760,7 +760,7 @@ index 0000000..c093f59
 +++ b/tests/autocorrect/sentences.txt
 @@ -0,0 +1,50 @@
 +# Whole sentences typed key by key: "<typed> -> <what the app shows>", "=" means unchanged.
-+# Contractions and "i" (KV 2026-12-22). Every line ends as if Space followed.
++# Contractions and "i" (2026-12-22). Every line ends as if Space followed.
 +# Corrected
 +i think its a good idea -> I think it's a good idea
 +its not working -> it's not working

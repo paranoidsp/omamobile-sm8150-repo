@@ -14938,7 +14938,7 @@ index 9acdd4b..052d03e 100644
  }
  
 +/// What Space may change on its own. A wrong change costs more than a typo
-+/// left alone (KV, 2026-12-22), so a short word needs a slip of the finger
++/// left alone, so a short word needs a slip of the finger
 +/// that is cheap to explain, and a very common word on the other side.
 +/// Returns the least frequency bonus the replacement needs.
 +/// `seen`: we know where on the keys the finger landed. A slip is then told
@@ -16342,8 +16342,8 @@ index e5f416b..9dc268d 100644
          assert_eq!(t.word(), "Eteh");
      }
  
-+    /// Double spaces (2026-12-22):
-+    /// tap a suggestion (it brings its own space), press Space
++    /// Found in a chat app, 2026-12-22: two spaces after a picked word, that
++    /// is: tap a suggestion (it brings its own space), press Space
 +    #[test]
 +    fn a_picked_word_brings_one_space() {
 +        let mut e = engine();
@@ -17281,7 +17281,7 @@ index f9cb11f..b7b8ea6 100644
  x-i -> =
  I -> =
 +
-+# left alone unless sure
++# left alone unless sure (2026-12-22: too many wrong corrections)
 +behaviour -> =
 +travelling -> =
 +organise -> =

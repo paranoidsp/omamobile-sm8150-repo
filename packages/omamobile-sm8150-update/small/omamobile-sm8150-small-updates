@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Small updates that install themselves: no restart, no questions (KV, 2026-12-23).
+"""Small updates that install themselves: no restart, no questions.
 
   omamobile-sm8150-small-updates run            as root, from the timer: after a start and every 6 hours
   omamobile-sm8150-small-updates check          what a run would do now; changes nothing
