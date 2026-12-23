@@ -3,6 +3,10 @@
 What changes for someone using the phone, newest first. A version is what `pacman -Q` shows (without the
 final `-1`). Features raise the middle number, fixes the last.
 
+## 0.6.1 (unreleased)
+
+- On an encrypted phone, going back to an older system no longer puts back an old start image that can't ask for the PIN.
+
 ## 0.6.0 (unreleased)
 
 - Small updates that bring a background service (the battery recorder, the app launchers) no longer ask for a restart of the phone. The service is restarted right away and checked; if it doesn't run, the update is undone. A service you stopped or switched off stays so.

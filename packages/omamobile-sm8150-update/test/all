@@ -161,6 +161,18 @@ out=$("$tool" verify 2>&1)
 check "boot_b restored" "[[ \$(sha256sum < $T/boot_b) == \"$orig\" ]] && grep -q 'boot_b restored' <<<\"\$out\"" "$out"
 teardown
 
+# 4a: an encrypted phone: a boot_b copy without the PIN screen is not written back over one that has it
+for root in /dev/mapper/root /dev/sda17; do
+  setup; export OMAMOBILE_UPDATE_ROOT_SOURCE=$root OMAMOBILE_UPDATE_IMGINFO=$T/bin/imginfo
+  printf '#!/bin/bash\n[[ $1 == --unlock ]] && grep -q PINSCREEN "$2"\n' > "$T/bin/imginfo"; chmod +x "$T/bin/imginfo"
+  orig=$(sha256sum < "$T/boot_b"); echo "a 2" > "$T/pacman-changes"; "$tool" run --syu >/dev/null 2>&1
+  { echo PINSCREEN; head -c 65526 /dev/urandom; } > "$T/boot_b.new"; cp "$T/boot_b.new" "$T/boot_b"; new=$(sha256sum < "$T/boot_b"); : > "$T/cards"
+  out=$("$tool" verify 2>&1); now=$(sha256sum < "$T/boot_b")
+  if [[ $root == /dev/mapper/* ]]; then check "encrypted: boot_b with the PIN screen stays, / goes back" "[[ '$now' == '$new' ]] && grep -q 'boot_b stays' <<<\"\$out\" && grep -q 'snaptool rollback' $T/calls" "$out"
+  else check "not encrypted: restored as before" "[[ '$now' == '$orig' ]]" "$out"; fi
+  unset OMAMOBILE_UPDATE_ROOT_SOURCE OMAMOBILE_UPDATE_IMGINFO; teardown
+done
+
 # 4b: never a restart onto a boot_b that is not verified (review 2026-12-22, finding 1)
 broken() { # an installed update with another boot_b and no sound card, so verify rolls back
   setup; orig=$(sha256sum < "$T/boot_b"); echo "a 2" > "$T/pacman-changes"; "$tool" run --syu >/dev/null 2>&1
