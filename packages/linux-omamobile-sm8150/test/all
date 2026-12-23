@@ -489,6 +489,36 @@ run rollback --force --no-modules
 [[ $rc == 0 && $(boot_b_all) == "$O_BOOT_B" ]] || fail "--no-modules rolls back anyway"
 pass "an upgrade keeps the modules of the kernel in boot_b and in boot_b.prev, and drops them when neither needs them"
 
+# an encrypted phone: only an image that can ask for the PIN
+cat > "$t/addrd.py" <<'PY'
+import struct, subprocess, sys
+src, out, names, how = sys.argv[1:5]
+b = bytearray(open(src, 'rb').read()); k = struct.unpack_from('<I', b, 8)[0]; o = 4096 + -(-k // 4096) * 4096
+def entry(n, d):
+    h = b'070701' + b''.join(b'%08X' % v for v in (0, 0o100755, 0, 0, 1, 0, len(d), 0, 0, 0, 0, len(n) + 1, 0)) + n + b'\0'
+    return h + b'\0' * (-len(h) % 4) + d + b'\0' * (-len(d) % 4)
+r = b''.join(entry(n.encode(), b'1\n') for n in names.split()) + entry(b'TRAILER!!!', b'')
+if how == 'zstd': r = subprocess.run(['zstd', '-qc'], input=r, stdout=subprocess.PIPE, check=True).stdout
+struct.pack_into('<I', b, 16, len(r)); open(out, 'wb').write(bytes(b[:o]) + r + b'\0' * (-len(r) % 4096))
+PY
+pin='etc/unlock/version usr/bin/pinpad usr/bin/fde-unlock'
+python3 "$t/addrd.py" "$t/i7" "$t/i7pin" "$pin" zstd; python3 "$t/addrd.py" "$t/i7" "$t/i7plainpin" "$pin" none; python3 "$t/addrd.py" "$t/i7" "$t/i7half" 'init etc/unlock/version' zstd
+[[ $("$info" --unlock "$t/i7pin") == unlock=1 && $("$info" --unlock "$t/i7plainpin") == unlock=1 ]] || fail "boot-image-info finds the PIN screen"
+for i in i7 i7half cut; do if "$info" --unlock "$t/$i" >/dev/null 2>&1; then fail "boot-image-info --unlock refuses $i"; fi; done
+export OMA_ROOT_SOURCE=/dev/mapper/root
+real; run write --force
+{ [[ $rc != 0 && $(boot_b_all) == "$O_BOOT_B" && ! -e $t/phone/state/boot_b.prev ]] && grep -q 'has no PIN screen' <<<"$out"; } || fail "encrypted: an image without the PIN screen is refused ($out)"
+run status; grep -q 'NO PIN screen' <<<"$out" || fail "status says so ($out)"
+real; cp "$t/i7pin" "$S/guacamoleb/boot.img"; img_sha=$(sha256sum < "$t/i7pin" | cut -d' ' -f1); img_size=$(stat -c %s "$t/i7pin"); printf '%s  boot.img\n' "$img_sha" > "$S/guacamoleb/boot.img.sha256"
+run write --force
+[[ $rc == 0 && $(boot_b_head) == "$img_sha" ]] || fail "encrypted: an image with it is written ($out)"
+run rollback --force --no-modules
+{ [[ $rc != 0 && $(boot_b_head) == "$img_sha" ]] && grep -q 'has no PIN screen' <<<"$out"; } || fail "encrypted: no way back to an image without it ($out)"
+export OMA_ROOT_SOURCE='/dev/sda17[/@omamobile]'; run rollback --force --no-modules
+[[ $rc == 0 && $(boot_b_all) == "$O_BOOT_B" ]] || fail "not encrypted: any image, as before ($out)"
+unset OMA_ROOT_SOURCE
+pass "an encrypted phone takes only images with the PIN screen, for a write and for a rollback"
+
 PATH=$OLDPATH; rm -rf "$S"; mv "$t/S.keep" "$S"; unset OMA_INFO OMA_BOOT_ID
 
 # makepkg, where installed and where the prebuilt is the fake one
