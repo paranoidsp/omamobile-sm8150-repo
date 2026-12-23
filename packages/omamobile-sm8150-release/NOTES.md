@@ -1,20 +1,24 @@
-# v1.2.1
+# v1.2.2
 
-Status: released. Created 2026-12-23T19:45:58+05:30.
-Reference: op7: saved pacman -Q (op7-v121.txt).
+Status: released. Created 2026-12-23T21:24:03+05:30.
+Reference: op7: saved pacman -Q (pacq-122.txt).
 
 ## What changed
 
 **New**
 
-- **Stop or snooze an alarm without unlocking.** The lock screen shows two large buttons, Snooze and Dismiss, and stays lit while the alarm rings. Either volume key snoozes. The phone stays locked.
-- **Alarms and Do not disturb.** While Do not disturb is on, alarms stay off. If you want them to ring anyway, change it in Settings > Sound & Haptics, Alarms. Changing the sound mode now says what alarms will do.
-- **Missed alarms.** An alarm nobody answers for 5 minutes leaves "Missed alarm" with its time.
-- **Settings > Apps** lists the apps on the phone. With an app store installed, it also shows each store app's size, who published it and what it may use. The store itself comes in a later update.
+- **Screen recording is safer and easier to stop.** While it records, a red chip in the status bar shows the time; tap it to stop. Record the whole screen or an area you draw, with the phone's sound, your voice, both or neither.
+- **A forgotten recording ends by itself** and is kept: when the screen goes off, when the phone is locked, after 30 minutes, at 2 GB, or when less than 1 GB is free.
+- **Your PIN is never in a recording.** Locking the phone ends it, and the lock screen shows no pressed key until it has ended.
 
 **Fixed**
 
-- **The clock is right at once after sleep.** Before, it could show the old time for up to a minute.
+- **Quick settings tiles do what you tap,** also right after opening. Before, a tap in the first moment could be undone.
+- **Small grey text in Settings can be read** in every theme.
+- An alarm whose file got damaged still rings. Before, it stayed silent.
+- The battery page keeps asking for data use and wake-ups per app when one try fails.
+- Recent apps give the memory of old pictures back: about 40 MB with ten windows, measured on a computer.
+- The Tailscale tile shows "Turning off…" and "Connecting…" long enough to read.
 
 **After the update, restart the phone once.**
 
@@ -22,7 +26,7 @@ If you come from v1.0 or older: the notes of v1.1.0 say how to start the new ker
 
 **Tested less**
 
-- Settings > Apps was tried on a phone without an app store. The size, publisher and permissions of store apps were only tested on a computer.
+- Screen recording on a phone: starting, stopping and locking were tried. The sound in a recording, and that no pressed PIN key shows while one is still ending, were only tested on a computer.
 
 **Known problems**
 
@@ -38,38 +42,39 @@ If you come from v1.0 or older: the notes of v1.1.0 say how to start the new ker
 - In Qt apps, corrections stop in a one-line box once the text is longer than the box. Your text stays as you typed it.
 - In apps other than Settings, tapping the same field after the Hide key may not bring the keyboard back. Tap another field first.
 - Moving from Wi-Fi to mobile data can take up to a minute.
-- A tap on a quick settings tile can do nothing, mostly just after you open quick settings. Tap it again.
+- Flashlight, rotation lock, location and NFC ignore a second tap while the first is still being carried out. Wait a moment, then tap again.
 - Mobile data can be very slow in some places while it says "connected". Switching it off and on helped both times we saw it.
 - The storage isn't encrypted. Someone who takes the phone apart or has it for a while can read it.
 - The battery percentage is an estimate and can jump.
 - Emergency calls have never been tested. **Don't rely on this phone for them.**
 - Not there yet: Bluetooth calls, fingerprint, MMS and group texts, swipe typing.
 
-### Lock screen, menus and update sheet (omamobile-omarchy 0.1.66-1.23)
+### Lock screen, menus and update sheet (omamobile-omarchy 0.1.66-1.24)
 
-- A ringing alarm has two big buttons on the lock screen, Snooze and Dismiss: no need to unlock. The screen stays lit while it rings. With "Hide notification text" on, the alarm's name isn't shown.
+- The lock screen ends a screen recording at once, and shows no pressed key, pattern line or keyboard until it has ended, so that no PIN is in a video.
 
-### Settings (omamobile-settings 0.2.0-32)
+### Settings (omamobile-settings 0.2.0-35)
 
-- New: Settings > Apps. Every app from the store with its size, who published it, whether Flathub verified them ("Not verified" in plain words) and what it may use. Open and remove from there.
-- The app store shows only apps with a verified publisher. A switch on the Apps page turns that off.
-- Do not disturb has its own row under Alarms: while it is on alarms stay off, unless you choose otherwise. The alert slider's silent follows the row for silent.
-- An alarm nobody answers for 5 minutes leaves "Missed alarm" instead of a card whose buttons do nothing.
-- A row says "Stay off" where it said "Off".
+- An alarm whose file got damaged still rings, as a plain alarm. Before, its timer was removed and it stayed silent. `mobile-os alarm list` shows it as damaged, with the command that deletes it.
+- Small text in Settings can be read in every theme.
 
-### Phone shell (omamobile-shell 0.2.185-1.17)
+### Phone shell (omamobile-shell 0.2.185-1.20)
 
-- The clock in the status bar, on the home screen and in quick settings is right at once after sleep. Before, it could show the old time for up to a minute.
-- A volume key snoozes a ringing alarm, also on the locked phone.
-- An app from the app store opens from Settings > Apps right after its install, before the next login.
-- Switching the sound mode says what alarms do then: "Vibrate, alarms ring", "Silent, no alarms". Do not disturb says it too, also on its tile.
+- Screen recording: a red chip with the time in the status bar while it records; a tap on it stops. Record the whole screen or an area you draw, with the phone's sound, your voice, both or none.
+- A recording now ends by itself, and is kept, when the screen goes off, when the phone is locked, after 30 minutes, at 2 GB, or when less than 1 GB is free. Before, a forgotten one ran until the storage was full.
+- The PIN you type on the lock screen is never in a recording: the lock ends it, and shows no pressed key until it has ended. A recording that ends late loses its last seconds.
+- Over a full-screen app, which hides the status bar, a small red dot at the top right says that the screen is recorded.
+- A tile in quick settings does what the tap says, also right after opening. Before, a tap in the first moment could be undone, and the next one did nothing.
+- The Tailscale tile shows "Turning off…" and "Connecting…" long enough to read. Once it is on again, the old "Tailscale is off" notices go.
+- The battery page keeps asking for data use and wake-ups per app when one try fails. Before, it said "not measured" until the page was opened again.
+- Recent apps give the memory of old pictures back: about 40 MB with ten windows.
 
-## Package versions since v1.2.0
+## Package versions since v1.2.1
 
-- omamobile-omarchy 0.1.66-1.22 -> 0.1.66-1.23  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51337058267 src=parano)
-- omamobile-settings 0.2.0-30 -> 0.2.0-32  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51337058267 src=parano)
-- omamobile-settings-app 0.2.0-30 -> 0.2.0-32  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51337058267 src=parano)
-- omamobile-shell 0.2.185-1.15 -> 0.2.185-1.17  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51337058267 src=parano)
+- omamobile-omarchy 0.1.66-1.23 -> 0.1.66-1.24  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51360558701 src=parano)
+- omamobile-settings 0.2.0-32 -> 0.2.0-35  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51367049465 src=parano)
+- omamobile-settings-app 0.2.0-32 -> 0.2.0-35  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51367049465 src=parano)
+- omamobile-shell 0.2.185-1.17 -> 0.2.185-1.20  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51367049465 src=parano)
 
 ## Kernels
 
