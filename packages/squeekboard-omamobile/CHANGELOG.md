@@ -4,6 +4,7 @@
 
 - Corrections and suggestion taps work again in Qt apps when the text is longer than its one-line box.
 - After the Hide key, tapping the same field brings the keyboard back.
+- New, experimental and off: swipe typing (Settings > System > Keyboard). Slide over the letters of a word; Backspace right after takes it back.
 
 ## 1.43.1-11
 
