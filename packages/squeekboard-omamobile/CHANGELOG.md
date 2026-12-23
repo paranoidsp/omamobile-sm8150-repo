@@ -1,5 +1,9 @@
 # Changelog: squeekboard-omamobile
 
+## 1.43.1-20
+
+- Tap a word you wrote and the row above the keys offers what it was meant to be; a tap there replaces the whole word. Not in GTK 3 apps, which don't tell the keyboard about the tap.
+
 ## 1.43.1-19
 
 - Hold the comma key for a small menu: the size of the keys, one-handed left or right, the row of digits, swiping, and the keyboard's settings. A short tap still types a comma. In password fields and on the lock screen holding it does nothing.
