@@ -3,6 +3,9 @@
 What changes for someone using the phone, newest first. A version is what `pacman -Q` shows (without the
 final `-1`). Features raise the middle number, fixes the last.
 
+## 0.6.0 (unreleased)
+
+- Small updates that bring a background service (the battery recorder, the app launchers) no longer ask for a restart of the phone. The service is restarted right away and checked; if it doesn't run, the update is undone. A service you stopped or switched off stays so.
 ## 0.5.0 (unreleased)
 
 - New switch in Settings > System > Updates: "Install large updates automatically", off until you turn it on. Whole releases then come in while the phone charges with the screen off. It restarts by itself, checks itself, and goes back if something is broken. A notification says how it went.
