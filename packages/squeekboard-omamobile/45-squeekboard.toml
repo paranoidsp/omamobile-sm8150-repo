@@ -161,8 +161,8 @@ requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "space-moves-c
 apply = "live"
 
 ["keyboard.hold-symbols"]
-title = "Hold a letter for a number or symbol"
-summary = "The one in the corner of the key. Not while swipe typing is on, and not in password fields."
+title = "Hold a letter for a number, symbol or accent"
+summary = "The one in the corner of the key, or slide to another. Not in password fields."
 page = "System"
 section = "Keyboard"
 order = 34
@@ -171,6 +171,19 @@ default = true
 get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Squeekboard", "hold-symbols"]
 set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "hold-symbols", "{value}"]
 requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "hold-symbols"]
+apply = "live"
+
+["keyboard.copied-text"]
+title = "Offer the copied text"
+summary = "Above the keys, for three minutes after you copied it. Never in password fields or on the lock screen."
+page = "System"
+section = "Keyboard"
+order = 43
+type = "bool"
+default = true
+get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Squeekboard", "copied-text"]
+set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "copied-text", "{value}"]
+requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "copied-text"]
 apply = "live"
 
 ["keyboard.likely-keys"]

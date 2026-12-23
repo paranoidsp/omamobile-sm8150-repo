@@ -1,5 +1,12 @@
 # Changelog: squeekboard-omamobile
 
+## 1.43.1-22
+
+- Hold a letter and slide to an accent or another sign. The number or symbol in the corner still comes first: hold and let go. This also works while swiping is on.
+- After you copy a line of text, the row above the keys offers it for three minutes; a tap types it. Never something a password manager copied, never in password fields or on the lock screen, and it is not stored. Off in Settings > System > Keyboard.
+- The keyboard asks apps for the cursor less often when you aren't typing.
+- Known: in GTK 3 apps a tap on a suggestion while text is selected can still delete text.
+
 ## 1.43.1-21
 
 - Tap a word you wrote and the row above the keys offers what it was meant to be; a tap there replaces the whole word. Not in GTK 3 apps, which don't tell the keyboard about the tap.
