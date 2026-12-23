@@ -28,3 +28,7 @@ keys, keeping squeekboard's look. Replaces (`provides`/`conflicts`) the stock
 Patches are `git format-patch v1.43.1..kilo/contractions` of the source; 0018 is `git diff` from there to `bilbo/fewer-corrections`
 tree; regenerate them there, not by hand. Word list: `tools/gen-lexicon.py`
 (in patch 0003).
+
+## Data
+
+Word pairs (which word follows which) are counted from the English sentences of [Tatoeba](https://tatoeba.org), by its contributors, [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/).
