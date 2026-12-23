@@ -81,3 +81,16 @@ get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Sque
 set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "capitalize-i", "{value}"]
 requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "capitalize-i"]
 apply = "live"
+
+["keyboard.swipe-typing"]
+title = "Swipe typing (experimental)"
+summary = "Slide from letter to letter without lifting. Backspace right after takes the word back."
+page = "System"
+section = "Keyboard"
+order = 35
+type = "bool"
+default = false
+get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Squeekboard", "swipe-typing"]
+set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "swipe-typing", "{value}"]
+requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "swipe-typing"]
+apply = "live"
