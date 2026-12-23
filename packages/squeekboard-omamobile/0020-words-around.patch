@@ -1,6 +1,6 @@
 Subject: words around, next word, own words, full stop, cursor, words by Backspace
 
-squeekboard c819bc2..6b79815
+squeekboard c819bc2..6ca3a97
 ---
 diff --git a/data/meson.build b/data/meson.build
 index 1b2966e..812c179 100644
@@ -16217,7 +16217,7 @@ index 0000000..7951f68
 +    }
 +}
 diff --git a/src/autocorrect/tracker.rs b/src/autocorrect/tracker.rs
-index d25b0c0..0ca15b3 100644
+index d25b0c0..1abc447 100644
 --- a/src/autocorrect/tracker.rs
 +++ b/src/autocorrect/tracker.rs
 @@ -31,6 +31,11 @@ struct LastCorrection {
@@ -16293,7 +16293,17 @@ index d25b0c0..0ca15b3 100644
          self.run = Some(String::new());
          self.at_start = None;
          self.pending_end = false;
-@@ -473,17 +507,70 @@ impl Tracker {
+@@ -457,7 +491,8 @@ impl Tracker {
+         self.sent.restart(Some(before_cursor));
+         if self.auto_space.as_deref().map(|w| !before_cursor.ends_with(&format!("{} ", w))).unwrap_or(false) { self.auto_space = None; }
+         self.at_start = sentence_start(before_cursor, self.caps_first, self.caps_after);
+-        self.pending_end = false;
++        // (the next Space begins a sentence after "word.", whoever wrote it)
++        self.pending_end = before_cursor.ends_with(['.', '!', '?']);
+         let (w, t) = split_tail(before_cursor);
+         if w != self.word || t != self.token {
+             self.own_capital = self.capital_in(before_cursor);
+@@ -473,17 +508,70 @@ impl Tracker {
          surrounding_before.and_then(|s| s.strip_suffix(self.token.as_str()))
      }
  
@@ -16365,7 +16375,7 @@ index d25b0c0..0ca15b3 100644
      fn text_key(
          &mut self,
          text: &str,
-@@ -538,7 +625,7 @@ impl Tracker {
+@@ -538,7 +626,7 @@ impl Tracker {
              }
              // another word since: BackSpaces from here on are not about ours
              if !self.word.is_empty() && self.corrected.as_ref().map(|(w, _)| *w != self.word.to_lowercase()).unwrap_or(false) { self.corrected = None; }
@@ -16374,7 +16384,7 @@ index d25b0c0..0ca15b3 100644
              // "i." may become "i.e." (earlier_word_edit decides at the space);
              // "i:" and "i;" are more likely a variable
              let skip = self.word.is_empty() || self.is_declined(&self.word)
-@@ -607,6 +694,8 @@ impl Tracker {
+@@ -607,6 +695,8 @@ impl Tracker {
      /// Backspace. Right after a correction it reverts it (and the engine
      /// learns the original); otherwise None and the key goes out as usual.
      pub fn on_erase(&mut self, engine: &mut Engine) -> Option<Edit> {
@@ -16383,7 +16393,7 @@ index d25b0c0..0ca15b3 100644
          self.auto_space = None;
          self.forget_start();
          self.note_erase();
-@@ -643,6 +732,8 @@ impl Tracker {
+@@ -643,6 +733,8 @@ impl Tracker {
  
      /// Backspace with autocorrect off: just follow it
      pub fn on_erase_plain(&mut self) {
@@ -16392,7 +16402,7 @@ index d25b0c0..0ca15b3 100644
          self.note_erase();
          self.auto_space = None;
          self.forget_start();
-@@ -666,10 +757,25 @@ impl Tracker {
+@@ -666,10 +758,25 @@ impl Tracker {
                  self.sent.replace("", w);
                  Some(Edit { delete_bytes: 0, insert: w.clone(), deleted: String::new() })
              }
@@ -16418,7 +16428,7 @@ index d25b0c0..0ca15b3 100644
                  self.word.clear();
                  self.token.clear();
                  self.last = None;
-@@ -680,11 +786,23 @@ impl Tracker {
+@@ -680,11 +787,23 @@ impl Tracker {
          }
      }
  
@@ -16444,7 +16454,7 @@ index d25b0c0..0ca15b3 100644
          engine.strip(&self.word, &ctx, autocorrect && !self.is_declined(&self.word))
      }
  }
-@@ -958,6 +1076,32 @@ mod tests {
+@@ -958,6 +1077,32 @@ mod tests {
          assert!(!t.own_capital, "that capital may be ours");
      }
  
@@ -16477,7 +16487,7 @@ index d25b0c0..0ca15b3 100644
      #[test]
      fn our_own_edit_reported_as_a_change_by_others() {
          let mut e = engine();
-@@ -1210,6 +1354,38 @@ mod tests {
+@@ -1210,6 +1355,38 @@ mod tests {
          assert_eq!(t.take_learned(), vec!["helko".to_string()]);
      }
  
@@ -16516,7 +16526,35 @@ index d25b0c0..0ca15b3 100644
      #[test]
      fn abbreviations_do_not_end_a_sentence() {
          for t in ["i.e.", "e.g.", "(i.e.", "a.m.", "U.S.", "etc.", "vs."] { assert!(is_abbreviation(t), "{}", t); }
-@@ -1447,6 +1623,25 @@ mod tests {
+@@ -1325,6 +1502,27 @@ mod tests {
+         assert_eq!(sentence_start("e.g. ", true, true), Some(false));
+     }
+ 
++    #[test]
++    fn a_stop_the_app_reports_begins_a_sentence() {
++        // a tapped word, a full stop: the stop goes out alone, the app reports
++        // "word .", then the edit makes it "word."
++        let mut e = engine();
++        let mut t = Tracker::new();
++        t.set_caps(true, true);
++        t.adopt("");
++        assert_eq!(shown(&mut t, &e, "ok so hel"), "Ok so hel");
++        t.pick(&Pick::Word("hello".into()), &mut e).unwrap();
++        assert!(t.on_text(".", &e, true, None).is_some());
++        t.adopt("Ok so hello .");
++        t.adopt("Ok so hello.");
++        assert_eq!(shown(&mut t, &e, " and"), " And");
++        t.adopt("e.g.");
++        assert_eq!(shown(&mut t, &e, " and"), " and");
++        t.adopt("one.");
++        assert_eq!(shown(&mut t, &e, "5"), "5");
++        assert_eq!(shown(&mut t, &e, " and"), " and");
++    }
++
+     #[test]
+     fn capitalises_first_word_and_after_stops() {
+         let e = engine();
+@@ -1447,6 +1645,25 @@ mod tests {
          assert_eq!(t.on_text(" ", &e, true, Some("I said teh and teh")), None);
      }
  
