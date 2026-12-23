@@ -1,6 +1,6 @@
 # v1.2.3
 
-Status: released. Created 2026-12-23T22:11:16+05:30.
+Status: released. Created 2026-12-23T22:30:23+05:30.
 Reference: op7: saved pacman -Q (pacq-123.txt).
 
 ## What changed
@@ -69,14 +69,15 @@ Each new feature got one look at most. Not tried on a phone: a real code from a 
 
 - The clipboard page uses the whole width on an upright phone, so more of each entry can be read. The preview beside the list is only there when the phone is held sideways.
 
-### Settings (omamobile-settings 0.2.0-39)
+### Settings (omamobile-settings 0.2.0-40)
 
+- Settings > System > Keyboard: the height of the keys and the one-handed keyboard can be chosen. Before, they were refused.
 - New: Settings > What's new. Each feature of the release has one line, with a way to try it. You can mark it good or not good and add a note.
 - New: Alarms, in Settings and as an app of its own. See when each alarm rings, add, change or turn one off, delete it with Undo.
 - New: Settings > Connectivity > DNS server. Automatic as before, or Cloudflare or Google (encrypted where the network allows it) or your own server. Works on mobile data too, and your own devices stay reachable by name over Tailscale.
 - Settings > Apps can stop an app that is running.
 
-### Phone shell (omamobile-shell 0.2.185-1.23)
+### Phone shell (omamobile-shell 0.2.185-1.24)
 
 - Quick settings: a second tap on flashlight, rotation lock, location or NFC right after the first counts. Before, it was ignored while the first was still being carried out.
 - Wi-Fi and Bluetooth pages: a touch beside the box keeps the password, code or name you typed. Before, it closed the box and the text was gone. Cancel and Back still close it.
@@ -104,9 +105,9 @@ Each new feature got one look at most. Not tried on a phone: a real code from a 
 - omamobile-battery-stats 0.4.0-1 -> 0.4.1-1  (CI https://github.com/paranoidsp/omamobile-battery-stats/actions/runs/51378231488 src=para)
 - omamobile-device-hotdogb 0.2.4-1 -> 0.2.5-1  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51376486633 src=parano)
 - omamobile-omarchy 0.1.66-1.24 -> 0.1.66-1.25  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51374202902 src=parano)
-- omamobile-settings 0.2.0-35 -> 0.2.0-39  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51382909693 src=parano)
-- omamobile-settings-app 0.2.0-35 -> 0.2.0-39  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51382909693 src=parano)
-- omamobile-shell 0.2.185-1.20 -> 0.2.185-1.23  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51381936999 src=parano)
+- omamobile-settings 0.2.0-35 -> 0.2.0-40  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51386497375 src=parano)
+- omamobile-settings-app 0.2.0-35 -> 0.2.0-40  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51386497375 src=parano)
+- omamobile-shell 0.2.185-1.20 -> 0.2.185-1.24  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51387438082 src=parano)
 - squeekboard-omamobile 1.43.1-11 -> 1.43.1-17  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51378017595 src=parano)
 
 ## Kernels
