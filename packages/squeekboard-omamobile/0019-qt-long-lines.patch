@@ -1,0 +1,355 @@
+Subject: Qt apps: corrections in a one-line box that is full
+
+squeekboard 38f31b7..f2307c9
+---
+diff --git a/src/autocorrect/tracker.rs b/src/autocorrect/tracker.rs
+index 9dc268d..d79898c 100644
+--- a/src/autocorrect/tracker.rs
++++ b/src/autocorrect/tracker.rs
+@@ -240,7 +240,7 @@ impl Tracker {
+         let newest = self.sent.states.len().saturating_sub(1);
+         // just what we expect is no news, whoever changed it (Qt6 says `other`
+         // of our own edits): the space we brought stays ours
+-        if how.other && !self.sent.open && self.sent.states.back().map(|s| s == report).unwrap_or(false) && self.agrees_with(report) {
++        if how.other && !self.sent.open && self.sent.states.back().map(|s| self.sent.shows(report, s)).unwrap_or(false) && self.agrees_with(report) {
+             self.sent.seen = newest;
+             return false;
+         }
+@@ -286,6 +286,9 @@ impl Tracker {
+         true
+     }
+ 
++    /// The space after a picked word is no longer ours to take back
++    pub fn forget_space(&mut self) { self.auto_space = None; }
++
+     /// Something of ours went out: a key, a tap on the strip, an edit that waited
+     pub fn note_sent(&mut self, now_ms: u32) { self.last_sent_ms = Some(now_ms); }
+ 
+@@ -888,6 +891,32 @@ mod tests {
+         assert!(!t.own_capital, "that capital may be ours");
+     }
+ 
++    #[test]
++    fn our_own_edit_reported_by_others_in_a_long_text() {
++        // (Galadriel, 2026-12-23) once the field holds more than SENT_CHARS
++        let mut e = engine();
++        let long = "ok so this is a longer message than sixty-four letters, as most messages are. so ";
++        let mut t = Tracker::new();
++        t.adopt(&format!("{}hel", long));
++        t.pick(&Pick::Word("hello".into()), &mut e).unwrap();
++        t.follow(&format!("{}hello ", long), How { other: true, ..How::default() });
++        let ed = t.on_text(" ", &e, true, Some(&format!("{}hello ", long)));
++        assert_eq!(ed.map(|e| (e.deleted, e.insert)), Some((String::new(), String::new())), "a double space");
++    }
++
++    #[test]
++    fn a_space_in_a_password_is_not_swallowed() {
++        // (Galadriel, 2026-12-23) a field that turned private, whatever was picked before
++        let mut e = engine();
++        for key in [" ", "!"] {
++            let mut t = Tracker::new();
++            t.adopt("ok hel");
++            t.pick(&Pick::Word("hello".into()), &mut e).unwrap();
++            t.forget_space();
++            assert!(t.on_text(key, &e, false, None).is_none());
++        }
++    }
++
+     #[test]
+     fn our_own_edit_reported_as_a_change_by_others() {
+         let mut e = engine();
+diff --git a/src/imservice.rs b/src/imservice.rs
+index f9b7383..07c93c2 100644
+--- a/src/imservice.rs
++++ b/src/imservice.rs
+@@ -98,6 +98,7 @@ pub mod c {
+             surrounding_known: true,
+             ..imservice.pending.clone()
+         };
++        imservice.reported = true;
+     }
+     
+     #[no_mangle]
+@@ -155,7 +156,12 @@ pub mod c {
+     {
+         let imservice = check_imservice(imservice, im).unwrap();
+ 
+-        imservice.fields.done();
++        if imservice.fields.done() { imservice.answers = Answers::default(); }
++        if std::mem::take(&mut imservice.reported) {
++            let p = &imservice.pending;
++            let cursor = (p.surrounding_cursor as usize).min(p.surrounding_text.as_bytes().len());
++            imservice.answers.report(&String::from_utf8_lossy(&p.surrounding_text.as_bytes()[..cursor]));
++        }
+         imservice.current = imservice.pending.clone();
+         imservice.serial += Wrapping(1u32);
+         imservice.send_event();
+@@ -398,6 +404,9 @@ pub struct IMService {
+     serial: Wrapping<u32>,
+     /// Counts activations (a new text field), for the autocorrect tracker
+     fields: FieldCounter,
++    answers: Answers,
++    /// A surrounding text came since the last `done`
++    reported: bool,
+ }
+ 
+ /// Counts text fields. A deactivate and an activate can arrive before one
+@@ -408,8 +417,75 @@ struct FieldCounter { count: Wrapping<u32>, new: bool }
+ 
+ impl FieldCounter {
+     fn activate(&mut self, was_active: bool) { self.new |= !was_active; }
+-    fn done(&mut self) {
+-        if std::mem::take(&mut self.new) { self.count += Wrapping(1u32); }
++    /// True: another field from here on
++    fn done(&mut self) -> bool {
++        let new = std::mem::take(&mut self.new);
++        if new { self.count += Wrapping(1u32); }
++        new
++    }
++}
++
++/// How this field answers a text of ours. Chromium's first report after it is
++/// the text from before it, and it deletes from the text it last reported: a
++/// deletion sent while it hangs deletes nothing ("wierdweird", galadriel
++/// 2026-12-23). GTK3 and Qt 6 report the new text at once and delete from the
++/// text they have. Only a field seen to do that may be edited unseen.
++#[derive(Default)]
++struct Answers {
++    /// Our texts the app has not reported yet, in order
++    sent: std::cell::RefCell<String>,
++    /// The next text follows a deletion: an app may report between the two
++    edit: std::cell::Cell<bool>,
++    right: u32,
++    behind: bool,
++}
++
++/// Right answers a field gives before it is trusted
++const TRUSTED_AFTER: u32 = 3;
++
++impl Answers {
++    fn sent(&self, text: &str) {
++        if self.edit.take() { self.sent.take(); return; }
++        self.sent.borrow_mut().push_str(&text.replace('\u{a0}', " "));
++    }
++    fn deleted(&self) { self.edit.set(true); }
++    /// Two keys can go out before one report: it then ends with the first
++    fn report(&mut self, before: &str) {
++        let sent = self.sent.take();
++        if sent.is_empty() { return; }
++        let before = before.replace('\u{a0}', " ");
++        let shown = sent.char_indices().map(|(i, c)| i + c.len_utf8()).filter(|n| before.ends_with(&sent[..*n])).last();
++        match shown {
++            Some(n) => { self.right += 1; *self.sent.borrow_mut() = sent[n..].to_string(); },
++            None => self.behind = true,
++        }
++    }
++    fn prompt(&self) -> bool { !self.behind && self.right >= TRUSTED_AFTER }
++}
++
++#[cfg(test)]
++mod answers_pending_tests {
++    use super::*;
++
++    #[test]
++    fn only_an_app_that_answers_at_once_is_trusted() {
++        let mut a = Answers::default();
++        for (t, b) in [("o", "o"), ("k", "ok")] { a.sent(t); a.report(b); }
++        assert!(!a.prompt(), "too few");
++        a.report("ok");
++        assert!(!a.prompt(), "nothing of ours since: says nothing");
++        a.sent(" "); a.report("ok ");
++        assert!(a.prompt());
++        a.sent(""); a.report("ok ");
++        assert!(a.prompt(), "only asked");
++        a.sent("w"); a.sent("i"); a.report("ok w"); a.report("ok wi");
++        assert!(a.prompt(), "two keys at once, reported one by one");
++        a.deleted(); a.sent("weird "); a.report("ok "); a.report("ok weird ");
++        assert!(a.prompt(), "a correction, reported in two steps");
++        a.sent("w"); a.report("ok weird ");
++        assert!(!a.prompt(), "one behind");
++        for (t, b) in [("i", "ok wi"), ("e", "ok wie"), ("r", "ok wier")] { a.sent(t); a.report(b); }
++        assert!(!a.prompt(), "and stays so in this field");
+     }
+ }
+ 
+@@ -422,9 +498,9 @@ mod field_counter_pending_tests {
+         let mut f = FieldCounter::default();
+         f.activate(false);
+         assert_eq!(f.count.0, 0, "not before done");
+-        f.done();
++        assert!(f.done());
+         assert_eq!(f.count.0, 1);
+-        f.done();
++        assert!(!f.done());
+         f.activate(true);   // the same field enabled again
+         f.done();
+         assert_eq!(f.count.0, 1);
+@@ -480,6 +556,8 @@ impl IMService {
+             preedit_string: String::new(),
+             serial: Wrapping(0u32),
+             fields: FieldCounter::default(),
++            answers: Answers::default(),
++            reported: false,
+         });
+         unsafe {
+             c::imservice_connect_listeners(
+@@ -496,6 +574,7 @@ impl IMService {
+                 unsafe {
+                     c::eek_input_method_commit_string(self.im, text.as_ptr())
+                 }
++                self.answers.sent(&text.to_string_lossy());
+                 Ok(())
+             },
+             false => Err(SubmitError::NotActive),
+@@ -514,6 +593,7 @@ impl IMService {
+                         before, after,
+                     )
+                 }
++                self.answers.deleted();
+                 Ok(())
+             },
+             false => Err(SubmitError::NotActive),
+@@ -565,6 +645,8 @@ impl IMService {
+     }
+ 
+     pub fn serial(&self) -> u32 { self.serial.0 }
++    /// This field has shown that it reports our texts at once
++    pub fn answers_at_once(&self) -> bool { self.answers.prompt() }
+     pub fn activations(&self) -> u32 { self.fields.count.0 }
+     pub fn purpose(&self) -> ContentPurpose { self.current.content_purpose }
+     pub fn hint(&self) -> ContentHint { self.current.content_hint }
+diff --git a/src/submission.rs b/src/submission.rs
+index 5780755..10f6e31 100644
+--- a/src/submission.rs
++++ b/src/submission.rs
+@@ -105,6 +105,8 @@ struct AutoCorrect {
+     /// imservice serial when we last committed; surrounding text from the
+     /// same serial does not include our commit yet
+     our_serial: Option<u32>,
++    /// How many texts of ours went out since the app's last report
++    unreported: u32,
+     /// The text of our last commit, to recognise the app's report of it
+     last_commit: Option<String>,
+     /// This field answers a commit with the text from before it (Chromium 159)
+@@ -129,6 +131,7 @@ impl AutoCorrect {
+             tracker: Tracker::new(),
+             activations: 0,
+             our_serial: None,
++            unreported: 0,
+             last_commit: None,
+             late_reports: false,
+             strip: [None, None, None],
+@@ -185,12 +188,25 @@ impl AutoCorrect {
+             && self.setting("capitalize-i")
+     }
+ 
++    /// A text of ours went out
++    fn note_text(&mut self, serial: u32, text: Option<&str>) {
++        self.unreported = if self.our_serial == Some(serial) { self.unreported + 1 } else { 1 };
++        self.our_serial = Some(serial);
++        self.last_commit = text.map(String::from);
++    }
++
++    /// The app has stopped reporting: Qt 6.12 does in a single-line box that
++    /// is full, because its cursor stays in place there (wire log,
++    /// 2026-12-23). What we sent is then all there is to know.
++    fn app_is_silent(&self, serial: u32) -> bool { silent(self.our_serial, serial, self.unreported) }
++
+     /// Follows focus changes and cursor moves the app reports
+     fn sync(&mut self, imservice: &IMService, now: Option<Timestamp>) {
+         if imservice.activations() != self.activations {
+             self.activations = imservice.activations();
+             self.tracker.new_field();
+             self.our_serial = None;
++            self.unreported = 0;
+             self.last_commit = None;
+             self.late_reports = false;
+             // a newly focused field: where its text leaves the cursor
+@@ -346,6 +362,12 @@ fn cut_out(was: &str, now: &str) -> bool {
+     n < was.chars().count() && head + tail >= n
+ }
+ 
++/// Texts of ours without a report after which an app counts as silent. The
++/// slowest that do report (Chromium at 10 keys a second) were two behind.
++const SILENT_TEXTS: u32 = 4;
++
++fn silent(our_serial: Option<u32>, serial: u32, unreported: u32) -> bool { our_serial == Some(serial) && unreported >= SILENT_TEXTS }
++
+ /// `ours`: `deleted` is what we last put in, and the app has not reported
+ /// since. It is then right before the cursor (a moved cursor is reported).
+ fn waiting_step(before: Option<&str>, deleted: &str, new_report: bool, ours: bool, ticks: u32) -> Wait {
+@@ -542,7 +564,8 @@ impl Submission {
+         let (cap_first, cap_after) = ac.caps_wanted(imservice);
+         ac.tracker.set_caps(cap_first, cap_after);
+         ac.sync(imservice, Some(time));
+-        let (want_ac, _) = ac.wanted(imservice);
++        let (want_ac, want_strip) = ac.wanted(imservice);
++        if !want_ac && !want_strip { ac.tracker.forget_space(); }      // a private field: every key is meant
+         let want_i = ac.i_wanted(imservice);
+         ac.engine.fix_i = want_i;
+         ac.engine.fix_contractions = ac.setting("contractions");
+@@ -570,8 +593,7 @@ impl Submission {
+             None => {
+                 if let SubmitData::Text(t) = data {
+                     // the text goes out as usual; mark it ours for sync()
+-                    ac.our_serial = Some(imservice.serial());
+-                    ac.last_commit = t.to_str().ok().map(String::from);
++                    ac.note_text(imservice.serial(), t.to_str().ok());
+                 }
+                 false
+             },
+@@ -652,8 +674,7 @@ impl Submission {
+             .is_ok();
+         let serial = im.serial();
+         if let Some(ac) = &mut self.autocorrect {
+-            ac.our_serial = Some(serial);
+-            ac.last_commit = Some(edit.insert.clone());
++            ac.note_text(serial, Some(&edit.insert));
+         }
+         ok
+     }
+@@ -680,6 +701,10 @@ impl Submission {
+                 return;
+             },
+         };
++        let whole = whole || match (&self.autocorrect, &self.imservice) {
++            (Some(ac), Some(im)) => im.answers_at_once() && im.serial() == w.serial && ac.app_is_silent(w.serial),
++            _ => false,
++        };
+         if whole || report.as_deref().map(|b| whole_word_before(b, &w.edit.deleted)).unwrap_or(false) {
+             if let Ok(text) = CString::new(w.edit.insert.clone()) { self.send_edit(w.edit, text, true, time); }
+             return;
+@@ -806,8 +831,7 @@ impl Submission {
+         let _ = im.commit_string(&text).and_then(|()| im.commit());
+         let serial = im.serial();
+         if let Some(ac) = &mut self.autocorrect {
+-            ac.our_serial = Some(serial);
+-            ac.last_commit = text.to_str().ok().map(String::from);
++            ac.note_text(serial, text.to_str().ok());
+         }
+     }
+ 
+@@ -858,6 +882,8 @@ impl Submission {
+                     // (Qt6 is silent after a deletion with an insertion: the text is what we made it)
+                     let ours = self.autocorrect.as_ref().map(|ac| !ac.late_reports && ac.our_serial == Some(im.serial())
+                         && ac.last_commit.as_deref().map(|c| whole_word_before(c, &w.edit.deleted)).unwrap_or(false)).unwrap_or(false);
++                    let ours = ours || (w.ticks >= ASKED_TICKS && self.autocorrect.as_ref().map(|ac| ac.app_is_silent(im.serial())).unwrap_or(false));
++                    let ours = ours && im.answers_at_once();      // never blind in Chromium: it would delete nothing, or the wrong text
+                     let ours = if w.asked { w.ticks >= ASKED_TICKS && im.serial() == w.serial } else { ours };
+                     waiting_step(im.text_before_cursor().as_deref(), &w.edit.deleted, im.serial() != w.serial, ours, w.ticks)
+                 },
+@@ -1248,6 +1274,14 @@ mod pending_tests {
+         assert_eq!(text_before_word(None, Some("h"), "teh"), None);
+     }
+ 
++    #[test]
++    fn an_app_that_stopped_reporting() {
++        assert!(silent(Some(7), 7, SILENT_TEXTS));
++        assert!(!silent(Some(7), 7, SILENT_TEXTS - 1), "only late");
++        assert!(!silent(Some(7), 8, 9), "it reported since");
++        assert!(!silent(None, 7, 0));
++    }
++
+     #[test]
+     fn a_selection_deleted_by_our_question() {
+         assert!(cut_out("so wierd", "so "));
