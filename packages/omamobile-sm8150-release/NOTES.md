@@ -1,24 +1,29 @@
-# v1.2.2
+# v1.2.3
 
-Status: released. Created 2026-12-23T21:24:03+05:30.
-Reference: op7: saved pacman -Q (pacq-122.txt).
+Status: released. Created 2026-12-23T22:11:16+05:30.
+Reference: op7: saved pacman -Q (pacq-123.txt).
 
 ## What changed
 
 **New**
 
-- **Screen recording is safer and easier to stop.** While it records, a red chip in the status bar shows the time; tap it to stop. Record the whole screen or an area you draw, with the phone's sound, your voice, both or neither.
-- **A forgotten recording ends by itself** and is kept: when the screen goes off, when the phone is locked, after 30 minutes, at 2 GB, or when less than 1 GB is free.
-- **Your PIN is never in a recording.** Locking the phone ends it, and the lock screen shows no pressed key until it has ended.
+- **Alarms page.** Set, change and switch off alarms by touch, in Settings or from the app list.
+- **Share.** On a screenshot, a photo, a video or an entry of the clipboard page: copy it, or send it to a device nearby. Copy the text in a picture, or read its QR code; both happen on the phone. The place and camera details are taken out first.
+- **Keyboard.** Hold a letter for its number or symbol. Swipe over the letters to type (off at first). Add a row of digits, change the key height, or type with one hand. The next word is offered above the keys, and so is an emoji for some words. Each has a switch in Settings > System > Keyboard.
+- **Codes from messages.** A sign-in code that comes by SMS is offered above the keyboard for 3 minutes.
+- **DNS server.** Choose one in Settings > Connectivity. For a hotel or train login page, set it back to Automatic first.
+- **Agent limits,** a widget for the home screen: how much is left of the 5-hour and weekly limits of the coding agents signed in on the phone.
+- **What's new,** a page in Settings: try each new feature and note how it was. Your notes stay on the phone.
+- **Stop an app** from Settings > Apps.
+- **OnePlus 7T:** the volume keys change the earpiece volume in a call.
 
 **Fixed**
 
-- **Quick settings tiles do what you tap,** also right after opening. Before, a tap in the first moment could be undone.
-- **Small grey text in Settings can be read** in every theme.
-- An alarm whose file got damaged still rings. Before, it stayed silent.
-- The battery page keeps asking for data use and wake-ups per app when one try fails.
-- Recent apps give the memory of old pictures back: about 40 MB with ten windows, measured on a computer.
-- The Tailscale tile shows "Turning off…" and "Connecting…" long enough to read.
+- A corrected word no longer lands in the next text box when an app is slow, and no letters are added on slow pages.
+- Tapping the same field after the Hide key brings the keyboard back in every app.
+- A touch beside the Wi-Fi password box keeps what you typed.
+- A quick second tap on flashlight, rotation lock, location or NFC counts.
+- The battery page counts web pages as the browser, without their addresses. A web app you haven't put in the app list can still show its address there.
 
 **After the update, restart the phone once.**
 
@@ -26,10 +31,14 @@ If you come from v1.0 or older: the notes of v1.1.0 say how to start the new ker
 
 **Tested less**
 
-- Screen recording on a phone: starting, stopping and locking were tried. The sound in a recording, and that no pressed PIN key shows while one is still ending, were only tested on a computer.
+Each new feature got one look at most. Not tried on a phone: a real code from a message, and the volume keys in a real call.
 
 **Known problems**
 
+- **Lock screen with a password:** a touch on the empty background hides the keyboard, and a tap in the box doesn't bring it back. Tap "123", then "ABC".
+- Some apps, for example Files, have no Stop button on the Apps page.
+- LocalSend opened from its own icon shows a black window. From Share it works.
+- Share offers your own computers (Tailscale) only if Tailscale lets your user send files; on a new phone it doesn't.
 - **At the start of a call the earpiece can stay silent.** Switch the loudspeaker on once, then off.
 - The other person may hear an echo of themselves.
 - An alarm rings only while the phone is on. If it is switched off, a one-time alarm still rings when the phone starts up to 15 minutes late; a daily one is skipped until the next day.
@@ -37,44 +46,68 @@ If you come from v1.0 or older: the notes of v1.1.0 say how to start the new ker
 - The phone can restart by itself now and then.
 - Don't run Android apps (Waydroid) for now.
 - In some apps, if the app hangs while you tap another word and press space, a correction can replace the wrong word. Turning autocorrect off avoids it.
-- If an app is slow and you tap another text box right after typing a word, the corrected word can land in the second box. Turning autocorrect off avoids it.
-- On a slow web page, a correction can add letters when the same word comes twice. Turning autocorrect off avoids it; a fix is coming.
+- If you tap another text box in the same moment as Space, the corrected word can land in the second box.
+- In Qt apps, Backspace after a swiped word takes away one letter, not the word.
 - In Qt apps, corrections stop in a one-line box once the text is longer than the box. Your text stays as you typed it.
-- In apps other than Settings, tapping the same field after the Hide key may not bring the keyboard back. Tap another field first.
 - Moving from Wi-Fi to mobile data can take up to a minute.
-- Flashlight, rotation lock, location and NFC ignore a second tap while the first is still being carried out. Wait a moment, then tap again.
 - Mobile data can be very slow in some places while it says "connected". Switching it off and on helped both times we saw it.
 - The storage isn't encrypted. Someone who takes the phone apart or has it for a while can read it.
 - The battery percentage is an estimate and can jump.
 - Emergency calls have never been tested. **Don't rely on this phone for them.**
-- Not there yet: Bluetooth calls, fingerprint, MMS and group texts, swipe typing.
+- Not there yet: Bluetooth calls, fingerprint, MMS and group texts.
 
-### Lock screen, menus and update sheet (omamobile-omarchy 0.1.66-1.24)
+### Battery stats (omamobile-battery-stats 0.4.1)
 
-- The lock screen ends a screen recording at once, and shows no pressed key, pattern line or keyboard until it has ended, so that no PIN is in a video.
+- Web pages opened as an app count as the browser, never by their address; also in what was recorded before. A web app you installed goes by its own name.
 
-### Settings (omamobile-settings 0.2.0-35)
+### OnePlus 7T (omamobile-device-hotdogb 0.2.5)
 
-- An alarm whose file got damaged still rings, as a plain alarm. Before, its timer was removed and it stayed silent. `mobile-os alarm list` shows it as damaged, with the command that deletes it.
-- Small text in Settings can be read in every theme.
+- The volume keys now change the earpiece volume during a call, up to about 6 dB louder than before. On the loudspeaker
+  they can only make a call quieter for now.
 
-### Phone shell (omamobile-shell 0.2.185-1.20)
+### Lock screen, menus and update sheet (omamobile-omarchy 0.1.66-1.25)
 
-- Screen recording: a red chip with the time in the status bar while it records; a tap on it stops. Record the whole screen or an area you draw, with the phone's sound, your voice, both or none.
-- A recording now ends by itself, and is kept, when the screen goes off, when the phone is locked, after 30 minutes, at 2 GB, or when less than 1 GB is free. Before, a forgotten one ran until the storage was full.
-- The PIN you type on the lock screen is never in a recording: the lock ends it, and shows no pressed key until it has ended. A recording that ends late loses its last seconds.
-- Over a full-screen app, which hides the status bar, a small red dot at the top right says that the screen is recorded.
-- A tile in quick settings does what the tap says, also right after opening. Before, a tap in the first moment could be undone, and the next one did nothing.
-- The Tailscale tile shows "Turning off…" and "Connecting…" long enough to read. Once it is on again, the old "Tailscale is off" notices go.
-- The battery page keeps asking for data use and wake-ups per app when one try fails. Before, it said "not measured" until the page was opened again.
-- Recent apps give the memory of old pictures back: about 40 MB with ten windows.
+- The clipboard page uses the whole width on an upright phone, so more of each entry can be read. The preview beside the list is only there when the phone is held sideways.
 
-## Package versions since v1.2.1
+### Settings (omamobile-settings 0.2.0-39)
 
-- omamobile-omarchy 0.1.66-1.23 -> 0.1.66-1.24  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51360558701 src=parano)
-- omamobile-settings 0.2.0-32 -> 0.2.0-35  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51367049465 src=parano)
-- omamobile-settings-app 0.2.0-32 -> 0.2.0-35  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51367049465 src=parano)
-- omamobile-shell 0.2.185-1.17 -> 0.2.185-1.20  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51367049465 src=parano)
+- New: Settings > What's new. Each feature of the release has one line, with a way to try it. You can mark it good or not good and add a note.
+- New: Alarms, in Settings and as an app of its own. See when each alarm rings, add, change or turn one off, delete it with Undo.
+- New: Settings > Connectivity > DNS server. Automatic as before, or Cloudflare or Google (encrypted where the network allows it) or your own server. Works on mobile data too, and your own devices stay reachable by name over Tailscale.
+- Settings > Apps can stop an app that is running.
+
+### Phone shell (omamobile-shell 0.2.185-1.23)
+
+- Quick settings: a second tap on flashlight, rotation lock, location or NFC right after the first counts. Before, it was ignored while the first was still being carried out.
+- Wi-Fi and Bluetooth pages: a touch beside the box keeps the password, code or name you typed. Before, it closed the box and the text was gone. Cancel and Back still close it.
+- New: Share. On the notice of a screenshot, on each entry of the clipboard page, and in "Open with" of a photo, a video, a PDF or a text file: copy the picture to paste it in a chat, send it to one of your own computers (Tailscale) if Tailscale lets your user send files, or to a device nearby (LocalSend). Nothing is sent before you tap a receiver.
+- Share on a photo or a screenshot can also copy the text in it, and read a QR code. Both happen on the phone. A code is shown first, with the name of the site its link leads to; it opens only when you tap Open link.
+- Location and camera details are removed from photos and videos you share, except for your own devices. The original stays as it is.
+- A sign-in code that comes by SMS is offered to the keyboard for 3 minutes; it shows once the keyboard can show it. Off: Settings > System > Keyboard > Codes from messages.
+- New widget for the home screen: Agent limits. It shows how much of the 5-hour and weekly limits of Claude Code and Codex is used, and when they start over, for the ones you are signed in to on the phone. It is off until you add it and turn it on. Old numbers show their age. The numbers and the look come from Omarchy's Agents panel.
+
+### Keyboard (squeekboard-omamobile 1.43.1-17)
+
+- Swipe from letter to letter to type a word (off until you turn it on).
+- Hold a letter for the number or symbol in its corner. The letter shows above your finger while a key is down, never in password fields.
+- The row above the keys offers an emoji for words such as pizza, and the sign-in code from an SMS that just came in.
+- A row of digits, lower or taller keys, and a one-handed keyboard on the left or right.
+- A tap between two keys types the letter the word goes on with.
+- Each has a switch in Settings > System > Keyboard.
+- Autocorrect also looks at the word before. The row above the keys offers the next word. A word of yours that you typed three times is remembered, on the phone only. Two spaces make a full stop, sliding on the space bar moves the cursor, Backspace held down deletes whole words. The keyboard comes back when you tap the same field after Hide. Each has a switch in Settings > System > Keyboard, and learned words can be deleted there. Word pairs come from Tatoeba (CC BY 2.0 FR).
+- A corrected word can no longer land in another text field when you move on quickly. If the app is too slow to show where you are, the word stays as you typed it.
+- Backspace held down stops when its text field or the keyboard goes away.
+- A correction no longer adds or removes letters when the app is slow to say what is in its text field ("wierdweird", "iI", a lost next word). If the app answers too late, the word stays as you typed it.
+
+## Package versions since v1.2.2
+
+- omamobile-battery-stats 0.4.0-1 -> 0.4.1-1  (CI https://github.com/paranoidsp/omamobile-battery-stats/actions/runs/51378231488 src=para)
+- omamobile-device-hotdogb 0.2.4-1 -> 0.2.5-1  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51376486633 src=parano)
+- omamobile-omarchy 0.1.66-1.24 -> 0.1.66-1.25  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51374202902 src=parano)
+- omamobile-settings 0.2.0-35 -> 0.2.0-39  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51382909693 src=parano)
+- omamobile-settings-app 0.2.0-35 -> 0.2.0-39  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51382909693 src=parano)
+- omamobile-shell 0.2.185-1.20 -> 0.2.185-1.23  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51381936999 src=parano)
+- squeekboard-omamobile 1.43.1-11 -> 1.43.1-17  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51378017595 src=parano)
 
 ## Kernels
 
