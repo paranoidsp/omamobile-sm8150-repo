@@ -76,7 +76,7 @@ HEALTHD = ROOT + "/usr/lib/omamobile/update-health.d"
 CALL_AUDIO = ROOT + "/run/op7t-call/audio.json"
 HOOKS = ROOT + "/usr/share/libalpm/hooks"
 PASSWD = ROOT + "/etc/passwd"
-REQUEST = ".local/state/omarchy/reboot-required"     # in a home: the update sheet then offers a restart
+REQUEST = ".local/state/omarchy/reboot-required"    # in a home: the update sheet then offers a restart
 SETTLE = float(E("SMALL_UPDATES_SETTLE", "30"))
 NET_WAIT = float(E("SMALL_UPDATES_NET_WAIT", "60"))
 MIN_BATTERY = 30
@@ -392,10 +392,17 @@ def broken():
     return out
 
 
+OUR_REQUESTS = {}       # the requests for a restart that our own pacman made
+
+
 def pacman(*args):
     """No time limit: a pacman that is killed halfway leaves worse than one that is slow"""
+    asked = restart_requests()
     r = subprocess.run(["pacman", *args, "--noconfirm"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                        text=True, errors="replace", env=dict(os.environ, OMAMOBILE_SNAPSHOT="off"))   # one was just made
+    for f, which in restart_requests().items():
+        if f not in asked or OUR_REQUESTS.get(f) == asked[f]:     # not there before, or still the one of our last pacman
+            OUR_REQUESTS[f] = which
     say(r.stdout.strip())
     if r.returncode and "unable to lock database" in r.stdout:
         raise Later("pacman is busy")
@@ -436,19 +443,50 @@ def asks_for_more(files):
 
 
 def restart_requests():
-    """The restart markers that are there now, one for each person at most"""
+    """{restart marker that is there now: which one exactly}, one for each person at most"""
     homes = {l.split(":")[5] for l in word(PASSWD).splitlines() if l.count(":") == 6 and l.split(":")[2].isdigit() and 1000 <= int(l.split(":")[2]) < 60000}
-    return {f for f in (os.path.join(ROOT + h, REQUEST) for h in homes) if os.path.lexists(f)}
+    out = {}
+    for f in (os.path.join(ROOT + h, REQUEST) for h in homes):
+        try:
+            st = os.lstat(f)
+        except OSError:
+            continue
+        out[f] = (st.st_ino, st.st_mtime_ns)
+    return out
 
 
 class Services:
-    """The services of packages that change, before and after. `old` and `new` are the package files of both versions."""
+    """The services of packages that change, before and after. `old` and `new` are the package files of both versions.
+    `unsure`: why a restart of the phone may still be needed. Whatever isn't known to be fine goes in there."""
     def __init__(self, old, new):
         old, new = contents(old), contents(new)
         self.old, self.new = units(old), units(new)
-        self.requests = restart_requests()
         self.more = asks_for_more(old | new)
+        self.unsure, self.soft = set(), set()
+        self.remember_now()
+
+    def remember_now(self):
+        """What runs, right before the packages change"""
+        self.unsure = set()
         self.before = {who: self.look(who, self.old | self.new) for who in self.managers()} if self.old | self.new else {}
+        self.blind = set(self.unsure)
+
+    def saved(self):
+        return {"boot": word(BOOT_ID), "unsure": sorted(self.blind),
+                "units": {who: {u: {k: p.get(k, "") for k in ("LoadState", "ActiveState")} for u, p in got.items()} for who, got in self.before.items()}}
+
+    def restore(self, was):
+        """The tool was killed, the phone wasn't restarted: how it was before is what was saved. But what the owner may have
+        stopped since stays so (a crashed one says "failed")."""
+        now, self.before = self.before, was["units"]
+        self.blind |= set(was["unsure"])
+        for who, got in self.before.items():
+            for u, then in got.items():
+                scope = "system" if who == "system" else "user"
+                p = now.get(who, {}).get(u, {})
+                if then["ActiveState"] == "active" and p.get("ActiveState") == "inactive" and {(scope, u)} <= self.old & self.new:
+                    then["ActiveState"] = "inactive"
+                    self.blind.add(u + " was stopped, or ended")
 
     @staticmethod
     def managers():
@@ -464,7 +502,10 @@ class Services:
             return {}
         rc, out, _ = self.ctl(who, "show", "--property=" + ",".join(PROPS), "--", *names)
         got = [dict(l.split("=", 1) for l in b.splitlines() if "=" in l) for b in out.strip().split("\n\n")]
-        return dict(zip(names, got)) if not rc and len(got) == len(names) else {}
+        if rc or len(got) != len(names):
+            self.unsure.add("systemd (%s) doesn't answer" % who)
+            return {}
+        return dict(zip(names, got))
 
     def look(self, who, which):
         got = self.show(who, {u for scope, u in which if (scope == "system") == (who == "system")})
@@ -476,41 +517,58 @@ class Services:
                               for t in p["by"])
         return got
 
-    def switch(self, now, was, bring=lambda unit: False):
+    def switch(self, now, was, bring, again=False):
         """The files are those of `now`: stop what is gone, restart what ran before, run again what runs once at a start, and
         start what bring() says. Returns {(who, unit)} that has to run."""
-        must = set()
+        must, self.unsure, self.soft = set(), set(self.blind), set()
+        here = self.managers()
+        if any(scope == "user" for scope, _ in now | was) and set(here) - set(self.before):
+            self.unsure.add("someone logged in meanwhile")
         for who in self.before:
-            if who not in self.managers():
+            if who not in here:        # logged out: the next login takes the new files
                 continue
-            self.ctl(who, "daemon-reload")
             mine = "system" if who == "system" else "user"
+            if not any(scope == mine for scope, _ in now | was):
+                continue
+            if self.ctl(who, "daemon-reload")[0]:
+                self.unsure.add("systemd (%s) didn't read its files again" % who)
             for u, p in sorted(self.look(who, was - now).items()):
-                if p.get("ActiveState") not in ("inactive", "failed"):
-                    self.ctl(who, "stop", "--", u, timeout=120)
+                if p.get("ActiveState") not in ("inactive", "failed") and self.ctl(who, "stop", "--", u, timeout=120)[0]:
+                    self.unsure.add(u + " didn't stop")
             got = self.look(who, now)
             for u in sorted(u for scope, u in now if scope == mine):
                 p, then = got.get(u, {}), self.before[who].get(u, {})
-                ran = then.get("ActiveState") == "active"
+                state, ran = p.get("ActiveState"), then.get("ActiveState") == "active"
                 if p.get("LoadState") == "masked":     # switched off for good
                     continue
                 if p.get("LoadState") != "loaded":     # systemd can't read it
                     if ran or p and then.get("LoadState") != p["LoadState"]:
                         must.add((who, u))
+                    else:
+                        self.unsure.add(u + " can't be read")
                     continue
                 new = p["wanted"] and bring((mine, u))
                 if p.get("Type") == "oneshot":
                     # it does something at each start and is done: what a restart would do. One that is at it finishes.
-                    how = "start" if p["wanted"] and p.get("ActiveState") in ("inactive", "failed") else None
+                    # "active" is one with RemainAfterExit, from what the version before did
+                    how = "restart" if state == "active" else "start" if p["wanted"] and state in ("inactive", "failed") else None
                     counts = then.get("ActiveState") != "failed"
                 else:
                     how = "restart" if ran or then.get("ActiveState") in ("activating", "reloading") else "start" if new else None
                     counts = ran or new                # one that kept crashing before may go on doing so
                 if how:
+                    if again:      # a crash loop may have used up its starts
+                        self.ctl(who, "reset-failed", "--", u)
                     rc, _, err = self.ctl(who, how, "--no-block", "--", u)
                     say("%s %s%s" % (how, u, ": " + err.strip()[-160:] if rc else ""))
-                    if counts:
-                        must.add((who, u))
+                    if rc:
+                        self.unsure.add("%s: no %s" % (u, how))
+                    (must if counts else self.soft).add((who, u))
+                elif state != "inactive":              # crashed and left so, or still at it
+                    if p["wanted"] or state != "failed":
+                        self.unsure.add("%s is %s" % (u, state))
+                elif p["wanted"] and self.skipped(p):  # its condition may be another one now
+                    self.unsure.add(u + " didn't start by its own condition")
         return must
 
     def forward(self):
@@ -518,38 +576,49 @@ class Services:
 
     def back(self, starting=False):
         """`starting`: the phone is starting up, so whatever belongs to a start has to come, also what was half there"""
-        return self.switch(self.old, self.new, lambda unit: starting)
+        return self.switch(self.old, self.new, lambda unit: starting, again=True)
+
+    @staticmethod
+    def skipped(p):
+        """Its own condition says: not here. A unit nobody has tried to start also has "no", but no time"""
+        return p.get("ActiveState") == "inactive" and p.get("ConditionResult") == "no" and p.get("ConditionTimestampMonotonic", "0") != "0"
 
     def not_running(self, must):
+        """What had to run and doesn't. What can't be told yet, or wasn't bound to run, goes to `unsure`"""
         end = time.monotonic() + SLOW_START
         while True:
-            bad, slow = set(), False
-            for who in {w for w, _ in must} & set(self.managers()):
-                mine = {u for w, u in must if w == who}
+            bad, doubt, slow = set(), set(), False
+            for who in {w for w, _ in must | self.soft} & set(self.managers()):
+                mine = {u for w, u in must | self.soft if w == who}
                 got = self.show(who, mine)
                 for u in mine:
                     p = got.get(u, {})
                     state, once = p.get("ActiveState"), p.get("Type") == "oneshot"
-                    slow |= not once and (state in ("activating", "deactivating") or p.get("Job", "") not in ("", "0"))
-                    # its own condition says: not here. A unit nobody has tried to start also has "no", but no time
-                    skipped = state == "inactive" and p.get("ConditionResult") == "no" and p.get("ConditionTimestampMonotonic", "0") != "0"
+                    waits = state in ("activating", "deactivating", "reloading") or p.get("Job", "") not in ("", "0")
+                    if waits:          # what is seen may still be the version before
+                        doubt.add(u + " isn't done starting")
+                    slow |= waits and not once and (who, u) in must
                     if once:
                         ok = state != "failed" and p.get("Result") == "success"
                     else:
                         ok = (state == "active" and p.get("NRestarts", "0") in ("", "0")
-                              or skipped and self.before[who].get(u, {}).get("ActiveState") != "active")
+                              or self.skipped(p) and self.before[who].get(u, {}).get("ActiveState") != "active")
                     if not ok or p.get("LoadState") != "loaded":     # its old process may still be there
-                        bad.add("%s%s doesn't run" % ("" if who == "system" else "user ", u))
-            if not bad or not slow or time.monotonic() >= end:
+                        (bad if (who, u) in must else doubt).add("%s%s doesn't run" % ("" if who == "system" else "user ", u))
+            if not slow or time.monotonic() >= end:
+                self.unsure |= doubt
                 return bad
             time.sleep(min(1, SLOW_START))
 
     def no_restart_needed(self):
-        """Takes back the request for a restart this install made, and only that one"""
-        if self.more:
-            say("something else in it needs a restart of the phone: the request stays")
+        """Takes back the request for a restart that our own pacman made, and only that very one. In doubt it stays: a needless
+        question is harmless, a missing one isn't."""
+        if self.more or self.unsure:
+            say("the request stays: " + ", ".join(["something else in it needs a restart of the phone"] * self.more + sorted(self.unsure)))
             return
-        for f in restart_requests() - self.requests:
+        for f, which in restart_requests().items():
+            if OUR_REQUESTS.get(f) != which:
+                continue
             try:
                 os.unlink(f)
             except OSError as e:
@@ -629,9 +698,12 @@ def recover(starting=False):
     fresh = [n for n, p in names.items() if not p["old"]]
     try:
         services = Services(old, new)
+        if (r.get("before") or {}).get("boot") == word(BOOT_ID) != "":
+            services.restore(r["before"])
     except Later as e:                 # the packages come first; what can't be read has no services to look after
         say(str(e))
         services = Services([], [])
+        services.blind.add("its services aren't known")
     # the new version once in full, so that pacman knows every file it left; then the way back from there. Without its install
     # script, which may be what hung.
     if new:
@@ -642,11 +714,19 @@ def recover(starting=False):
         pacman("-R", *fresh)
     have = now()
     result = "undone" if all(have.get(n) == p["old"] for n, p in names.items()) else "NOT undone"
-    services.back(starting)     # whether they run is not waited for here: the desktop is waiting for this
+    must, dead = services.back(starting), set()
+    if starting:                # whether they run is not waited for here: the desktop is waiting for this
+        services.unsure |= {u + " wasn't checked" for _, u in must | services.soft}
+    else:
+        if must | services.soft:
+            time.sleep(SETTLE)
+        dead = services.not_running(must)
+        if dead:
+            result = "NOT undone"
     if result == "undone":
         services.no_restart_needed()
     remember("%s %s" % (p["name"], p["new"]) for p in r["packages"])
-    note(result, r["snapshot"], "cut off", [{k: p[k] for k in ("name", "old", "new", "what")} for p in r["packages"]])
+    note(result, r["snapshot"], ", ".join(["cut off"] + ["after going back: " + u for u in sorted(dead)]), [{k: p[k] for k in ("name", "old", "new", "what")} for p in r["packages"]])
     through()
     say(result)
 
@@ -663,7 +743,8 @@ def install(take, files, back, have):
         shutil.copy(f, KEEP)
     os.sync()
     packages = [{"name": p["name"], "old": have.get(p["name"]), "new": p["version"], "what": p.get("what", "")} for p in take]
-    save(RUNNING, {"snapshot": snap, "packages": [dict(p, new_file=os.path.basename(f), old_file=os.path.basename(back.get(p["name"], "")))
+    services.remember_now()     # not earlier: the owner may stop one while the snapshot is made
+    save(RUNNING, {"snapshot": snap, "before": services.saved(), "packages": [dict(p, new_file=os.path.basename(f), old_file=os.path.basename(back.get(p["name"], "")))
                                                   for p, f in zip(packages, files)]})
     os.sync()
     try:
@@ -687,7 +768,7 @@ def install(take, files, back, have):
         now = installed()
         result = "undone" if all(now.get(n) == have.get(n) for n in names) else "NOT undone"
         must = services.back()
-        if must:
+        if must | services.soft:
             time.sleep(SETTLE)
         dead = services.not_running(must)
         if dead:
