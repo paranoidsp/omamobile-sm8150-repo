@@ -1,5 +1,9 @@
 # Changelog: squeekboard-omamobile
 
+## 1.43.1-12
+
+- A correction no longer adds or removes letters when the app is slow to say what is in its text field ("wierdweird", "iI", a lost next word). If the app answers too late, the word stays as you typed it.
+
 ## 1.43.1-11
 
 - Autocorrect changes a word only when it is almost certainly a slip. Names, technical words and British spelling are left alone; other guesses are offered in the suggestion row.
