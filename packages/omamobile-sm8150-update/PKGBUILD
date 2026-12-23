@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Update the phone, check it after the reboot, keep the update or roll it back on its own.
 pkgname=omamobile-sm8150-update
-pkgver=0.5.0
+pkgver=0.6.0
 pkgrel=1
 pkgdesc="Snapshot, update, reboot, health check, then keep or roll back unattended"
 arch=(any)
