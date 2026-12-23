@@ -1,0 +1,413 @@
+A tap on a word in the text offers what it was meant to be
+
+diff --git a/src/autocorrect/engine.rs b/src/autocorrect/engine.rs
+index dd9ded4..66d5df5 100644
+--- a/src/autocorrect/engine.rs
++++ b/src/autocorrect/engine.rs
+@@ -425,6 +425,8 @@ pub enum Pick {
+     Next(String),
+     /// A sign-in code from an SMS; typed by submission.rs, never seen by the tracker
+     Code(crate::sms_code::Code),
++    /// Replace all of a word in the text that was tapped, nothing added
++    Whole(String),
+     /// Replace the current word with its picture
+     Emoji(&'static str),
+ }
+@@ -433,7 +435,7 @@ impl Pick {
+     pub fn label(&self) -> String {
+         match self {
+             Pick::Verbatim(w) | Pick::Undo(w) => format!("\u{201c}{}\u{201d}", w),
+-            Pick::Word(w) | Pick::Next(w) => w.clone(),
++            Pick::Word(w) | Pick::Next(w) | Pick::Whole(w) => w.clone(),
+             Pick::Rescue(w) => w.trim_end().to_string(),
+             Pick::Code(c) => c.label(),
+             Pick::Emoji(e) => e.to_string(),
+@@ -824,6 +826,17 @@ impl Engine {
+             .collect()
+     }
+ 
++    /// What a finished word may have been meant to be, the likeliest first
++    pub fn instead_of(&self, word: &str, ctx: &Context) -> Vec<String> {
++        let mut all: Vec<String> = self.correction(word, ctx).into_iter().collect();
++        all.extend(contractions::other_form(word));
++        all.extend(self.fitting(word, ctx).into_iter().map(|(w, ..)| apply_case(word, &w)));
++        let mut out: Vec<String> = Vec::new();
++        for w in all { if w != word && !out.contains(&w) { out.push(w); } }
++        out.truncate(3);
++        out
++    }
++
+     /// The strip for the word being typed
+     pub fn strip(&self, word: &str, ctx: &Context, autocorrect: bool) -> Strip {
+         if word.is_empty() { return [None, None, None]; }
+diff --git a/src/autocorrect/mod.rs b/src/autocorrect/mod.rs
+index 9a0d86b..4e635c7 100644
+--- a/src/autocorrect/mod.rs
++++ b/src/autocorrect/mod.rs
+@@ -12,6 +12,7 @@ pub mod habits;
+ pub mod hunspell;
+ pub mod pairs;
+ pub mod thumb;
++pub mod tapped;
+ pub mod tracker;
+ 
+ use std::path::PathBuf;
+diff --git b/src/autocorrect/tapped.rs b/src/autocorrect/tapped.rs
+new file mode 100644
+index 0000000..f1ff6aa
+--- /dev/null
++++ b/src/autocorrect/tapped.rs
+@@ -0,0 +1,94 @@
++/*! A word already in the text that the owner tapped: the strip offers what it
++ * may have been meant to be, and a tap there replaces all of it.
++ *
++ * Only where text follows the cursor. At the end of the text the word is the
++ * one being typed, and the tracker has it.
++ */
++
++use super::engine::{is_word_char, Context, Engine, Pick, Strip};
++
++#[derive(Clone, Debug, PartialEq)]
++pub struct Tapped {
++    /// All the text the app told of, before and after the cursor
++    left: String,
++    right: String,
++    /// How much of the word stands on either side of the cursor, in bytes
++    pub before: usize,
++    pub after: usize,
++}
++
++impl Tapped {
++    pub fn new(left: &str, right: &str) -> Option<Tapped> {
++        if right.is_empty() { return None; }
++        let before = left.len() - left.trim_end_matches(is_word_char).len();
++        let after = right.len() - right.trim_start_matches(is_word_char).len();
++        let t = Tapped { left: left.into(), right: right.into(), before, after };
++        // (a part of an address, a path or a number is no word)
++        let alone = |c: Option<char>| c.map(|c| c.is_whitespace() || ".,!?;:()\"\u{201c}\u{201d}-".contains(c)).unwrap_or(true);
++        let around = (left[..left.len() - before].chars().last(), right[after..].chars().next());
++        let joined = |c: Option<char>, next: Option<char>| matches!(c, Some('.' | ':' | '-')) && next.map(|n| !n.is_whitespace()).unwrap_or(false);
++        let mut rest = right[after..].chars();
++        let (r0, r1) = (rest.next(), rest.next());
++        let mut back = left[..left.len() - before].chars().rev();
++        let (l0, l1) = (back.next(), back.next());
++        let ok = t.word().chars().count() >= 2 && alone(around.0) && alone(around.1) && !joined(r0, r1) && !joined(l0, l1);
++        if ok { Some(t) } else { None }
++    }
++
++    pub fn word(&self) -> String { format!("{}{}", &self.left[self.left.len() - self.before..], &self.right[..self.after]) }
++
++    /// Is this still what the app shows?
++    pub fn stands(&self, left: &str, right: &str) -> bool { self.left == left && self.right == right }
++
++    pub fn strip(&self, engine: &Engine) -> Strip {
++        let word = self.word();
++        let text = &self.left[..self.left.len() - self.before];
++        let ctx = Context { before: Some(text), prev: super::pairs::previous(text), ..Context::bare(&word) };
++        let mut w = engine.instead_of(&word, &ctx).into_iter().map(Pick::Whole);
++        let best = w.next();
++        [w.next(), best, w.next()]
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn the_word_under_the_cursor() {
++        let t = Tapped::new("ok so wie", "rd one").unwrap();
++        assert_eq!((t.word().as_str(), t.before, t.after), ("wierd", 3, 2));
++        assert_eq!(Tapped::new("ok so ", "wierd one").unwrap().after, 5, "right before it");
++        assert_eq!(Tapped::new("ok so wierd", " one").unwrap().before, 5, "right after it");
++        assert_eq!(Tapped::new("ok so wierd", ""), None, "still being typed");
++        assert_eq!(Tapped::new("ok ", " so"), None, "between two spaces");
++        assert_eq!(Tapped::new("so I", " am"), None, "a single letter");
++        assert!(Tapped::new("so wie", "rd.").is_some());
++        assert!(Tapped::new("do", "nt, ok").is_some());
++    }
++
++    #[test]
++    fn not_in_an_address() {
++        assert_eq!(Tapped::new("see exam", "ple.org now"), None);
++        assert_eq!(Tapped::new("see example.or", "g now"), None);
++        assert_eq!(Tapped::new("me@exam", "ple now"), None);
++        assert_eq!(Tapped::new("/usr/lo", "cal/bin"), None);
++    }
++
++    #[test]
++    fn only_while_the_text_is_the_same() {
++        let t = Tapped::new("ok wie", "rd one").unwrap();
++        assert!(t.stands("ok wie", "rd one"));
++        assert!(!t.stands("ok wi", "erd one"), "the cursor moved");
++        assert!(!t.stands("", ""), "another box");
++    }
++
++    #[test]
++    fn offers_the_right_word_first() {
++        let e = Engine::new(super::super::engine::Lexicon::parse("weird 200000\nwired 90000\nthe 9000000\n"), None, super::super::engine::Personal::load(None));
++        let s = Tapped::new("ok so wie", "rd one").unwrap().strip(&e);
++        assert_eq!(s[1], Some(Pick::Whole("weird".into())));
++        assert_eq!(Tapped::new("Wie", "rd one").unwrap().strip(&e)[1], Some(Pick::Whole("Weird".into())));
++        assert!(!s.iter().flatten().any(|p| *p == Pick::Whole("wierd".into())), "not the word itself");
++    }
++}
+diff --git a/src/autocorrect/tracker.rs b/src/autocorrect/tracker.rs
+index ca62023..63fab6f 100644
+--- a/src/autocorrect/tracker.rs
++++ b/src/autocorrect/tracker.rs
+@@ -871,7 +871,7 @@ impl Tracker {
+     pub fn pick(&mut self, pick: &Pick, engine: &mut Engine) -> Option<Edit> {
+         match pick {
+             Pick::Undo(_) => self.on_erase(engine),
+-            Pick::Code(_) => None,
++            Pick::Code(_) | Pick::Whole(_) => None,      // submission.rs sends these
+             Pick::Rescue(w) => {
+                 self.word.clear();
+                 self.token.clear();
+diff --git a/src/imservice.rs b/src/imservice.rs
+index ecdc3c2..00c9e88 100644
+--- a/src/imservice.rs
++++ b/src/imservice.rs
+@@ -166,11 +166,17 @@ pub mod c {
+             imservice.answers.report(&String::from_utf8_lossy(&p.surrounding_text.as_bytes()[..cursor]));
+         }
+         let tapped = imservice.pending.tapped_since(&imservice.current, std::mem::take(&mut imservice.enabled_again));
++        // the first a field tells of its text: the tap that gave it the focus
++        // may have been on a word
++        let first_text = imservice.pending.surrounding_known && (other_field || !imservice.current.surrounding_known);
+         imservice.current = imservice.pending.clone();
+         imservice.serial += Wrapping(1u32);
+         imservice.send_event();
+         if focus_moved { crate::sms_code::field_changed(); }
++        if focus_moved && imservice.current.active { crate::submission::field_focused(); }
++        if first_text { crate::submission::text_tapped(); }
+         if tapped {
++            crate::submission::text_tapped();
+             imservice.sender.send(Event::Visibility(state::visibility::Event::FieldTapped))
+                 .or_warn(&mut logging::Print, logging::Problem::Warning, "Can't send to state manager");
+         }
+@@ -691,6 +697,14 @@ impl IMService {
+         if self.current.surrounding_known { Some(String::from_utf8_lossy(self.current.surrounding_text.as_bytes()).into_owned()) } else { None }
+     }
+ 
++    /// The app's text before and after the cursor
++    pub fn text_both_sides(&self) -> Option<(String, String)> {
++        let before = self.raw_text_before_cursor()?;
++        let all = std::str::from_utf8(self.current.surrounding_text.as_bytes()).ok()?;
++        let after = all.get(before.len()..)?.to_string();
++        Some((before, after))
++    }
++
+     /// How many bytes `text` takes before the cursor in the app's own text,
+     /// if that is what stands there
+     pub fn bytes_before_cursor(&self, text: &str) -> Option<u32> { tail_bytes(&self.raw_text_before_cursor()?, text) }
+diff --git a/src/sms_code.rs b/src/sms_code.rs
+index e79c7db..eeab0f4 100644
+--- a/src/sms_code.rs
++++ b/src/sms_code.rs
+@@ -156,7 +156,7 @@ thread_local! {
+     static KEYBOARD: RefCell<Option<Rc<RefCell<Submission>>>> = const { RefCell::new(None) };
+ }
+ 
+-fn keyboard() -> Option<Rc<RefCell<Submission>>> { KEYBOARD.with(|k| k.borrow().clone()) }
++pub(crate) fn keyboard() -> Option<Rc<RefCell<Submission>>> { KEYBOARD.with(|k| k.borrow().clone()) }
+ 
+ /// Another field has the focus, or none: look once the events are handled
+ pub fn field_changed() {
+diff --git a/src/submission.rs b/src/submission.rs
+index 91ba07f..7e1463d 100644
+--- a/src/submission.rs
++++ b/src/submission.rs
+@@ -31,6 +31,7 @@ use crate::vkeyboard;
+ use crate::vkeyboard::VirtualKeyboard;
+ use crate::autocorrect;
+ use crate::autocorrect::engine::{Engine, Pick, Strip};
++use crate::autocorrect::tapped::Tapped;
+ use crate::autocorrect::tracker::{Edit, Expected, Tracker, whole_word_before};
+ 
+ // traits
+@@ -122,6 +123,8 @@ struct AutoCorrect {
+     /// This field answers a commit with the text from before it (Chromium 159)
+     late_reports: bool,
+     strip: Strip,
++    /// A word in the text that was tapped, and its field
++    tapped: Option<(u32, Tapped)>,
+     settings: Option<gio::Settings>,
+     /// Swipe typing's word index, built when it is first wanted
+     swiper: Option<crate::swipe::Swiper>,
+@@ -149,6 +152,7 @@ impl AutoCorrect {
+             last_commit: None,
+             late_reports: false,
+             strip: [None, None, None],
++            tapped: None,
+             settings,
+             swiper: None,
+         })
+@@ -267,7 +271,11 @@ impl AutoCorrect {
+         let strip = match imservice {
+             Some(im) => {
+                 let (ac, sugg) = self.wanted(im);
+-                if sugg {
++                let here = |f: u32, t: &Tapped| f == im.activations() && im.text_both_sides().map(|(l, r)| t.stands(&l, &r)).unwrap_or(false);
++                if !self.tapped.as_ref().map(|(f, t)| here(*f, t)).unwrap_or(false) { self.tapped = None; }
++                if let (true, Some((_, t))) = (sugg, &self.tapped) {
++                    t.strip(&self.engine)
++                } else if sugg {
+                     self.tracker.next_words = self.prose_field(im) && self.setting("next-word");
+                     self.tracker.emoji = self.prose_field(im) && self.setting("emoji-suggestions");
+                     let before = im.text_before_cursor();
+@@ -334,6 +342,10 @@ pub struct Submission {
+     last_time: Timestamp,
+     /// The same moment on our clock: a tap on the strip has no event time
+     last_key: std::time::Instant,
++    /// When a text field last got the focus
++    focus_since: std::time::Instant,
++    /// an ask_for_cursor() timer is running
++    asking: bool,
+     /// The key or strip tap at hand came after a pause
+     paused: bool,
+     /// Where on its key the next press landed (layout.rs)
+@@ -614,6 +626,50 @@ fn ends_with_part_of(text: &str, word: &str) -> bool {
+ 
+ /// Polls a held commit from the glib main loop until it goes out.
+ /// Call after any entry that may have held one, once the borrow is released.
++/// This soon after a key a moved cursor is the key's doing
++const TAP_AFTER: std::time::Duration = std::time::Duration::from_millis(300);
++/// How often, and how long after the last key or focus, an app that does not
++/// tell is asked where its cursor is
++const ASK_CURSOR_MS: u64 = 450;
++const ASK_FOR: std::time::Duration = std::time::Duration::from_secs(60);
++
++/// The cursor of the field in focus moved without a key of ours (imservice).
++/// Looked at once the events are handled.
++pub fn text_tapped() {
++    if crate::sms_code::keyboard().is_none() { return; }
++    glib::source::idle_add_local_full(glib::Priority::DEFAULT, || {
++        if let Some(k) = crate::sms_code::keyboard() { if let Ok(mut s) = k.try_borrow_mut() { s.look_at_tap(); } }
++        glib::ControlFlow::Break
++    });
++}
++
++/// A text field got the focus (imservice)
++pub fn field_focused() {
++    if crate::sms_code::keyboard().is_none() { return; }
++    glib::source::idle_add_local_full(glib::Priority::DEFAULT, || {
++        if let Some(k) = crate::sms_code::keyboard() {
++            if let Ok(mut s) = k.try_borrow_mut() { s.focus_since = std::time::Instant::now(); }
++            watch_cursor(&k);
++        }
++        glib::ControlFlow::Break
++    });
++}
++
++fn watch_cursor(submission: &std::rc::Rc<std::cell::RefCell<Submission>>) {
++    match submission.try_borrow_mut() {
++        Ok(mut s) if !s.asking => s.asking = true,
++        _ => return,
++    }
++    let submission = submission.clone();
++    glib::timeout_add_local(std::time::Duration::from_millis(ASK_CURSOR_MS), move || {
++        let more = match submission.try_borrow_mut() {
++            Ok(mut s) => { s.asking = s.ask_for_cursor(); s.asking },
++            Err(_) => true,
++        };
++        if more { glib::ControlFlow::Continue } else { glib::ControlFlow::Break }
++    });
++}
++
+ pub fn watch_held(submission: &std::rc::Rc<std::cell::RefCell<Submission>>) {
+     {
+         let mut s = match submission.try_borrow_mut() { Ok(s) => s, Err(_) => return };
+@@ -745,6 +801,7 @@ pub struct WatchHeldOnDrop(pub std::rc::Rc<std::cell::RefCell<Submission>>);
+ impl Drop for WatchHeldOnDrop {
+     fn drop(&mut self) {
+         watch_held(&self.0);
++        watch_cursor(&self.0);
+         watch_erase(&self.0);
+         watch_letter(&self.0);
+         crate::comma_menu::watch(&self.0);
+@@ -792,6 +849,8 @@ impl Submission {
+             erase_keycode: None,
+             last_time: Timestamp(0),
+             last_key: std::time::Instant::now(),
++            focus_since: std::time::Instant::now(),
++            asking: false,
+             paused: false,
+             tap: None,
+             autocorrect: if cfg!(test) { None } else { AutoCorrect::load() },
+@@ -1268,6 +1327,7 @@ impl Submission {
+             None => return false,
+         };
+         if let Pick::Code(code) = &pick { self.type_code(code); return false; }
++        if let Pick::Whole(word) = &pick { self.replace_tapped(word); return false; }
+         // the owner may have gone elsewhere in the text since the strip was
+         // drawn: then it shows the wrong word, draw it again
+         let was = (ac.tracker.word().to_string(), ac.tracker.can_undo());
+@@ -1286,6 +1346,58 @@ impl Submission {
+         self.held_pick.is_some()
+     }
+ 
++    /// The cursor was put somewhere else, or a field with text in it got the
++    /// focus. In the middle of a word the strip offers what it may have been
++    /// meant to be.
++    fn look_at_tap(&mut self) {
++        if self.waiting.is_some() || self.pending.is_held() || self.parked.is_some() || self.last_key.elapsed() < TAP_AFTER { return; }
++        let (ac, im) = match (&mut self.autocorrect, &self.imservice) {
++            (Some(ac), Some(im)) if ac.prose_field(im) => (ac, im),
++            _ => return,
++        };
++        let tapped = im.text_both_sides().and_then(|(l, r)| Tapped::new(&l, &r)).map(|t| (im.activations(), t));
++        if tapped.is_none() && ac.tapped.is_none() { return; }
++        ac.sync(im, None);
++        ac.tapped = tapped;
++        self.autocorrect_update_strip();
++    }
++
++    /// The word under the cursor gives way as a whole, in one edit. Only while
++    /// the app still shows the text the offer was made for.
++    fn replace_tapped(&mut self, word: &str) {
++        let (ac, im) = match (&mut self.autocorrect, &mut self.imservice) {
++            (Some(ac), Some(im)) if ac.prose_field(im) => (ac, im),
++            _ => return,
++        };
++        let there = ac.tapped.take().filter(|(f, t)| *f == im.activations() && im.text_both_sides().map(|(l, r)| t.stands(&l, &r)).unwrap_or(false));
++        if let (Some((_, t)), Ok(text)) = (there, CString::new(word)) {
++            let _ = im.delete_surrounding_text(t.before as u32, t.after as u32)
++                .and_then(|()| im.commit_string(&text))
++                .and_then(|()| im.commit());
++            // (as after a moved cursor: the next key looks at the app's text)
++            ac.note_text(im.serial(), None);
++            ac.replaced = true;
++            ac.tracker.reset();
++            self.last_key = std::time::Instant::now();
++        }
++        self.autocorrect_update_strip();
++    }
++
++    /// Chromium does not tell when a tap moves its cursor, so it is asked now
++    /// and then: only near the owner's last key or a new focus, and only where
++    /// words are offered. False: enough for now.
++    fn ask_for_cursor(&mut self) -> bool {
++        let busy = self.waiting.is_some() || self.pending.is_held() || self.held_pick.is_some() || self.last_key.elapsed() < TAP_AFTER;
++        if self.last_key.elapsed() > ASK_FOR && self.focus_since.elapsed() > ASK_FOR { return false; }
++        match (&self.autocorrect, &mut self.imservice) {
++            (Some(ac), Some(im)) if ac.prose_field(im) && ac.wanted(im).1 && !im.answers_at_once() => {
++                if !busy { let _ = im.commit(); }
++                true
++            },
++            _ => false,
++        }
++    }
++
+     /// Is an edit waiting whose key went out ahead of it?
+     fn follows_a_key(&self) -> bool { self.waiting.as_ref().map(|w| w.first != First::Nothing).unwrap_or(false) }
+ 
+@@ -1409,6 +1521,7 @@ impl Submission {
+         // another key while BackSpace or a letter is down: that one is not held
+         self.erasing = None;
+         self.symbol_shown = None;
++        if let Some(ac) = &mut self.autocorrect { ac.tapped = None; }
+         self.held_letter = match &data {
+             SubmitData::Text(t) if !mods_are_on => t.to_str().ok()
+                 .filter(|t| symbol_when_held(t).is_some() && self.holds_symbols())
