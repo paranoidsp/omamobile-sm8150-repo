@@ -1,5 +1,9 @@
 # Changelog: squeekboard-omamobile
 
+## 1.43.1-11.1 (test package, not for release)
+
+- Corrections and suggestion taps work again in Qt apps when the text is longer than its one-line box.
+
 ## 1.43.1-11
 
 - Autocorrect changes a word only when it is almost certainly a slip. Names, technical words and British spelling are left alone; other guesses are offered in the suggestion row.
