@@ -3,6 +3,10 @@
 What changes for someone using the phone, newest first. A version is what `pacman -Q` shows (without the
 final `-1`). Features raise the middle number, fixes the last.
 
+## 0.7.0 (unreleased)
+
+- An update that loses the phone's own changes to Omarchy (the lock screen's number pad and swipe pattern, for example) is undone by itself, like any other bad update. Before, a message said so and the lock stayed without them.
+
 ## 0.6.0 (unreleased)
 
 - Small updates that bring a background service (the battery recorder, the app launchers) no longer ask for a restart of the phone. The service is restarted right away and checked; if it doesn't run, the update is undone. A service you stopped or switched off stays so.
