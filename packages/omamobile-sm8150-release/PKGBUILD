@@ -5,7 +5,7 @@
 # (0.5.1-rc1 -> 0.5.1rc1, which vercmp orders before 0.5.1). It pins nothing: drift is reported, not refused.
 pkgname=omamobile-sm8150-release
 pkgver=$(sed -n 's/^version = "\(.*\)"/\1/p' "${startdir:-.}/release.toml" | head -1 | tr -d '-')
-pkgrel=2
+pkgrel=1
 pkgdesc="System release marker for OnePlus 7/7T omamobile (mobile-os): /etc/omamobile-release, manifest, notes, drift check"
 arch=(any)
 url="https://github.com/paranoidsp/omamobile-sm8150-repo"
