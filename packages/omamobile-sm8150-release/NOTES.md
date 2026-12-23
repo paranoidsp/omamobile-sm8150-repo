@@ -1,124 +1,183 @@
-# v0.5.6
+# v0.5.7
 
-Status: released. Created 2026-12-22T12:55:53+05:30.
-Reference: op7t: saved pacman -Q (op7t.pacman-q).
+Status: released. Created 2026-12-23T06:09:26+05:30.
+Reference: op7: pacman -Q over ssh.
 
-Cut from the **7T** with the OP7's own packages merged. Both phones passed their selftest with 0 FAIL on this set (2026-12-22).
+## What changed
 
-- **Sleep and the modem (7T):**
-  - ModemManager no longer crashes when the phone goes to sleep, and VoLTE stays registered across sleep.
-  - The modem no longer wakes the phone every few seconds. In a short test the 7T was asleep 53-55% of the time, up from 12-17%.
-  - An incoming text, an incoming call and the power key each woke the sleeping 7T in a live test with KV. Auto-sleep is still off by default.
-- **Bluetooth:** if Bluetooth hangs at boot, the phone reboots once by itself.
-- **Keyboard:**
-  - Autocorrect no longer uses a word the app has already cleared, and leaves "ok", "lol", "btw" and similar words alone.
-  - Picking a suggestion works in Chromium. Corrected words no longer run together in Qt apps.
-  - The suggestion strip stays empty on the lock screen.
-- **Settings:** the "Going back..." banner clears when a change is undone, the switch shows the real state, `--page` opens the right page, and mobile data is hidden without a SIM.
-- **Bubble:** Ask Claude shows progress, has a Stop button and gives up after 90 s. Dictated text offers a choice of what to do with it. Dragging the bubble to the bottom dismisses it; a long press doesn't.
-- **Updates:**
-  - Full updates work again: aquamarine and mesa are rebuilt for the new display library.
-  - An update that loses the GPU driver is rolled back.
-  - Downloads stop waiting on signature files that don't exist.
-- **Logs:** the journal is capped at 300 MB and systemd logs at its normal level. Debug logging comes back with one file; both phones get it by default in the next release.
-- **Wi-Fi:** a MAC address that stays the same across reboots, unless the network profile sets its own.
+Tested on the **OnePlus 7** with this set, installed through the normal update path. The 7T gets the same set after it.
 
-Kernels as found on the phones: the OP7 runs r17 and the 7T runs r16, both written by hand with the phone's Bluetooth address filled in. The packaged kernel is r15, which gives the 7T its sound card on every boot (20 of 20). r16 and later fix the 7T's mic going silent after a USB-C plug.
+- **Storage (kernel r20):** the OnePlus 7's storage runs at a speed where it no longer makes errors. Before, a full check of the disk could hang the phone. Two ways the
+  storage could hang are fixed on both phones; those two fixes come from the mainline kernel and could not be provoked in a test.
+- **Password:** Settings > Lock & Security > Change password. A swipe pattern is still there after a restart.
+- **Keyboard:** it corrects a word only when it is almost sure, adds the apostrophe in words like "dont", and no longer leaves two spaces after a suggestion.
+- **Charging:** Settings > Power & Battery > Stop charging at, with "Charge to 100 % once" for before a trip. Off until you set it.
+- **Heat (7T):** charging slows down from 43 °C and stops at 45 °C until 42 °C. Tested with simulated temperatures, not with a hot battery.
+- **Battery page:** the charge over a day, a week, a month or a year, how long it will last, and which apps used it. History is kept for a year.
+- **Mobile data** reconnects by itself when the network ends the session.
+- **Modem:** if it crashes, the phone restarts once by itself to bring calls and data back.
+- **Settings** opens much faster. Fonts are picked from a preview.
+- **Bubble:** left alone, it shrinks to a thin pill at the edge of the screen.
+- **Updates:** updates from the phone now also bring our own shell, lock screen and apps. **From v0.5.6 this takes two updates:** the first brings the new update tool, the second the rest.
+- **Skills:** a new package with a skill to send us feedback through Claude on the phone. It has to be installed once: `sudo pacman -S omamobile-skills`.
 
-Known in this release: with a full or read-only disk, the Bluetooth guard can reboot more than once; if an update's rollback can't restore the boot partition, it reboots anyway (both found in review, fixed next); at the start of a call the earpiece can stay silent until the loudspeaker is switched on once; the other side can hear an echo; a modem crash still needs a reboot; if the router changes its 2.4 GHz channel, the modem can crash.
+The kernel package puts the new kernel next to the old one. It doesn't write it to the phone's boot partition by itself; on our phones that was done by hand.
 
-## Changes since v0.5.5
+**Known problems**
 
-- added aquamarine 0.16.0-2.1
-- added libmm-glib 1.24.2-2.3
-- linux-omamobile-sm8150 7.0.0.r11-1 -> 7.0.0.r15-1  (LINUX_STAGE="~/mobile-os-artifacts/kernel/omamobile-7.0.0-15/build boot-op7-om15-wdt.img(1)
-- mesa 1:26.3.2-1 -> 1:26.3.2-1.2 [ours-name/other -> ours]  (tools/op7-native-build.sh --minutes 150 --jobs 6 ~/locker/src/omamobile-wt-mesa/packages/m)
-- added modemmanager 1.24.2-2.3
-- omamobile-device-sm8150-oneplus 0.1.0-30 -> 0.1.0-36  (tools/op7-native-build.sh --no-refresh <fork main 9f9ec6b9>/packages/omamobile-device-sm81)
-- omamobile-settings 0.2.0-14 -> 0.2.0-23  (tools/op7-native-build.sh --nocheck from paranoidsp/omamobile settings-revert-ui 527d488b )
-- omamobile-settings-app 0.2.0-14 -> 0.2.0-23  (same build as omamobile-settings-0.2.0-23)
-- omamobile-shell 0.2.182-1.22 -> 0.2.182-1.25  (tools/op7-native-build.sh --nodeps --nocheck from paranoidsp/omamobile main 9c0a896c (bubb)
-- omamobile-sm8150-update 0.3.0-1 -> 0.3.2-1  (makepkg --nodeps on daresso from omamobile-sm8150-repo 642b7fc (gate fails fast: GPU right)
-- squeekboard-omamobile 1.43.1-4 -> 1.43.1-9  (fork tango/squeekboard-stale-word a9488058 (-8 + 0015 = squeekboard cad7bdd: read a Chromi)
-- added vulkan-freedreno 1:26.3.2-1.2
-- added vulkan-mesa-implicit-layers 1:26.3.2-1.2
-- kernel op7: 7.0.0-sm8150-omamobile-r11 -> 7.0.0-sm8150-omamobile-r17
-- kernel op7t: 7.0.0-sm8150-omamobile-r14 -> 7.0.0-sm8150-omamobile-r16
+- **Airplane mode doesn't switch off the mobile radio.** On a plane, switch the phone off. Fixed next.
+- Mobile data that you switched off comes back after a restart. Fixed next.
+- On the OnePlus 7, part of the memory was found overwritten with zeros around a restart, twice. The disk was checked afterwards and is sound. The cause isn't known yet.
+- Don't run Android apps (Waydroid) for now.
+- With two Android apps open, one fills only half the screen.
+- Under a sudden heavy load, such as maps, the Battery page's "time left" is far too long for the first hour or two. Fixed next.
+- At the start of a call the earpiece can stay silent. Switch the loudspeaker on once, then off.
+- In Qt apps, corrections stop in a one-line box once the text is longer than the box. Your text stays as you typed it.
+- After you close the keyboard with its Hide key, tapping the same field doesn't bring it back. Tap another field first.
+- The phone doesn't go to sleep by itself yet, and the storage isn't encrypted.
+- Emergency calls have never been tested. Don't rely on this phone for them.
 
-## Fork commits
+### Battery stats (omamobile-battery-stats 0.2.0)
 
-### linux-omamobile-sm8150 7.0.0.r11-1 -> 7.0.0.r15-1
+- Keeps the battery level over time, with when the screen was on, when the phone slept and when it charged: this is what the new Battery tab in the system monitor draws.
+- Finer steps while the screen is on: every 5 minutes instead of 15. The last 7 days stay in full detail, the rest by the hour.
+- Every charge is kept with its whole curve: level, current and voltage over time, the charger and the charge limit. `omamobile-battery charges` lists them.
+- Notes what it said about time left and time to full, and `omamobile-battery accuracy` compares that with what really happened.
+- Charging is no longer counted as use. The kernel sometimes says "Discharging" on the charger; the current now decides.
+- History and charges survive a battery that ran flat, a full disk, and a clock that is wrong, however far. Everything is kept until it takes 50 MB; then the oldest 10 MB go. Both sizes, and how often it measures, can be changed (`omamobile-battery config`); a typo can't delete history.
+- Shows how long an app used the processor with the screen off.
+- New version numbering.
+- Background scripts are charged for the short commands they run. Before, that time was shown as "kernel (irq, exited)".
 
-- 2dc89ab7 linux-omamobile-sm8150 test: cp -R (SC2336)
-- 7c2a9d75 linux-omamobile-sm8150 test: no pipe into grep -q (tests/grep-q-pipes; main checks red since 8b1301dc)
+### Crash records (omamobile-crash-forensics 0.1.1)
 
-### omamobile-device-sm8150-oneplus 0.1.0-30 -> 0.1.0-36
+- New version numbering; nothing else changes from 0.1.0-3.
 
-- 9f9ec6b9 omamobile-device-sm8150-oneplus 0.1.0-36: systemd log level info by default (the bootloader appends debug: 3.1 GB journal, ~130 lines/s); debug opt-in file; journald SystemMaxUse=300M + vacuum on install/upgrade
-- 101dd011 device-sm8150-oneplus 0.1.0-35: NetworkManager default wifi.cloned-mac-address=stable (ath10k_snoc has no DT/NV MAC and makes up a random one each boot; reboot loops used up the router DHCP pool); test parses it with NetworkManager --print-config
-- 7d632391 device-sm8150-oneplus 0.1.0-34: bt-guard (reboot once when the WCN3998 wedges at boot: bt-addr failed + TLV mismatch/fc00 timeout in the kernel log; never during a call or pacman/update; counter file so it never loops; opt-out file), host tests
-- fa72e690 modemmanager 1.24.2-2.2 + device-sm8150-oneplus 0.1.0-33: keep the modem managed across s2idle (mm-abort-on-suspend)
-- 7a5a48f3 device-sm8150-oneplus 0.1.0-32: add_mirror_fallbacks runs from post_install/post_upgrade, not inside tune_pacman_downloads (CI's check() reached the real /etc/pacman.d/mirrorlist; -31/-32 never built)
-- b9506a26 device-sm8150-oneplus 0.1.0-32: -31 (mirror fallbacks) + pacman-fetch in one version (CI may have built a -31 from 7936ade5 without pacman-fetch; never reuse a version)
-- d276f86f device-sm8150-oneplus 0.1.0-31: pacman-fetch XferCommand (no retry on HTTP errors: ALARM's absent .db.sig files cost ~14 s each per mirror with --retry-all-errors); replaces our old curl line
-- 7936ade5 device-sm8150-oneplus 0.1.0-31: fallback ALARM mirrors after the geo-redirector (OP7 checkupdates timed out through it while direct mirrors answered)
+### OnePlus 7 (omamobile-device-guacamoleb 0.2.1)
 
-### omamobile-settings 0.2.0-14 -> 0.2.0-23
+- The restart that brings sound back can no longer repeat if the phone cannot save that it already tried. It also waits while an update is being installed, and never happens while the boot partition is damaged or half written.
+- That restart no longer unloads the camera's clock driver first, which could crash the phone.
+- New version numbering.
 
-- 527d488b omamobile-settings 0.2.0-23: drop the banner's reload-every-second after a deadline (a pile of full probes that held the banner 30-90 s); the store polls the pending list itself
-- e7e6c9a6 omamobile-settings 0.2.0-22: keep banner counts from when pending was asked (it ran ~2 s behind the real revert on the OP7)
-- ce7d7960 omamobile-settings 0.2.0-21: when a waiting change leaves the pending list, ask the backend for its live value (went back or kept, from anywhere) instead of assuming the old one
-- 3d08de6c omamobile-settings 0.2.0-20: after a change goes back, the quick reload keeps the restored live value (m_justSet dropped it: Wi-Fi Off and missing from the summary until the next probe, OP7 0.2.0-19)
-- 273a4461 omamobile-settings 0.2.0-19: a change that went back shows its old value at once (the quick reload kept the last probe's live state, taken while it waited: Wi-Fi showed Off ~20 s after it was back on)
-- 204483ff omamobile-settings 0.2.0-18: keep banner clears when an unkept change goes back (poll pending after its deadline: the revert makes no commit, so the watcher never fired; OP7 Wi-Fi off: 'Going back to On...' stayed 10-90 s after Wi-Fi was on); mobile data with no SIM is 'not available' instead of an off switch that fails when tapped
-- 9f710473 omamobile-settings 0.2.0-17: --page and Open() open the page in the journal view (Display/Battery category, About; Accessibility on the classic page); D-Bus Shown() reports what is drawn and single-instance.py checks it in a journal world
-- 188c021d omamobile-settings 0.2.0-16: --page names match case-insensitively and an unknown page says so on stderr (was a silent exit 2)
-- 4e6ee9b5 omamobile-settings 0.2.0-15: a change that waits to be kept shows its new value and keep banner at once
+### OnePlus 7T (omamobile-device-hotdogb 0.2.1)
 
-### omamobile-settings-app 0.2.0-14 -> 0.2.0-23
+- New version numbering; nothing else changes from 0.1.0-14.
+- New: the phone watches the battery's temperature while it charges. From 43 °C it charges slowly, at 45 °C it stops until 42 °C, and it doesn't charge a battery below 0 °C. If the temperature can't be read, it charges slowly (500 mA) and says so. While a cable is in and it charges, the phone doesn't go to sleep; the screen still turns off.
 
-- 527d488b omamobile-settings 0.2.0-23: drop the banner's reload-every-second after a deadline (a pile of full probes that held the banner 30-90 s); the store polls the pending list itself
-- e7e6c9a6 omamobile-settings 0.2.0-22: keep banner counts from when pending was asked (it ran ~2 s behind the real revert on the OP7)
-- ce7d7960 omamobile-settings 0.2.0-21: when a waiting change leaves the pending list, ask the backend for its live value (went back or kept, from anywhere) instead of assuming the old one
-- 3d08de6c omamobile-settings 0.2.0-20: after a change goes back, the quick reload keeps the restored live value (m_justSet dropped it: Wi-Fi Off and missing from the summary until the next probe, OP7 0.2.0-19)
-- 273a4461 omamobile-settings 0.2.0-19: a change that went back shows its old value at once (the quick reload kept the last probe's live state, taken while it waited: Wi-Fi showed Off ~20 s after it was back on)
-- 204483ff omamobile-settings 0.2.0-18: keep banner clears when an unkept change goes back (poll pending after its deadline: the revert makes no commit, so the watcher never fired; OP7 Wi-Fi off: 'Going back to On...' stayed 10-90 s after Wi-Fi was on); mobile data with no SIM is 'not available' instead of an off switch that fails when tapped
-- 9c0a896c omamobile-shell 0.2.182-1.25: bubble-ask (Ask Claude never hangs, what-to-do chooser, answer shown) + bubble-dismiss (drag to the X) + radio-wake-count-2 (sleepd wakeup_active_count); bubble caption text through Readable.px (test/all lint)
-- 14e00a88 mesa 1:26.3.2-1.2: rebuild against libdisplay-info 0.4.0 (so=4); Vulkan splits depend on libdisplay-info.so so a soname bump blocks instead of breaking Turnip at load time
-- d0c4e7b9 modemmanager 1.24.2-2.3: 0009 only enable the WDS data call status event report (7T woke from s2idle every 5-11 s on WDS dormancy/bearer-tech indications)
-- 9f710473 omamobile-settings 0.2.0-17: --page and Open() open the page in the journal view (Display/Battery category, About; Accessibility on the classic page); D-Bus Shown() reports what is drawn and single-instance.py checks it in a journal world
-- d8524433 aquamarine 0.16.0-2.1: Arch's 0.16.0-2 recipe, rebuilt against libdisplay-info 0.4.0 (so=4); [omamobile]/[omarchy] builds need so=3 and block every pacman -Syu
-- bd679779 omamobile-shell 0.2.182-1.24: sleepd detects a radio wake by the glink edge's wakeup_active_count, not wakeup_count
-- 2a251c2e omamobile-shell: bubble shows Ask Claude's answer; every recording starts on Phone command
-- 6fb170dd omamobile-shell: bubble popupGeometry IPC (visible buttons/chip/rows in window px) for on-phone touch tests
-- 1bf1c34f omamobile-shell: bubble Ask Claude never hangs (counter, Stop, 90 s limit, process-group kill) + squeekboard-like what-to-do chooser
+### Both phones (omamobile-device-sm8150-oneplus 0.2.1)
 
-### omamobile-shell 0.2.182-1.22 -> 0.2.182-1.25
+- New: Settings > System > Debug logging. On keeps the detailed system log (at most 2 GB); off goes back to a short log of 300 MB. It is on by default for now, because both phones are test phones.
+- New: Settings > Power & Battery > Stop charging at. At 80 %, for example, the phone stops charging, runs on its battery down to 75 % and charges again. It is off (100 %) until you set it. If anything about it fails, the phone simply charges. While it charges to the limit it doesn't go to sleep; the screen can be off.
+- New: Charge to 100 % once, for before a trip. The limit is back 10 minutes after you unplug.
+- The phone checks the SIM once a minute instead of every 15 seconds, so it wakes up less.
+- A remote (SSH) connection that has died no longer keeps the phone awake: it is dropped after about 4 minutes.
+- If the modem crashes, the phone restarts once by itself to bring calls, data and Wi-Fi back. It waits for a call, for an update, and until the screen has not been touched for a minute. With a kernel older than r18 this can take up to 15 minutes. If the modem crashes again soon after, the phone tries once more an hour later, at most 4 times a day.
+- The restarts that bring back Bluetooth or the modem can no longer repeat: if the phone cannot save that it already tried, it does not restart.
+- They also wait while an update is being installed, and never happen while the boot partition is damaged or half written.
+- When the mobile network ends the data session, the phone reconnects by itself, and keeps trying every 5 minutes until it works or you turn mobile data off. Before, mobile data could look connected and do nothing until you switched it off and on.
+- New version numbering.
 
-- 9c0a896c omamobile-shell 0.2.182-1.25: bubble-ask (Ask Claude never hangs, what-to-do chooser, answer shown) + bubble-dismiss (drag to the X) + radio-wake-count-2 (sleepd wakeup_active_count); bubble caption text through Readable.px (test/all lint)
-- bd679779 omamobile-shell 0.2.182-1.24: sleepd detects a radio wake by the glink edge's wakeup_active_count, not wakeup_count
-- 2a251c2e omamobile-shell: bubble shows Ask Claude's answer; every recording starts on Phone command
-- 6fb170dd omamobile-shell: bubble popupGeometry IPC (visible buttons/chip/rows in window px) for on-phone touch tests
-- 1bf1c34f omamobile-shell: bubble Ask Claude never hangs (counter, Stop, 90 s limit, process-group kill) + squeekboard-like what-to-do chooser
-- 4da826c0 omamobile-shell: bubble drag-to-dismiss (X zone at the bottom edge while dragging); long press no longer hides it (KV 2026-12-21)
-- 17c69586 omamobile-shell 0.2.182-1.23: callwake (modem wake hold 30 s, call-watch inhibitor retry)
-- b1c69149 omamobile-shell: a modem wake holds 30 s; call-watch retries a refused sleep inhibitor
-- 97f6eb30 omamobile-shell test: power-overlap takes the short lock-status path on a loaded host (load > CPUs/2), as under qemu; was flaky 2/3 at load 18 (test only, no pkgrel)
+### Snapshots (omamobile-sm8150-snapshot 0.1.2)
 
-### squeekboard-omamobile 1.43.1-4 -> 1.43.1-9
+- Going back to the same earlier system a second time gives a fresh copy of it. Before, the phone restarted into the first copy, with whatever had gone wrong in it since.
+- New version numbering; nothing else changes from 0.1.0-2.
 
-- a9488058 squeekboard-omamobile 1.43.1-9: + 0015 read a Chromium report as one commit behind when it disagrees (a page-side clear left a stray letter: 'Ewierd'); squeekboard cad7bdd. The empty-commit nudge for Qt6's held commit was measured and left out (no cut: 234/238 ms vs 240/259 ms)
-- 7989df8a squeekboard-omamobile 1.43.1-8: + 0014 a Space correction's held commit waits until the app shows every BackSpace applied (cap 250 ms, next key flushes), also used by strip picks (qt6-autocorrect-strays); squeekboard feade0e
-- e5680ab5 squeekboard-omamobile 1.43.1-7: + 0013 send a strip pick's held commit once the app shows the word gone, or after 50 ms (osk-autocorrect-chromium-delete); squeekboard 9eab741
-- 49a6f2e9 squeekboard-omamobile 1.43.1-7 (not built; Oscar batches): 0012 never correct common chat words (ok, lol, idk, btw, ...): 'ok' -> 'oi' (osk-autocorrect-ok-to-oi); squeekboard 5e13531, test chat_words_are_known + corpus
-- 7d26f427 squeekboard-omamobile 1.43.1-6: 0011 reworked (squeekboard eb60154): adopt the app's text when it shows our last commit but not our word; the serial-count rule broke capitalise-after-stop on the 7T and missed GTK3's unreported set_text
-- f06f7866 squeekboard-omamobile 1.43.1-6: 0011 autocorrect adopts the app's text when it disagrees with the tracker after our commit has arrived (osk-autocorrect-stale-word: 'hi,' -> 'Who,' after an app cleared the field; first-word 'teh'/'wnat' not corrected); squeekboard 936a71c, unit tests
-- 62a34de6 squeekboard-omamobile 1.43.1-5: sha256sums for 0009/0010 were swapped (the aarch64 build's validity check failed)
-- e285e416 squeekboard-omamobile 1.43.1-5: 0010 keeps a private content type across an activation (osk-lock-password-strip)
+### Updates (omamobile-sm8150-update 0.3.3)
+
+- Updates sent from the computer work again. Omarchy's own check had been refusing them.
+- If undoing a bad update can't put the old kernel back, the phone stays on, says so, and doesn't restart into a system that may not start.
+- Nothing can restart the phone while the kernel is being written.
+- An update also brings our newer shell, lock screen and app fixes. Before, they had to be installed by hand.
+- "Previous snapshot" in the power menu says what went wrong instead of "Nothing changed".
+
+### Volumes (omamobile-volume 0.1.2)
+
+- Installing it no longer warns about the permissions of a folder.
+- New version numbering; nothing else changes from 0.1.0-2.
+
+### Lock screen, menus and update sheet (omamobile-omarchy 0.1.66-1.15)
+
+- A swipe pattern is still there after a restart. The settings used to turn it off again at every start.
+- A password can be changed from Settings. The new one is tried through the lock screen's own check before it counts; if that fails, the old one is put back.
+- The update sheet no longer says "Updated", or asks for a restart, when the new kernel could not be checked. It doesn't start an update when it can't take a snapshot first.
+- An update from the sheet also brings our newer shell, lock screen and app fixes.
+
+### Settings (omamobile-settings 0.2.0-25)
+
+- Based on omamobile-settings 0.1.8: a switch for the long press that opens the context menu in Chromium browsers.
+- Settings > Lock & Security > Change password: asks for the current password and the new one twice, on the full keyboard, with Show and Hide. The lock screen then opens on letters instead of the number pad. A swipe pattern keeps working.
+- Fonts are picked from a preview, and a new font also reaches GTK apps.
+- A row that can't be read says so instead of showing the default.
+- Power & Battery has one charge limit instead of two: "Stop charging at". While the phone holds the charge on purpose, the row says so.
+- Settings opens much faster: the last known values show at once and the live ones follow page by page. Before, it took about 10 seconds.
+- If the settings tool doesn't work, the app shows its classic pages instead of a spinner.
+
+### Phone shell (omamobile-shell 0.2.185-1.6)
+
+- New: a Battery page. It shows the level over the last 24 hours, 7 days, 30 days or the year, how long the battery will last (or, on the charger, when it is full or at your charge limit), and what used the power. Tap or drag on the graph to see just that stretch. Open it from the app list ("Battery"), by tapping the battery in quick settings, or in the system monitor.
+- The system monitor no longer says "Discharging" on the charger.
+- With mobile data switched off, the status bar shows only the signal bars. "LTE" appears when mobile data is on.
+- After Settings' Change password, the lock and the password prompts open on letters.
+- The phone goes back to sleep sooner after a background job woke it.
+- It doesn't fall asleep during an update, in the pause between two songs, or within 30 seconds of a remote (SSH) connection.
+- Based on omamobile-shell 0.2.185: 1Password fits the screen, and a long press can open the context menu in Chromium browsers.
+- The bubble no longer sits on the edge of rows and switches: left alone, it shrinks to a thin pill at the edge of the screen. Tap or drag it as before. Settings > System > Tuck the bubble into the edge turns this off.
+- Tapping an app's icon twice while it starts no longer starts it twice.
+- Less work in the background: the check that the on-screen keyboard is running no longer looks every second, which used battery with the screen off.
+- Battery stats name the app: what an app started from the home screen uses is listed under its own name, not as "gtk-launch".
+
+### Keyboard (squeekboard-omamobile 1.43.1-11)
+
+- Autocorrect changes a word only when it is almost certainly a slip. Names, technical words and British spelling are left alone; other guesses are offered in the suggestion row.
+- Tapping a suggestion and then Space no longer leaves two spaces, and a full stop or comma goes right after the word.
+- A thumb that rolls onto the next key while pressing no longer types that one too. On Space this also put in extra spaces.
+- Fast typing in Chromium and the Claude app no longer garbles the text around a correction.
+- Typing long or unusual words no longer makes the keyboard lag.
+- Common misspellings (recieve, seperate, teh) are always fixed.
+- A word you erase and type again stays as you typed it.
+- After you tap back in the text or hold BackSpace, a correction no longer touches another word.
+- A space taken back with BackSpace joins the word again.
+- Contractions: dont, im, thats and the like get their apostrophe. Where both spellings are words (its/it's, lets/let's, well/we'll ...) the next word decides, or the suggestion row offers the other one.
+- A lone i becomes I, also in i'm, i'll, i've and i'd.
+- Two new switches in Settings > System > Keyboard: Fix contractions, Capital I.
+- Backspace right after puts back what was typed.
+- A correction is no longer typed into the next text field, or lost, when the focus moves right after Space.
+
+## Package versions since v0.5.6
+
+- linux-omamobile-sm8150 7.0.0.r15-1 -> 7.0.0.r20-2  (cd packages/linux-omamobile-sm8150; K=~/mobile-os-artifacts/kernel/omamobile-7.0.0-20; ./s)
+- mobile-os-prefs-karvi 0.1.0-4 -> 0.1.0-6  (makepkg in layers/user/mobile-os-prefs-karvi (Iosevka Nerd Font default monospace: depends)
+- omamobile-battery-stats 0.1.0-2 -> 0.2.0-1  (CI https://github.com/paranoidsp/omamobile-battery-stats/actions/runs/51190997115 src=para)
+- omamobile-crash-forensics 0.1.0-3 -> 0.1.1-1  (CI https://github.com/paranoidsp/omamobile-crash-forensics/actions/runs/51070204212 src=pa)
+- omamobile-device-guacamoleb 0.1.0-7 -> 0.2.1-1  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51188451185 src=parano)
+- omamobile-device-hotdogb 0.1.0-14 -> 0.2.1-1  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51188451185 src=parano)
+- omamobile-device-sm8150-oneplus 0.1.0-36 -> 0.2.1-1  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51188451185 src=parano)
+- omamobile-omarchy 0.1.66-1.11 -> 0.1.66-1.15  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51188451185 src=parano)
+- omamobile-settings 0.2.0-23 -> 0.2.0-25  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51188451185 src=parano)
+- omamobile-settings-app 0.2.0-23 -> 0.2.0-25  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51188451185 src=parano)
+- omamobile-shell 0.2.182-1.25 -> 0.2.185-1.6  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51195548098 src=parano)
+- added omamobile-skills 0.1.0-1
+- omamobile-sm8150-snapshot 0.1.0-2 -> 0.1.2-1  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51083166373 src=parano)
+- omamobile-sm8150-update 0.3.2-1 -> 0.3.3-1  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51134767658 src=parano)
+- omamobile-volume 0.1.0-2 -> 0.1.2-1  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51085780136 src=parano)
+- squeekboard-omamobile 1.43.1-9 -> 1.43.1-11  (tools/op7-native-build.sh <pkgdir> -- -f -C --noconfirm --syncdeps src=paranoidsp/omamobil)
+- kernel op7: 7.0.0-sm8150-omamobile-r17 -> 7.0.0-sm8150-omamobile-r20
+- kernel op7t: 7.0.0-sm8150-omamobile-r16 -> 7.0.0-sm8150-omamobile-r20
+
+## Commits (packages without a changelog entry)
+
+### linux-omamobile-sm8150 7.0.0.r15-1 -> 7.0.0.r20-2
+
+- now built from paranoidsp/omamobile-sm8150-repo
+
+### mobile-os-prefs-karvi 0.1.0-4 -> 0.1.0-6
+
+- 7d65f98 oscar: camera unload corrupts memory via camcc (CVE-2026-93145): reboot tools leave camcc/CCI loaded; prefs-karvi 0.1.0-6 Iosevka Nerd Font default monospace + selftest check; selftest journal limit follows the 2 GB debug cap
+- 69e83aa User config split by phone: capture-config sorts into common/ vs phones/<dev>/ (--to-common, --whiteout-missing, report), apply-config passes --phone and pipes the host's agent; prefs-karvi 0.1.0-5 accepts the new layout; decision doc + runbook
 
 ## Kernels
 
-- op7: 7.0.0-sm8150-omamobile-r17 (boot_b unverified)
-- op7t: 7.0.0-sm8150-omamobile-r16 (boot_b unverified)
+- op7: 7.0.0-sm8150-omamobile-r20 (boot_b unverified)
+- op7t: 7.0.0-sm8150-omamobile-r20 (boot_b unverified)
 
 Regression status per release: `tools/regressions.py list` (runs labelled with this version).
