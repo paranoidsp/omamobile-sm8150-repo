@@ -1,20 +1,22 @@
-# v1.2.4
+# v1.2.5
 
-Status: released. Created 2026-12-23T23:01:56+05:30.
-Reference: op7: saved pacman -Q (pacq-124.txt).
+Status: released. Created 2026-12-24T01:06:04+05:30.
+Reference: op7: saved pacman -Q (pacq-125.txt).
 
 ## What changed
 
 **New**
 
-- **Keyboard menu.** Hold the comma key: size of the keys, one hand left or right, a row of digits, swipe typing, and the keyboard's settings. A short tap still types a comma. It doesn't open in password boxes or on the lock screen.
-- **Extra tall keys,** a fourth size.
-- **Wi-Fi login pages.** When a Wi-Fi in a hotel, a train or a café needs a login, a notice says so and a tap opens the page. If you chose a DNS server in Settings, set it back to Automatic first.
+- **Switch apps with a slide.** Slide right along the strip at the bottom to go to the app you used before, again for the one before that, and left to come forward.
+- **Notifications from the home screen.** Swipe down anywhere on it.
+- **A short vibration** when a gesture takes hold.
+- **Tap a word to correct it.** Tap a word you wrote, and the row above the keys offers what it was meant to be; a tap there replaces the whole word. It doesn't work in some older apps (GTK 3).
 
 **Fixed**
 
-- LocalSend and other apps of its kind no longer open as a black window.
-- What's new has an icon of its own.
+- On the lock screen with a password, a tap in the box brings the keyboard back.
+- If you select a word with a double tap and then tap a word in the row above the keys, your text is no longer deleted: the row stays empty while something is selected.
+- A note you write on What's new can't be read by other programs while it is saved.
 
 **After the update, restart the phone once.**
 
@@ -22,11 +24,10 @@ If you come from v1.0 or older: the notes of v1.1.0 say how to start the new ker
 
 **Tested less**
 
-Each new feature got one look on a OnePlus 7. The Wi-Fi login page was tried with a made-up login page, not in a real hotel or train.
+Each new feature got one look on a OnePlus 7.
 
 **Known problems**
 
-- **Lock screen with a password:** a touch on the empty background hides the keyboard, and a tap in the box doesn't bring it back. Tap "123", then "ABC".
 - Some apps, for example Files, have no Stop button on the Apps page.
 - Share offers your own computers (Tailscale) only if Tailscale lets your user send files; on a new phone it doesn't.
 - **At the start of a call the earpiece can stay silent.** Switch the loudspeaker on once, then off.
@@ -37,6 +38,7 @@ Each new feature got one look on a OnePlus 7. The Wi-Fi login page was tried wit
 - Don't run Android apps (Waydroid) for now.
 - In some apps, if the app hangs while you tap another word and press space, a correction can replace the wrong word. Turning autocorrect off avoids it.
 - If you tap another text box in the same moment as Space, the corrected word can land in the second box.
+- In some older apps (GTK 3), a double tap on a word and then a tap in the row above the keys can delete letters or the word.
 - In Qt apps, Backspace after a swiped word takes away one letter, not the word.
 - In Qt apps, corrections stop in a one-line box once the text is longer than the box. Your text stays as you typed it.
 - Moving from Wi-Fi to mobile data can take up to a minute.
@@ -46,27 +48,32 @@ Each new feature got one look on a OnePlus 7. The Wi-Fi login page was tried wit
 - Emergency calls have never been tested. **Don't rely on this phone for them.**
 - Not there yet: Bluetooth calls, fingerprint, MMS and group texts.
 
-### Settings (omamobile-settings 0.2.0-42)
+### Lock screen, menus and update sheet (omamobile-omarchy 0.1.66-1.27)
 
-- `omamobile-settings --page keyboard` opens the keyboard's settings and nothing else. The menu of a held comma key uses it.
-- What's new has a sparkle as its icon, not a lock.
+- Lock screen: a tap in the password box, or beside it, always brings the keyboard up.
 
-### Phone shell (omamobile-shell 0.2.185-1.26)
+### Settings (omamobile-settings 0.2.0-44)
 
-- LocalSend and other Flutter apps no longer open as a black window. It counts after a restart.
-- New: when a Wi-Fi needs a login (hotel, train, café), a notice says so, and a tap opens the login page. Before, the page never appeared while mobile data was on, and some networks hid it because of Tailscale. During the login, mobile data and Tailscale's name service are off; both come back by themselves, also after a failed try or a restart, unless you turned mobile data off yourself. The notice also opens the login page from the notification list; an old one, tapped when the Wi-Fi already works, changes nothing.
+- A note on What's new can't be read by other programs while it is saved.
 
-### Keyboard (squeekboard-omamobile 1.43.1-19)
+### Phone shell (omamobile-shell 0.2.185-1.30)
 
-- Hold the comma key for a small menu: the size of the keys, one-handed left or right, the row of digits, swiping, and the keyboard's settings. A short tap still types a comma. In password fields and on the lock screen holding it does nothing.
-- A fourth size, extra tall. A new size or the row of digits shows at once.
+- Slide sideways along the pill at the bottom to change apps: to the right the app you used before, again for the one before that, to the left forward again. On the home screen a slide to the right on the search bar opens the last app.
+- Swipe down anywhere on the home screen for the notifications and quick settings. A widget that scrolls keeps its own swipe.
+- A short vibration says when a gesture takes hold: changing apps, recent apps, and the notifications from the home screen. The back gesture already had it.
 
-## Package versions since v1.2.3
+### Keyboard (squeekboard-omamobile 1.43.1-21)
 
-- omamobile-settings 0.2.0-40 -> 0.2.0-42  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51391888039 src=parano)
-- omamobile-settings-app 0.2.0-40 -> 0.2.0-42  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51391888039 src=parano)
-- omamobile-shell 0.2.185-1.24 -> 0.2.185-1.26  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51391888039 src=parano)
-- squeekboard-omamobile 1.43.1-17 -> 1.43.1-19  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51384454475 src=parano)
+- Tap a word you wrote and the row above the keys offers what it was meant to be; a tap there replaces the whole word. Not in GTK 3 apps, which don't tell the keyboard about the tap.
+- While text is selected the row above the keys stays empty. Before, a tap there could delete words next to the selection.
+
+## Package versions since v1.2.4
+
+- omamobile-omarchy 0.1.66-1.25 -> 0.1.66-1.27  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51413796182 src=parano)
+- omamobile-settings 0.2.0-42 -> 0.2.0-44  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51417800378 src=parano)
+- omamobile-settings-app 0.2.0-42 -> 0.2.0-44  (built by hand src=paranoidsp/omamobile@894bcce7eea2947df085fa368e022747cd139ccd:packages/o)
+- omamobile-shell 0.2.185-1.26 -> 0.2.185-1.30  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51417800378 src=parano)
+- squeekboard-omamobile 1.43.1-19 -> 1.43.1-21  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51417615182 src=parano)
 
 ## Kernels
 
