@@ -1,0 +1,498 @@
+Hold the comma key for a small menu (size, one hand, digits row, swiping); key-height extra-tall
+
+diff --git a/data/sm.puri.Squeekboard.gschema.xml b/data/sm.puri.Squeekboard.gschema.xml
+index ba621a8..391a7c0 100644
+--- a/data/sm.puri.Squeekboard.gschema.xml
++++ b/data/sm.puri.Squeekboard.gschema.xml
+@@ -100,7 +100,7 @@
+       </description>
+     </key>
+     <key name='key-height' type='s'>
+-      <choices><choice value='short'/><choice value='normal'/><choice value='tall'/></choices>
++      <choices><choice value='short'/><choice value='normal'/><choice value='tall'/><choice value='extra-tall'/></choices>
+       <default>'normal'</default>
+       <summary>Height of the keys</summary>
+       <description>squeekboard-omamobile: on an upright phone.</description>
+diff --git b/src/comma_menu.rs b/src/comma_menu.rs
+new file mode 100644
+index 0000000..7a0aacb
+--- /dev/null
++++ b/src/comma_menu.rs
+@@ -0,0 +1,105 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++
++//! squeekboard-omamobile: the menu of a held comma key (drawn by panel.c).
++//!
++//! A tap still types the comma. It is typed when the finger lifts, or when the
++//! next key goes down, so that nothing has to be taken back when it was held.
++//!
++//! Never in a password field, where the comma is an ordinary key, and never on
++//! the lock screen: the menu opens only after the lock was asked and said no.
++//!
++//! The switches are the ones of Settings > Keyboard. The menu writes to the same
++//! place and keeps nothing of its own.
++
++use std::cell::RefCell;
++use std::ffi::CString;
++use std::rc::Rc;
++use std::time::Duration;
++
++use crate::keyboard::{KeyCode, KeyStateId};
++use crate::submission::Submission;
++
++const HOLD_MS: u64 = 420;
++
++/// The comma key while it is down
++pub struct HeldComma {
++    pub key: KeyStateId,
++    pub text: CString,
++    pub keycodes: Vec<KeyCode>,
++    /// The text field it went down in
++    pub field: Option<u32>,
++    /// Which press this is: a timer of an older one does nothing
++    pub press: u32,
++    pub watched: bool,
++    /// It was held: no comma any more
++    pub held: bool,
++}
++
++mod c {
++    #[cfg(not(test))]
++    extern "C" {
++        pub fn squeek_menu_show();
++        pub fn squeek_menu_hide();
++    }
++    #[cfg(test)]
++    pub unsafe fn squeek_menu_show() {}
++    #[cfg(test)]
++    pub unsafe fn squeek_menu_hide() {}
++
++    /// panel.c: the button "Settings"
++    #[no_mangle]
++    pub extern "C"
++    fn squeek_menu_open_settings() {
++        let argv: [&std::ffi::OsStr; 5] = ["setsid".as_ref(), "-f".as_ref(), "omamobile-settings".as_ref(), "--page".as_ref(), "keyboard".as_ref()];
++        if let Err(e) = gio::Subprocess::newv(&argv, gio::SubprocessFlags::STDOUT_SILENCE | gio::SubprocessFlags::STDERR_SILENCE) {
++            eprintln!("can't open the settings: {}", e);
++        }
++    }
++}
++
++pub fn hide() { unsafe { c::squeek_menu_hide() } }
++
++/// Starts the clock of a comma key that just went down
++pub fn watch(submission: &Rc<RefCell<Submission>>) {
++    let press = match submission.try_borrow_mut() {
++        Ok(mut s) => match s.comma.as_mut() {
++            Some(k) if !k.watched => { k.watched = true; k.press },
++            _ => return,
++        },
++        Err(_) => return,
++    };
++    let submission = submission.clone();
++    glib::timeout_add_local_once(Duration::from_millis(HOLD_MS), move || {
++        let field = match submission.try_borrow_mut() {
++            Ok(mut s) => match s.comma.as_mut() {
++                Some(k) if k.press == press => { k.held = true; s.field() },
++                _ => return,
++            },
++            Err(_) => return,
++        };
++        crate::sms_code::if_unlocked(move || {
++            // (the answer took a moment: still the same field, and no password)
++            let same = submission.try_borrow().map(|s| s.field() == field && !s.is_secret_field()).unwrap_or(false);
++            if same { unsafe { c::squeek_menu_show() } }
++        });
++    });
++}
++
++/// The keyboard's size and its row of digits follow their settings at once,
++/// whoever changes them
++pub fn watch_settings(state: crate::main::EventLoop) {
++    use gio::prelude::SettingsExt;
++    let schema = match gio::SettingsSchemaSource::default().and_then(|s| s.lookup("sm.puri.Squeekboard", true)) { Some(s) => s, None => return };
++    let settings = gio::Settings::new("sm.puri.Squeekboard");
++    for key in ["key-height", "number-row"] {
++        if !schema.has_key(key) { continue; }
++        let state = state.clone();
++        settings.connect_changed(Some(key), move |s, k| {
++            // (it tells of the next change only once this one was read)
++            let _ = s.value(k);
++            let _ = state.send(crate::state::Event::SettingsChanged);
++        });
++        let _ = settings.value(key);
++    }
++    std::mem::forget(settings);     // for as long as the keyboard runs
++}
+diff --git a/src/drawing.rs b/src/drawing.rs
+index 76c2ce7..dae122b 100644
+--- a/src/drawing.rs
++++ b/src/drawing.rs
+@@ -277,7 +277,8 @@ fn render_button_at_position(
+ 
+     let hint = match &button.action {
+         Action::Submit { text: Some(t), .. } if corner && hints_wanted() => t.to_str().ok()
+-            .and_then(crate::submission::symbol_when_held)
++            // (held, the comma opens a menu)
++            .and_then(|t| if t == "," { Some("\u{2699}\u{fe0e}") } else { crate::submission::symbol_when_held(t) })
+             .and_then(|h| std::ffi::CString::new(h).ok()),
+         _ => None,
+     };
+diff --git a/src/lib.rs b/src/lib.rs
+index 2b78ced..0bec7be 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -26,6 +26,7 @@ mod action;
+ pub mod actors;
+ mod animation;
+ pub mod autocorrect;
++mod comma_menu;
+ pub mod data;
+ mod drawing;
+ mod event_loop;
+diff --git a/src/main.rs b/src/main.rs
+index e0d30d5..8602931 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -108,6 +108,7 @@ mod c {
+         let state_manager = driver::Threaded::new(sender, state::Application::new(now));
+ 
+         debug::init(state_manager.clone());
++        crate::comma_menu::watch_settings(state_manager.clone());
+ 
+         let outputs = Outputs::new(state_manager.clone());
+         let mut wayland = Box::new(Wayland::new(outputs));
+diff --git a/src/panel.c b/src/panel.c
+index 26b2aa9..aaa351c 100644
+--- a/src/panel.c
++++ b/src/panel.c
+@@ -2,12 +2,16 @@
+ #include "wayland.h"
+ #include "panel.h"
+ 
++void squeek_menu_show(void);
++void squeek_menu_hide(void);
++
+ 
+ // Called from rust
+ /// Destroys the widget
+ void
+ panel_manager_hide(struct panel_manager *self)
+ {
++    squeek_menu_hide ();
+     if (self->window) {
+         gtk_widget_hide (GTK_WIDGET (self->window));
+     }
+@@ -134,6 +138,145 @@ make_suggestions (struct submission *submission, uint32_t height)
+     return box;
+ }
+ 
++/* squeekboard-omamobile: the menu of a held comma key (src/comma_menu.rs says
++ * when). It lies over the upper part of the keyboard, so that the keys below
++ * show each change at once. Every button reads and writes the setting itself. */
++
++/// Defined in Rust
++void squeek_menu_open_settings(void);
++
++static GtkWidget *menu_box;
++static GSettings *menu_settings;
++
++static const struct menu_button { int row; const char *label, *key, *value; } MENU[] = {
++    { 0, "Short", "key-height", "short" },
++    { 0, "Normal", "key-height", "normal" },
++    { 0, "Tall", "key-height", "tall" },
++    { 0, "Extra tall", "key-height", "extra-tall" },
++    { 1, "\342\207\244 Left", "one-handed", "left" },
++    { 1, "Full width", "one-handed", "off" },
++    { 1, "Right \342\207\245", "one-handed", "right" },
++    // (no value: a switch)
++    { 2, "1 2 3 row", "number-row", NULL },
++    { 2, "Swipe", "swipe-typing", NULL },
++    { 2, "Settings", NULL, NULL },
++    { 2, "Done", NULL, "done" },
++};
++static GtkWidget *menu_buttons[G_N_ELEMENTS(MENU)];
++
++static const char MENU_CSS[] =
++    "#squeek-menu { background-color: @theme_bg_color; padding: 4px; }"
++    "#squeek-menu button {"
++    "  background: alpha(@theme_fg_color, 0.09); border: none; box-shadow: none; text-shadow: none;"
++    "  color: @theme_fg_color; padding: 0 4px; margin: 3px; min-height: 40px; min-width: 0; border-radius: 6px;"
++    "}"
++    "#squeek-menu button:active { background: alpha(@theme_fg_color, 0.25); }"
++    "#squeek-menu button.chosen { background: @theme_selected_bg_color; color: @theme_selected_fg_color; }";
++
++/// Called from Rust, too
++void
++squeek_menu_hide (void)
++{
++    if (menu_box) {
++        gtk_widget_hide (menu_box);
++    }
++}
++
++static void
++menu_show_chosen (void)
++{
++    for (guint i = 0; i < G_N_ELEMENTS(MENU); i++) {
++        gboolean on = FALSE;
++        if (MENU[i].key && MENU[i].value) {
++            g_autofree char *now = g_settings_get_string (menu_settings, MENU[i].key);
++            on = !g_strcmp0 (now, MENU[i].value);
++        } else if (MENU[i].key) {
++            on = g_settings_get_boolean (menu_settings, MENU[i].key);
++        }
++        GtkStyleContext *ctx = gtk_widget_get_style_context (menu_buttons[i]);
++        if (on) {
++            gtk_style_context_add_class (ctx, "chosen");
++        } else {
++            gtk_style_context_remove_class (ctx, "chosen");
++        }
++    }
++}
++
++/// Called from Rust
++void
++squeek_menu_show (void)
++{
++    if (menu_box) {
++        menu_show_chosen ();
++        gtk_widget_show (menu_box);
++    }
++}
++
++static void
++on_menu_clicked (GtkButton *button, gpointer data)
++{
++    (void)button;
++    const struct menu_button *b = &MENU[GPOINTER_TO_UINT(data)];
++    if (b->key && b->value) {
++        g_settings_set_string (menu_settings, b->key, b->value);
++    } else if (b->key) {
++        g_settings_set_boolean (menu_settings, b->key, !g_settings_get_boolean (menu_settings, b->key));
++    } else {
++        squeek_menu_hide ();
++        if (!b->value) {
++            squeek_menu_open_settings ();
++        }
++        return;
++    }
++    menu_show_chosen ();
++}
++
++/// NULL with an older schema
++static GtkWidget *
++make_menu (void)
++{
++    GSettingsSchemaSource *schemas = g_settings_schema_source_get_default ();
++    g_autoptr (GSettingsSchema) schema = schemas ? g_settings_schema_source_lookup (schemas, "sm.puri.Squeekboard", TRUE) : NULL;
++    if (!schema) {
++        return NULL;
++    }
++    for (guint i = 0; i < G_N_ELEMENTS(MENU); i++) {
++        if (MENU[i].key && !g_settings_schema_has_key (schema, MENU[i].key)) {
++            return NULL;
++        }
++    }
++    if (!menu_settings) {
++        menu_settings = g_settings_new ("sm.puri.Squeekboard");
++        GtkCssProvider *css = gtk_css_provider_new ();
++        gtk_css_provider_load_from_data (css, MENU_CSS, -1, NULL);
++        gtk_style_context_add_provider_for_screen (gdk_screen_get_default (),
++            GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
++        g_object_unref (css);
++    }
++    GtkWidget *rows[3];
++    GtkWidget *column = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
++    for (int i = 0; i < 3; i++) {
++        rows[i] = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
++        gtk_box_set_homogeneous (GTK_BOX(rows[i]), TRUE);
++        gtk_box_pack_start (GTK_BOX(column), rows[i], FALSE, FALSE, 0);
++    }
++    for (guint i = 0; i < G_N_ELEMENTS(MENU); i++) {
++        GtkWidget *b = gtk_button_new_with_label (MENU[i].label);
++        gtk_widget_set_can_focus (b, FALSE);
++        g_signal_connect (b, "clicked", G_CALLBACK(on_menu_clicked), GUINT_TO_POINTER(i));
++        gtk_box_pack_start (GTK_BOX(rows[MENU[i].row]), b, TRUE, TRUE, 0);
++        menu_buttons[i] = b;
++    }
++    // (with a window of its own: a tap between two buttons is no key)
++    GtkWidget *box = gtk_event_box_new ();
++    gtk_widget_set_name (box, "squeek-menu");
++    gtk_container_add (GTK_CONTAINER(box), column);
++    gtk_widget_set_valign (box, GTK_ALIGN_START);
++    gtk_widget_show_all (column);
++    gtk_widget_set_no_show_all (box, TRUE);
++    return box;
++}
++
+ /// The letter being pressed goes over the keys and the strip, so it is drawn
+ /// after both
+ static gboolean
+@@ -165,8 +308,14 @@ make_widget (struct panel_manager *self)
+     }
+     gtk_box_pack_start (GTK_BOX(vbox), self->widget, TRUE, TRUE, 0);
+     g_signal_connect_after (vbox, "draw", G_CALLBACK(draw_popup), self->widget);
+-    gtk_container_add (GTK_CONTAINER(self->window), vbox);
+-    gtk_widget_show_all (vbox);
++    GtkWidget *overlay = gtk_overlay_new ();
++    gtk_container_add (GTK_CONTAINER(overlay), vbox);
++    menu_box = make_menu ();
++    if (menu_box) {
++        gtk_overlay_add_overlay (GTK_OVERLAY(overlay), menu_box);
++    }
++    gtk_container_add (GTK_CONTAINER(self->window), overlay);
++    gtk_widget_show_all (overlay);
+ }
+ 
+ 
+diff --git a/src/sms_code.rs b/src/sms_code.rs
+index 2584988..e79c7db 100644
+--- a/src/sms_code.rs
++++ b/src/sms_code.rs
+@@ -161,7 +161,7 @@ fn keyboard() -> Option<Rc<RefCell<Submission>>> { KEYBOARD.with(|k| k.borrow().
+ /// Another field has the focus, or none: look once the events are handled
+ pub fn field_changed() {
+     if keyboard().is_some() {
+-        glib::source::idle_add_local_full(glib::Priority::HIGH, || { look(); glib::ControlFlow::Break });
++        glib::source::idle_add_local_full(glib::Priority::HIGH, || { crate::comma_menu::hide(); look(); glib::ControlFlow::Break });
+     }
+ }
+ 
+@@ -183,15 +183,26 @@ fn look() {
+     if let (true, Some(f)) = (ask, field) { ask_lock(f); }
+ }
+ 
+-fn ask_lock(asked_for: u32) {
++/// Runs `then` if the lock answers that it is open. No answer, or another
++/// one: nothing.
++pub(crate) fn if_unlocked(then: impl FnOnce() + 'static) {
++    ask(move |unlocked| if unlocked { then() });
++}
++
++fn ask(then: impl FnOnce(bool) + 'static) {
+     let argv: [&std::ffi::OsStr; 5] = ["timeout".as_ref(), "2".as_ref(), "omarchy-shell".as_ref(), "lock".as_ref(), "isLocked".as_ref()];
+     let p = match gio::Subprocess::newv(&argv, gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE) {
+         Ok(p) => p,
+-        Err(_) => return,
++        Err(_) => return then(false),
+     };
+     let q = p.clone();
+     p.communicate_utf8_async(None, gio::Cancellable::NONE, move |r| {
+-        let unlocked = matches!(&r, Ok((Some(out), _)) if says_unlocked(q.is_successful(), out));
++        then(matches!(&r, Ok((Some(out), _)) if says_unlocked(q.is_successful(), out)));
++    });
++}
++
++fn ask_lock(asked_for: u32) {
++    ask(move |unlocked| {
+         let keyboard = match keyboard() { Some(k) => k, None => return };
+         let again = match keyboard.try_borrow_mut() {
+             Ok(mut s) => {
+diff --git a/src/state.rs b/src/state.rs
+index c94f8d4..fa094a4 100644
+--- a/src/state.rs
++++ b/src/state.rs
+@@ -78,6 +78,8 @@ pub enum Event {
+     LayoutChoice(LayoutChoice),
+     OverlayChanged(popover::LayoutId),
+     Debug(debug::Event),
++    /// The owner changed the size of the keyboard or its rows
++    SettingsChanged,
+     /// Event triggered because a moment in time passed.
+     /// Use to animate state transitions.
+     /// The value is the ideal arrival time.
+@@ -257,7 +259,8 @@ impl Application {
+                 ..self
+             },
+ 
+-            Event::TimeoutReached(_) => self,
++            // (they are read when the outcome is made)
++            Event::TimeoutReached(_) | Event::SettingsChanged => self,
+ 
+             Event::Visibility(visibility) => Self {
+                 visibility_override: match visibility {
+@@ -496,7 +499,7 @@ pub fn choice(key: &str) -> String {
+ 
+ /// What the owner makes of the keyboard's height
+ fn height_factor(choice: &str) -> f64 {
+-    match choice { "short" => 0.87, "tall" => 1.13, _ => 1.0 }
++    match choice { "short" => 0.87, "tall" => 1.13, "extra-tall" => 1.26, _ => 1.0 }
+ }
+ 
+ /// The keys stay as tall as they were: the row comes on top. At most two
+diff --git a/src/submission.rs b/src/submission.rs
+index 439ca65..91ba07f 100644
+--- a/src/submission.rs
++++ b/src/submission.rs
+@@ -316,6 +316,9 @@ pub struct Submission {
+     virtual_keyboard: VirtualKeyboard,
+     modifiers_active: Vec<(KeyStateId, Modifier)>,
+     held_letter: Option<HeldLetter>,
++    /// The comma key is down: a tap, or a hold that opens the menu
++    pub comma: Option<crate::comma_menu::HeldComma>,
++    comma_presses: u32,
+     /// For the letter above the finger
+     symbol_shown: Option<&'static str>,
+     /// The edit being made puts a symbol in a held letter's place
+@@ -744,6 +747,7 @@ impl Drop for WatchHeldOnDrop {
+         watch_held(&self.0);
+         watch_erase(&self.0);
+         watch_letter(&self.0);
++        crate::comma_menu::watch(&self.0);
+     }
+ }
+ 
+@@ -777,6 +781,8 @@ impl Submission {
+             modifiers_active: Vec::new(),
+             erasing: None,
+             held_letter: None,
++            comma: None,
++            comma_presses: 0,
+             symbol_shown: None,
+             swaps_letter: false,
+             virtual_keyboard: VirtualKeyboard(vk),
+@@ -1368,6 +1374,35 @@ impl Submission {
+         data: SubmitData,
+         keycodes: &Vec<KeyCode>,
+         time: Timestamp,
++    ) {
++        crate::comma_menu::hide();
++        // its turn was before this key
++        self.type_comma(time);
++        if let SubmitData::Text(t) = &data {
++            if t.as_bytes() == b"," && self.modifiers_active.is_empty() && !self.is_secret_field() {
++                self.comma_presses = self.comma_presses.wrapping_add(1);
++                self.comma = Some(crate::comma_menu::HeldComma { key: key_id, text: (*t).clone(), keycodes: keycodes.clone(), field: self.field(), press: self.comma_presses, watched: false, held: false });
++                return;
++            }
++        }
++        self.press(key_id, data, keycodes, time)
++    }
++
++    /// The comma of a key that was not held long enough for the menu
++    fn type_comma(&mut self, time: Timestamp) {
++        // (not into a field that came up under the finger)
++        let field = self.field();
++        if let Some(k) = self.comma.take().filter(|k| !k.held && k.field == field) {
++            self.press(k.key, SubmitData::Text(&k.text), &k.keycodes, time);
++        }
++    }
++
++    fn press(
++        &mut self,
++        key_id: KeyStateId,
++        data: SubmitData,
++        keycodes: &Vec<KeyCode>,
++        time: Timestamp,
+     ) {
+         let mods_are_on = !self.modifiers_active.is_empty();
+         let erase = matches!(data, SubmitData::Erase);
+@@ -1572,6 +1607,7 @@ impl Submission {
+     }
+ 
+     pub fn handle_release(&mut self, key_id: KeyStateId, time: Timestamp) {
++        if self.comma.as_ref().map(|k| k.key == key_id).unwrap_or(false) { self.type_comma(time); }
+         if self.erasing.as_ref().map(|e| e.key == key_id).unwrap_or(false) { self.erasing = None; }
+         if self.held_letter.as_ref().map(|e| e.key == key_id).unwrap_or(false) { self.held_letter = None; }
+         // a held commit with a known word waits for watch_held(), which the
