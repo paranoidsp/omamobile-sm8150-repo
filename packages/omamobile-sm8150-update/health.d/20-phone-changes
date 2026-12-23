@@ -1,0 +1,116 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# After an update: are the phone's changes to Omarchy (the lock's number pad and swipe pattern, ...) still there?
+# They are patches that omamobile-omarchy puts on again after every Omarchy update. When they no longer fit, Omarchy's own
+# files stay: a lock that needs a keyboard.
+#
+# omamobile-sm8150-update takes any exit but 0, and a timeout, for a bad update and rolls the phone back. So this exits 1 only
+# when the loss is certain:
+#   - in the snapshot from just before the update every change was in place, and
+#   - now the record of the changes no longer holds, and at least one file they change is, byte for byte, the one Omarchy ships;
+#   - and it is still so 3 s later.
+# Everything else exits 0 and says why in the journal: no pending update, no snapshot, changes missing before already, a file
+# changed by hand, an unreadable record, no Python, an error in here, or no answer after 60 s.
+state=${OMAMOBILE_UPDATE_STATE:-/.snapshots/omamobile-update} snap=${OMAMOBILE_UPDATE_SNAPDIR:-/.snapshots} root=${OMAMOBILE_UPDATE_ROOT:-/}
+wait=${OMAMOBILE_UPDATE_CHECK_WAIT:-60}
+say() { echo "phone changes: $*"; logger -t omamobile-sm8150-update -- "phone changes: $*" 2>/dev/null; }
+
+id=$(sed -n 's/^snapshot=//p' "$state/pending" 2>/dev/null | tail -n1)
+[[ -n $id && -d $snap/$id ]] || { say "not judged: no update with a snapshot is pending"; exit 0; }
+
+# In the background: a read that hangs in the kernel can't be stopped, only left behind
+python3 -I - "$snap/$id" "$root" > >(while read -r l; do say "$l"; done) 2>&1 <<'PY' &
+import gzip, hashlib, json, os, re, sys, time
+
+STATE = "var/lib/omamobile/omarchy-patches/state.json"     # written by omamobile-omarchy-patches after a success
+DB = "var/lib/pacman/local"
+
+
+def sha(path):
+    if os.path.islink(path) or not os.path.isfile(path):
+        return None
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def omarchy(root):
+    """The installed Omarchy as the record names it, and {file: sha256} as shipped."""
+    names, files = [], {}
+    for entry in sorted(os.listdir(os.path.join(root, DB))):
+        if not re.match(r"omarchy(-dev)?-[^-]+-[^-]+$", entry):
+            continue
+        d = os.path.join(root, DB, entry)
+        with open(os.path.join(d, "desc")) as f:
+            desc = f.read()
+        names.append("%s %s" % tuple(re.search(r"%%%s%%\n(.+)" % k, desc)[1] for k in ("NAME", "VERSION")))
+        default = ""
+        with gzip.open(os.path.join(d, "mtree"), "rt") as f:
+            for line in f:
+                m = re.search(r"sha256digest=(\w+)", line)
+                if line.startswith("./") and m:
+                    name = re.sub(r"\\([0-7]{3})", lambda o: chr(int(o[1], 8)), line.split()[0][2:])
+                    files[name] = m[1]
+    return " ".join(names), files
+
+
+def record(root):
+    with open(os.path.join(root, STATE)) as f:
+        return json.load(f)
+
+
+def holds(root):
+    """Every change in place, by the record?"""
+    r = record(root)
+    return bool(r["files"]) and r["omarchy"] == omarchy(root)[0] and all(
+        sha(os.path.join(root, f)) == i["patched"] for f, i in r["files"].items())
+
+
+def lost(root, before):
+    """The files our changes were in and that are Omarchy's own now. None: the record holds."""
+    name, shipped = omarchy(root)
+    files = before["files"]
+    try:
+        if holds(root):
+            return None
+        r = record(root)
+        if r["omarchy"] == name:
+            files = r["files"]      # put on since: a file the changes no longer touch is Omarchy's own by right
+    except (OSError, ValueError, KeyError):
+        pass                        # no usable record: the files themselves decide
+    # a change Omarchy has taken over leaves the file as shipped too
+    return [f for f, i in sorted(files.items()) if f in shipped and i.get("patched") != shipped[f]
+            and sha(os.path.join(root, f)) == shipped[f]]
+
+
+def main(before, now):
+    if not holds(before):
+        print("not judged: they weren't all in place before the update either")
+        return 0
+    was = record(before)
+    for again in (1, 0):
+        gone = lost(now, was)
+        if gone is None:
+            print("in place")
+            return 0
+        if not gone:
+            print("not judged: the record doesn't match, but no file is Omarchy's own")
+            return 0
+        time.sleep(3 * again)
+    print("LOST in %d files, among them %s" % (len(gone), next((f for f in gone if "lock" in f), gone[0])))
+    return 3
+
+
+try:
+    code = main(*sys.argv[1:3])
+except Exception as e:
+    print("not judged: %s: %s" % (type(e).__name__, e))
+    code = 0
+sys.stdout.flush()
+os._exit(code)
+PY
+job=$!
+for ((i = 0; i < wait; i++)); do kill -0 "$job" 2>/dev/null || break; sleep 1; done
+if kill -0 "$job" 2>/dev/null; then
+  say "not judged: no answer after $wait s"; kill "$job" 2>/dev/null; exit 0
+fi
+wait "$job"; (($? != 3))
