@@ -20,18 +20,19 @@ FAKES = {
 echo "pacman $*" >> $T/calls
 case $1 in
 -Q) cat $T/installed; exit ;;
--Qp) cat $2; echo; exit ;;
+-Qp) head -1 $2; exit ;;
 --config) [[ $* == *" -Syuw "* ]] || exit 9; echo "$*" > $T/fetched; cp $2 $T/used.conf; [[ ! -f $T/no-download ]]; exit ;;
--R) shift; for n; do [[ $n == -* ]] || sed -i "/^$n /d" $T/installed; done; exit ;;
+-R) shift; for n; do rm -f $T/files/$n; [[ $n == -* ]] || sed -i "/^$n /d" $T/installed; done; exit ;;
 -U) [[ $* == *--print* || ! -f $T/var/lib/pacman/db.lck && ! -f $T/owner-first ]] || { [[ $LC_ALL$LANGUAGE == C.UTF-8 ]] && echo "error: unable to lock database" || echo "Fehler: Datenbank gesperrt"; exit 1; }
   if [[ $* != *--print* && -f $T/power-cut ]]; then rm $T/power-cut; touch $T/var/lib/pacman/db.lck
     sed -i "s/^cam .*/cam 1.1-1/" $T/installed; echo half > $T/cam-files; kill -9 $PPID; exit 1; fi
   [[ $* == *--print* ]] || rm -f $T/cam-files
+  [[ $* == *--print* ]] || { for a; do case $a in *.pkg.tar.zst) grep -q '^usr/lib/.*/' "$a" && [[ -d $T/home/kv ]] && mkdir -p $T/home/kv/.local/state/omarchy && touch $T/home/kv/.local/state/omarchy/reboot-required ;; esac; done; }
   shift; p=; fs=(); for a; do case $a in --print) p=1 ;; *.pkg.tar.zst) fs+=("$a") ;; esac; done
   [[ -n $p && -f $T/refuses ]] && { echo "error: refused"; exit 1; }
   for f in "${fs[@]}"; do b=${f##*/}; b=${b%-*}; r=${b##*-}; b=${b%-*}; n=${b%-*}; v=${b##*-}-$r
     if [[ -n $p ]]; then echo "PLAN $n $v"; else
-      sed -i "/^$n /d" $T/installed; echo "$n $v" >> $T/installed; [[ $v == $(cat $T/bad 2>/dev/null) ]] && echo bad.service > $T/failed || : > $T/failed; fi
+      sed -i "/^$n /d" $T/installed; echo "$n $v" >> $T/installed; mkdir -p $T/files; tail -n +2 "$f" > $T/files/$n; echo $v > $T/files/$n.version; [[ $v == $(cat $T/bad 2>/dev/null) ]] && echo bad.service > $T/failed || : > $T/failed; fi
   done
   [[ -n $p && "${fs[*]}" == */cam-* ]] && cat $T/plan-extra 2>/dev/null
   [[ -z $p && -f $T/dies ]] && { rm $T/dies; exit 1; }; exit 0 ;;
@@ -44,13 +45,62 @@ esac''',
     # the update tool: what it does to the phone is in $T/update-does
     "omamobile-sm8150-update": 'echo "update $* | $OMAMOBILE_UPDATE_PACMAN" >> $T/calls; source $T/update-does',
     "vercmp": '[[ $1 == "$2" ]] && echo 0 && exit; [[ $(printf "%s\\n" "$1" "$2" | sort -V | tail -1) == "$1" ]] && echo 1 || echo -1',
-    "systemctl": 'case $* in reboot) echo REBOOT >> $T/calls ;; *is-active*) exit 0 ;; --user*) ;; *--failed*) cat $T/failed 2>/dev/null ;; esac',
+    "systemctl": '[[ $* == *--machine*$(cat $T/no-user-manager 2>/dev/null)* && -f $T/no-user-manager ]] && { echo "Failed to connect to user scope bus" >&2; exit 1; }; case $* in reboot) echo REBOOT >> $T/calls ;; *is-active*) exit 0 ;; --user*--failed*) ;; *--failed*) cat $T/failed 2>/dev/null ;; *) exec python3 $T/systemd.py "$@" ;; esac',
+    "bsdtar": '[[ $1 == -tf ]] && tail -n +2 "$2"; exit 0',
     "busctl": 'case $* in *State) echo "u $(cat $T/state)" ;; *Metered) echo "u $(cat $T/metered)" ;; esac',
     "mmcli": 'case $* in -L) echo "  /org/freedesktop/ModemManager1/Modem/0 [x]" ;; *) cat $T/call-rc >/dev/null 2>&1 && exit 1; cat $T/calls-up 2>/dev/null || echo "No calls were found" ;; esac',
-    "pgrep": "exit 0",
+    # asked before the install and again after the settling time: `later` is what happens in between
+    "pgrep": 'if [[ -f $T/later ]] && grep -q "^rec 2-1" $T/installed; then mv $T/later $T/later.done; . $T/later.done; fi; exit 0',
     "systemd-inhibit": 'echo "inhibit $1 ${@: -1}" >> $T/calls; while [[ $1 == --* ]]; do shift; done; [[ $1 == sleep ]] || exec "$@"',
-    "omamobile-sm8150-snapshot": '[[ -f $T/no-snap ]] && exit 0; [[ -f $T/owner-installs ]] && { rm $T/owner-installs; touch $T/var/lib/pacman/db.lck; }; echo snapshot >> $T/calls; mkdir $T/.snapshots/pacman-$(date +%s%N)',
+    "omamobile-sm8150-snapshot": '[[ -f $T/no-snap ]] && exit 0; [[ -f $T/owner-installs ]] && { rm $T/owner-installs; touch $T/var/lib/pacman/db.lck; }; [[ -f $T/during-snapshot ]] && . $T/during-snapshot; echo snapshot >> $T/calls; mkdir $T/.snapshots/pacman-$(date +%s%N)',
 }
+
+# Just enough of systemd: a unit is there when an installed package lists it, a package's .wants link says what starts it, and
+# behave.json says what "UNIT VERSION" does when it is started ("active" if it says nothing). State is kept in units.json.
+SYSTEMD = r'''
+import json, os, re, sys
+T = os.path.dirname(os.path.abspath(__file__))
+def load(n):
+    try: return json.load(open(T + "/" + n))
+    except OSError: return {}
+who, a = "system", [x for x in sys.argv[1:] if x not in ("--no-block", "--", "--user")]
+if a[0].startswith("--machine"): who = a.pop(0).split("=")[1].split("@")[0]
+verb, names = a[0], [x for x in a[1:] if not x.startswith("--")]
+st, how = load("units.json"), load("behave.json")
+units = {}
+for n in os.listdir(T + "/files") if os.path.isdir(T + "/files") else []:
+    if n.endswith(".version"): continue
+    ver = open(T + "/files/" + n + ".version").read().strip()
+    for l in open(T + "/files/" + n):
+        m = re.fullmatch(r"usr/lib/systemd/(system|user)/(?:(.+)\.wants/)?(.+)\n", l)
+        if m and (m[1] == "system") == (who == "system"):
+            u = units.setdefault(m[3], {"ver": ver, "by": ""})
+            if m[2]: u["by"] = m[2]
+if verb == "daemon-reload": sys.exit()
+if verb == "reset-failed":        # not in the list of what was done; without it a used up start limit refuses the next start
+    for n in names: st.get(who + " " + n, {}).pop("limit", None)
+    json.dump(st, open(T + "/units.json", "w")); sys.exit()
+if verb != "show": open(T + "/ctl", "a").write("%s %s %s\n" % (who, verb, " ".join(names)))
+for i, n in enumerate(names):
+    k = who + " " + n
+    s = st.setdefault(k, {"ActiveState": "inactive"})
+    b = how.get("%s %s" % (n, units.get(n, {}).get("ver")), {})
+    if verb == "show":
+        p = {"LoadState": b.get("load", "loaded") if n in units or n.endswith(".target") else "not-found", "Type": b.get("type", "simple"), "Result": "success",
+             "ConditionResult": "no", "ConditionTimestampMonotonic": "0", "NRestarts": "0", "Job": "", "WantedBy": units.get(n, {}).get("by", ""), "RequiredBy": "", "UpheldBy": "", **s}
+        if s.get("masked"): p["LoadState"] = "masked"
+        print(("\n" if i else "") + "\n".join("%s=%s" % x for x in p.items()))
+    elif s.get("limit"): s.update(ActiveState="failed", Result="start-limit-hit")
+    elif how.get("refuses") == n: sys.exit(1)
+    elif verb == "stop": s.update(ActiveState="inactive")
+    else:
+        if b.get("limit"): s["limit"] = True
+        s.update(ConditionResult="yes", ConditionTimestampMonotonic="5", Result="success", NRestarts="0")
+        s.update({"active": {"ActiveState": "active"}, "fails": {"ActiveState": "failed", "Result": "exit-code"}, "flaps": {"ActiveState": "active", "NRestarts": "3"},
+                  "ends": {"ActiveState": "inactive"}, "skips": {"ActiveState": "inactive", "ConditionResult": "no"},
+                  "queued": {"ActiveState": "active", "Job": "7"}, "hangs": {"ActiveState": "activating"}}[b.get("start", "ends" if b.get("type") == "oneshot" else "active")])
+json.dump(st, open(T + "/units.json", "w"))
+'''
 
 
 def gpg(home, *a, **k):
@@ -82,6 +132,7 @@ class Small(unittest.TestCase):
         for n, body in FAKES.items():
             (t / "bin" / n).write_text(f"#!/bin/bash\nT={t}\n{body}\n")
             (t / "bin" / n).chmod(0o755)
+        self.put("systemd.py", SYSTEMD)
         self.put("etc/pacman.d/omamobile-sm8150-mirrorlist", f"# Server = https://no\nServer = file://{t}/testing\n")
         ring = "usr/share/pacman/keyrings/omamobile-sm8150"
         self.put(ring + ".gpg", gpg(self.keys, "--armor", "--export"))     # both keys: only the trusted one counts
@@ -89,6 +140,7 @@ class Small(unittest.TestCase):
         self.put(ring + "-revoked", "")
         for f, v in {"type": "Battery", "capacity": "80", "status": "Discharging"}.items():
             self.put("sys/class/power_supply/bat/" + f, v + "\n")
+        self.put("proc/sys/kernel/random/boot_id", "one")
         self.put("state", "70")
         self.put("metered", "4")
         self.put("installed", "bash 5-1\ncam 1.0-1\nstore 2-1\n")
@@ -99,14 +151,14 @@ class Small(unittest.TestCase):
         (self.t / name).parent.mkdir(parents=True, exist_ok=True)
         (self.t / name).write_text(text)
 
-    def package(self, name, ver, where="testing", key=0):
+    def package(self, name, ver, where="testing", key=0, files=()):
         f = self.t / where / f"{name}-{ver}-any.pkg.tar.zst"
-        f.write_bytes(f"{name} {ver}".encode())
+        f.write_text("".join(x + "\n" for x in (f"{name} {ver}", *files)))
         gpg(self.keys, "-u", self.fpr[key], "--detach-sign", "-o", str(f) + ".sig", str(f))
         return f
 
-    def entry(self, name, ver, **k):
-        f = self.package(name, ver)
+    def entry(self, name, ver, files=(), **k):
+        f = self.package(name, ver, files=files)
         return {"name": name, "version": ver, "file": f.name, "sha256": hashlib.sha256(f.read_bytes()).hexdigest(), "what": "the " + name, **k}
 
     def publish(self, *pkgs, key=0, **k):
@@ -116,7 +168,7 @@ class Small(unittest.TestCase):
     def tool(self, *a, rc=0):
         r = subprocess.run([sys.executable, TOOL, *a], capture_output=True, text=True, env={
             **os.environ, "LANG": "de_DE.UTF-8", "LANGUAGE": "de", "PATH": f"{self.t}/bin:{os.environ['PATH']}", "SMALL_UPDATES_ROOT": str(self.t), "SMALL_UPDATES_SETTLE": "0",
-            "SMALL_UPDATES_NET_WAIT": "0", "SMALL_UPDATES_POLL": "0", "SMALL_UPDATES_RESTART_WAIT": "0"})
+            "SMALL_UPDATES_NET_WAIT": "0", "SMALL_UPDATES_POLL": "0", "SMALL_UPDATES_RESTART_WAIT": "0", "SMALL_UPDATES_SLOW_START": "0"})
         self.assertEqual(r.returncode, rc, r.stdout + r.stderr)
         self.assertEqual(r.stderr, "")
         return r.stdout
@@ -406,6 +458,312 @@ class Small(unittest.TestCase):
         for end in ("", ".sig"):
             shutil.copy(str(other) + end, str(self.old) + end)
         self.untouched("no way back")
+
+    # --- packages with services (pippin, 2026-12-23)
+    REC = ("usr/lib/systemd/system/rec.service", "usr/lib/systemd/system/multi-user.target.wants/rec.service")
+    IME = ("usr/lib/systemd/user/ime.service", "usr/lib/systemd/user/graphical-session.target.wants/ime.service")
+    HOOK = "[Trigger]\nType = Path\nTarget = usr/lib/systemd/system/*\nTarget = usr/lib/systemd/user/*\nTarget = usr/lib/udev/rules.d/*\n"
+
+    def services(self, old, new, state=None, **behave):
+        """rec 1-1 with the files `old` is on the phone, 2-1 with `new` is in the list under "services"; someone is logged in"""
+        (self.t / "run/user/1000").mkdir(parents=True, exist_ok=True)
+        (self.t / "home/kv").mkdir(parents=True, exist_ok=True)
+        self.put("etc/passwd", "root:x:0:0::/root:/bin/bash\nkv:x:1000:1000::/home/kv:/bin/bash\n")
+        self.put("usr/share/libalpm/hooks/omamobile-sm8150-reboot-required.hook", self.HOOK)
+        self.put("units.json", json.dumps({"system multi-user.target": {"ActiveState": "active"}, "1000 graphical-session.target": {"ActiveState": "active"},
+                                           **{k: v if isinstance(v, dict) else {"ActiveState": v} for k, v in (state or {}).items()}}))
+        self.put("behave.json", json.dumps(behave))
+        if old is not None:
+            self.package("rec", "1-1", files=old)
+            self.put("installed", "bash 5-1\nrec 1-1\n")
+            self.put("files/rec", "".join(x + "\n" for x in old))
+            self.put("files/rec.version", "1-1")
+        self.publish(services=[self.entry("rec", "2-1", new, **({} if old is not None else {"new": True}))])
+
+    def did(self):
+        f = self.t / "ctl"
+        return f.read_text().splitlines() if f.exists() else []
+
+    def state_of(self, unit):
+        return json.loads((self.t / "units.json").read_text())[unit]["ActiveState"]
+
+    @property
+    def asked(self):
+        return (self.t / "home/kv/.local/state/omarchy/reboot-required").exists()
+
+    def test_a_running_service_is_restarted_and_no_restart_is_asked_for(self):
+        self.services(self.REC, self.REC, {"system rec.service": "active"})
+        self.assertIn("in: rec 2-1", self.tool("run"))
+        self.assertEqual(self.did(), ["system restart rec.service"])
+        self.assertFalse(self.asked)
+
+    def test_a_new_service_is_started(self):
+        for old in ((), None):
+            with self.subTest(old=old):
+                self.setUp()
+                self.services(old, self.REC)
+                self.assertIn("in: rec 2-1", self.tool("run"))
+                self.assertEqual(self.did(), ["system start rec.service"])
+                self.assertFalse(self.asked)
+
+    def test_a_service_that_doesnt_run_undoes_the_update(self):
+        for start in ("fails", "flaps", "ends", "hangs"):
+            with self.subTest(start=start):
+                self.setUp()
+                self.services(self.REC, self.REC, {"system rec.service": "active"}, **{"rec.service 2-1": {"start": start}})
+                out = self.tool("run", rc=1)
+                self.assertIn("undone: rec 2-1", out)
+                self.assertNotIn("NOT undone", out)
+                self.assertEqual(self.has("rec"), "1-1")
+                self.assertEqual(self.did(), ["system restart rec.service"] * 2)
+                self.assertEqual(self.state_of("system rec.service"), "active")
+                self.assertFalse(self.asked)
+                self.assertIn("rec.service doesn't run", json.loads(self.tool("get"))["last"]["why"])
+
+    def test_a_unit_systemd_cant_read_undoes_the_update(self):
+        for old, was in ((self.REC, "active"), ((), None)):
+            with self.subTest(old=old):
+                self.setUp()
+                self.services(old, self.REC, {"system rec.service": was} if was else {}, **{"rec.service 2-1": {"load": "bad-setting"}})
+                self.assertIn("undone: rec 2-1", self.tool("run", rc=1))
+
+    def test_a_new_service_that_doesnt_run_is_stopped_with_the_undo(self):
+        self.services((), self.REC, **{"rec.service 2-1": {"start": "flaps"}})
+        self.assertIn("undone: rec 2-1", self.tool("run", rc=1))
+        self.assertEqual(self.did(), ["system start rec.service", "system stop rec.service"])
+        self.assertEqual(self.state_of("system rec.service"), "inactive")
+
+    def test_a_service_that_leaves_is_stopped_and_comes_back_with_the_undo(self):
+        self.services(self.REC, (), {"system rec.service": "active"})
+        self.tool("run")
+        self.assertEqual(self.did(), ["system stop rec.service"])
+        self.setUp()
+        self.services(self.REC, (), {"system rec.service": "active"})
+        self.put("bad", "2-1")
+        self.assertIn("undone: rec 2-1", self.tool("run", rc=1))
+        self.assertEqual(self.did(), ["system stop rec.service", "system restart rec.service"])
+
+    def test_when_the_old_service_doesnt_come_back_it_says_so(self):
+        self.services(self.REC, self.REC, {"system rec.service": "active"}, **{"rec.service 2-1": {"start": "fails"}, "rec.service 1-1": {"start": "fails"}})
+        self.assertIn("NOT undone", self.tool("run", rc=1))
+        self.assertIn("could not be undone", json.loads(self.tool("get"))["note"])
+        self.assertTrue(self.asked, "a restart may still help")
+
+    def test_what_was_stopped_or_switched_off_stays_so(self):
+        for state in ("inactive", "failed", {"ActiveState": "inactive", "masked": True}):
+            with self.subTest(state=state):
+                self.setUp()
+                self.services(self.REC, self.REC, {"system rec.service": state})
+                self.assertIn("in: rec 2-1", self.tool("run"))
+                self.assertEqual(self.did(), [])
+
+    def test_one_that_kept_crashing_before_doesnt_undo_a_fix(self):
+        self.services(self.REC, self.REC, {"system rec.service": "activating"}, **{"rec.service 2-1": {"start": "flaps"}})
+        self.assertIn("in: rec 2-1", self.tool("run"))
+
+    def test_one_that_runs_once_at_each_login_runs_again(self):
+        once = {"ime.service 1-1": {"type": "oneshot"}, "ime.service 2-1": {"type": "oneshot"}}
+        self.services(self.IME, self.IME, **once)
+        self.assertIn("in: rec 2-1", self.tool("run"))
+        self.assertEqual(self.did(), ["1000 start ime.service"])
+        self.assertFalse(self.asked)
+        self.setUp()
+        self.services(self.IME, self.IME, **{**once, "ime.service 2-1": {"type": "oneshot", "start": "fails"}})
+        self.assertIn("undone: rec 2-1", self.tool("run", rc=1))
+
+    def test_a_job_its_timer_starts_is_left_to_the_timer(self):
+        f = ("usr/lib/systemd/system/tune.service", "usr/lib/systemd/system/tune.timer", "usr/lib/systemd/system/multi-user.target.wants/tune.timer")
+        for state, does in (({"system tune.timer": "active"}, "restart"), ({}, None)):
+            with self.subTest(state=state):
+                self.setUp()
+                self.services(f, f, state, **{"tune.service 2-1": {"type": "oneshot"}})
+                self.tool("run")
+                self.assertEqual(self.did(), ["system restart tune.timer"] if does else [])
+
+    def test_one_whose_own_condition_isnt_met_is_fine(self):
+        self.services((), self.REC, **{"rec.service 2-1": {"start": "skips"}})
+        self.assertIn("in: rec 2-1", self.tool("run"))
+
+    def test_nobody_logged_in_leaves_the_users_services_alone(self):
+        self.services(self.IME, self.IME)
+        shutil.rmtree(self.t / "run/user")
+        self.assertIn("in: rec 2-1", self.tool("run"))
+        self.assertEqual(self.did(), [])
+        self.assertFalse(self.asked)
+
+    def test_a_restart_somebody_else_asked_for_stays(self):
+        self.services(self.REC, self.REC, {"system rec.service": "active"})
+        self.put("home/kv/.local/state/omarchy/reboot-required", "")
+        self.tool("run")
+        self.assertTrue(self.asked)
+
+    def test_the_request_stays_when_more_than_services_changed(self):
+        for old, new in ((self.REC, (*self.REC, "usr/lib/udev/rules.d/9.rules")), ((*self.REC, "usr/lib/udev/rules.d/9.rules"), self.REC),
+                         (self.REC, (*self.REC, "usr/lib/systemd/system/other.service.d/x.conf"))):
+            with self.subTest(new=new):
+                self.setUp()
+                self.services(old, new, {"system rec.service": "active"})
+                self.assertIn("the request stays", self.tool("run"))
+                self.assertTrue(self.asked)
+
+    def test_the_services_key_is_checked_like_the_packages(self):
+        self.services(self.REC, self.REC)
+        self.publish(services=[{**self.entry("rec", "2-1", self.REC), "file": "../rec-2-1-any.pkg.tar.zst"}])
+        self.assertIn("may not have", self.tool("run"))
+        self.publish(services=[{**self.entry("rec", "2-1", self.REC), "sha256": "0" * 64}])
+        self.assertIn("isn't the file in the list", self.tool("run"))
+        self.assertEqual(self.has("rec"), "1-1")
+
+    def test_cut_off_while_a_service_changed(self):
+        self.services(self.REC, (*self.REC, "usr/lib/systemd/system/more.service"), {"system rec.service": "active"})
+        self.cut_off()
+        self.put("ctl", "")
+        self.put("units.json", json.dumps({"system multi-user.target": {"ActiveState": "inactive", "Job": "7"}, "system more.service": {"ActiveState": "active"}}))
+        shutil.rmtree(self.t / "run/user")           # at the start: before the desktop, nobody is logged in
+        self.put("proc/sys/kernel/random/boot_id", "two")
+        self.assertIn("rec.service wasn't checked", self.tool("recover"))
+        self.assertEqual(self.has("rec"), "1-1")
+        self.assertEqual(self.did(), ["system stop more.service", "system start rec.service"])
+        self.assertTrue(self.asked, "nobody waited to see whether it runs")
+
+    def test_cut_off_and_put_right_later_leaves_a_stopped_service_stopped(self):
+        self.services(self.REC, self.REC)
+        self.cut_off()
+        self.put("ctl", "")
+        self.tool("run")
+        self.assertEqual((self.has("rec"), self.did()), ("1-1", []))
+
+    # --- galadriel, 2026-12-23: the second read of 12b71ad
+    ASK = "mkdir -p $T/home/kv/.local/state/omarchy; touch $T/home/kv/.local/state/omarchy/reboot-required\n"
+
+    def test_gal_a_once_a_start_service_that_stays_active_runs_again_or_the_request_stays(self):
+        # Type=oneshot with RemainAfterExit=yes: "active" since the start, with what the old version did
+        once = {"rec.service 1-1": {"type": "oneshot"}, "rec.service 2-1": {"type": "oneshot", "start": "active"}}
+        self.services(self.REC, self.REC, {"system rec.service": "active"}, **once)
+        self.tool("run")
+        self.assertTrue(self.did() or self.asked, "the new version never ran, and nobody is told to restart")
+
+    def test_gal_a_request_made_while_it_settles_stays(self):
+        self.services(self.REC, self.REC, {"system rec.service": "active"})
+        self.put("later", "sleep 0.05\n" + self.ASK)
+        self.tool("run")
+        self.assertTrue((self.t / "later.done").exists())
+        self.assertTrue(self.asked, "somebody else's request, made after our install, is gone")
+
+    def test_gal_a_request_made_while_the_snapshot_is_made_stays(self):
+        self.services(self.REC, self.REC, {"system rec.service": "active"})
+        self.put("during-snapshot", self.ASK)
+        self.tool("run")
+        self.assertTrue(self.asked, "somebody else's request, made before our install, is gone")
+
+    def test_gal_a_user_manager_that_doesnt_answer_keeps_the_request(self):
+        self.services(self.IME, self.IME, **{"ime.service 1-1": {"type": "oneshot"}, "ime.service 2-1": {"type": "oneshot"}})
+        self.put("no-user-manager", "")
+        self.tool("run")
+        self.assertEqual(self.did(), [])
+        self.assertTrue(self.asked, "someone is logged in, their service wasn't touched, and the request is gone")
+
+    def test_gal_what_is_switched_off_while_the_snapshot_is_made_stays_off(self):
+        self.services(self.REC, self.REC, {"system rec.service": "active"})
+        self.put("during-snapshot", "sed -i 's/\"system rec.service\": {\"ActiveState\": \"active\"/\"system rec.service\": {\"ActiveState\": \"inactive\"/' $T/units.json\n")
+        self.tool("run")
+        self.assertEqual(self.did(), [])
+
+    def test_gal_killed_while_it_settles_brings_the_old_service_back(self):
+        # no restart in between: the tool is killed, the next run puts it right
+        self.services(self.REC, self.REC, {"system rec.service": "active"}, **{"rec.service 2-1": {"start": "fails"}})
+        self.killed_while_it_settles()
+        self.assertEqual(self.state_of("system rec.service"), "failed")
+        self.tool("run")
+        self.assertEqual(self.has("rec"), "1-1")
+        self.assertEqual(self.state_of("system rec.service"), "active", "it ran before the update, and is off after the undo")
+
+    # --- pippin, the same day: what else may not lose the request, and what still takes it back
+    def test_the_request_goes_once_all_of_it_is_known_to_be_fine(self):
+        for state in ("inactive", {"ActiveState": "inactive", "masked": True}):
+            with self.subTest(state=state):
+                self.setUp()
+                self.services(self.REC, self.REC, {"system rec.service": state})
+                self.tool("run")
+                self.assertFalse(self.asked)
+        self.setUp()
+        once = {"rec.service 1-1": {"type": "oneshot"}, "rec.service 2-1": {"type": "oneshot", "start": "active"}}
+        self.services(self.REC, self.REC, {"system rec.service": "active"}, **once)
+        self.tool("run")
+        self.assertEqual((self.did(), self.asked), (["system restart rec.service"], False))
+
+    def test_the_request_stays_in_doubt(self):
+        ran = {"system rec.service": "active"}
+        for name, state, behave in (
+                ("the restart is refused, the old one still runs", ran, {"refuses": "rec.service"}),
+                ("the restart still waits, the old one still runs", ran, {"rec.service 2-1": {"start": "queued"}}),
+                ("one that runs once is still at it", {}, {"rec.service 1-1": {"type": "oneshot"}, "rec.service 2-1": {"type": "oneshot", "start": "hangs"}}),
+                ("it kept crashing before and still does", {"system rec.service": "activating"}, {"rec.service 2-1": {"start": "flaps"}}),
+                ("its condition wasn't met before", {"system rec.service": {"ActiveState": "inactive", "ConditionTimestampMonotonic": "5"}}, {})):
+            with self.subTest(name):
+                self.setUp()
+                self.services(self.REC, self.REC, state, **behave)
+                self.assertIn("in: rec 2-1", self.tool("run"))
+                self.assertTrue(self.asked)
+
+    def test_a_user_manager_that_only_doesnt_say_what_starts_it(self):
+        self.services(self.IME, self.IME, **{"ime.service 1-1": {"type": "oneshot"}, "ime.service 2-1": {"type": "oneshot"}})
+        self.put("no-user-manager", "show*.target")       # just what would start it
+        self.tool("run")
+        self.assertEqual((self.did(), self.asked), ([], True))
+
+    def test_somebody_elses_request_on_top_of_ours_during_an_undo_stays(self):
+        self.services(self.REC, self.REC, {"system rec.service": "active"}, **{"rec.service 2-1": {"start": "fails"}})
+        self.put("later", "sleep 0.05\n" + self.ASK)      # and then our second pacman touches it too
+        self.assertIn("undone: rec 2-1", self.tool("run", rc=1))
+        self.assertTrue(self.asked)
+
+    def test_a_login_while_it_installs(self):
+        self.services(self.IME, self.IME)
+        shutil.rmtree(self.t / "run/user")
+        p = self.t / "bin/pacman"
+        p.write_text(p.read_text().replace("echo \"pacman $*\"", "[[ $1 == -U && $* != *--print* ]] && mkdir -p $T/run/user/1000\necho \"pacman $*\"", 1))
+        self.tool("run")
+        self.assertTrue(self.asked)
+
+    def test_a_crash_loop_that_used_up_its_starts_comes_back(self):
+        self.services(self.REC, self.REC, {"system rec.service": "active"}, **{"rec.service 2-1": {"start": "fails", "limit": True}})
+        self.assertNotIn("NOT undone", self.tool("run", rc=1))
+        self.assertEqual(self.state_of("system rec.service"), "active")
+
+    def killed_while_it_settles(self):
+        self.put("later", "kill -9 $PPID\n")
+        self.tool("run", rc=-9)
+
+    def test_killed_while_it_settles_and_the_old_one_doesnt_run_either(self):
+        self.services(self.REC, self.REC, {"system rec.service": "active"}, **{"rec.service 2-1": {"start": "fails"}, "rec.service 1-1": {"start": "fails"}})
+        self.killed_while_it_settles()
+        self.assertIn("NOT undone", self.tool("run"))
+        self.assertTrue(self.asked)
+
+    def test_killed_while_it_settles_then_stopped_by_the_owner(self):
+        self.services(self.REC, self.REC, {"system rec.service": "active"})
+        self.killed_while_it_settles()
+        self.put("ctl", "")
+        (self.t / "home/kv/.local/state/omarchy/reboot-required").unlink()      # and the old request is gone too
+        f = self.t / "units.json"
+        f.write_text(f.read_text().replace('"system rec.service": {"ActiveState": "active"', '"system rec.service": {"ActiveState": "inactive"'))
+        self.tool("run")
+        self.assertEqual((self.has("rec"), self.did(), self.asked), ("1-1", [], True))
+
+    def test_killed_and_the_phone_restarted_forgets_what_ran_before(self):
+        self.services(self.REC, self.REC, {"system rec.service": "active"})
+        self.killed_while_it_settles()
+        self.put("proc/sys/kernel/random/boot_id", "two")
+        self.put("ctl", "")
+        self.put("units.json", json.dumps({"system multi-user.target": {"ActiveState": "active"}}))
+        self.tool("run")
+        self.assertEqual((self.has("rec"), self.did()), ("1-1", []))
+
+    def test_gal_a_crashed_service_whose_fix_comes_in_is_started_or_the_request_stays(self):
+        self.services(self.REC, self.REC, {"system rec.service": "failed"})
+        self.tool("run")
+        self.assertTrue(self.did() or self.asked, "the fix is in, isn't running, and nobody is told to restart")
 
 
 class Release(Small):
