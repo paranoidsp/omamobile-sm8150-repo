@@ -198,6 +198,7 @@ get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Sque
 set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "swipe-typing", "{value}"]
 requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "swipe-typing"]
 apply = "live"
+enforce = "once"   # the menu of a held comma key changes it too
 
 ["keyboard.emoji-suggestions"]
 title = "Suggest an emoji for a word"
@@ -237,21 +238,23 @@ get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Sque
 set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "number-row", "{value}"]
 requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "number-row"]
 apply = "live"
+enforce = "once"   # the menu of a held comma key changes it too
 
 ["keyboard.key-height"]
 title = "Height of the keys"
-summary = "Takes effect when the keyboard next opens."
+summary = "Also in the menu of a held comma key."
 page = "System"
 section = "Keyboard"
 order = 41
 type = "enum"
-choices = ["short", "normal", "tall"]
-labels = { short = "short", normal = "normal", tall = "tall" }
+choices = ["short", "normal", "tall", "extra-tall"]
+labels = { short = "short", normal = "normal", tall = "tall", extra-tall = "extra tall" }
 default = "normal"
 get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Squeekboard", "key-height"]
 set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "key-height", "{value}"]
 requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "key-height"]
 apply = "live"
+enforce = "once"   # the menu of a held comma key changes it too
 
 ["keyboard.one-handed"]
 title = "One-handed"
@@ -267,3 +270,4 @@ get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Sque
 set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "one-handed", "{value}"]
 requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "one-handed"]
 apply = "live"
+enforce = "once"   # the menu of a held comma key changes it too
