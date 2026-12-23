@@ -1,5 +1,9 @@
 # Changelog: squeekboard-omamobile
 
+## 1.43.1-12
+
+- A word stays as typed when the app was busy and answers late: a correction could overwrite letters elsewhere in the text.
+
 ## 1.43.1-11
 
 - Autocorrect changes a word only when it is almost certainly a slip. Names, technical words and British spelling are left alone; other guesses are offered in the suggestion row.
