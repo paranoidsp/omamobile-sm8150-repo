@@ -3,6 +3,10 @@
 What changes for someone using the phone, newest first. A version is what `pacman -Q` shows (without the
 final `-1`). Features raise the middle number, fixes the last.
 
+## 0.6.0 (unreleased)
+
+- Small updates that bring a background service (the battery recorder, the app launchers) no longer ask for a restart of the phone. The service is restarted right away and checked; if it doesn't run, the update is undone. A service you stopped or switched off stays so.
+
 ## 0.4.0 (unreleased)
 
 - Small updates (apps, camera, skills) install themselves, without a restart: after a start and every six hours, on Wi-Fi, never during a call. Only versions that passed on the lab phone. If something stops working, the old version goes back on by itself and that update isn't tried again. The same if the phone goes off in the middle.
