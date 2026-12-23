@@ -81,3 +81,81 @@ get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Sque
 set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "capitalize-i", "{value}"]
 requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "capitalize-i"]
 apply = "live"
+
+["keyboard.double-space-stop"]
+title = "Two spaces make a full stop"
+summary = "After a word. Backspace right after gives the two spaces back."
+page = "System"
+section = "Keyboard"
+order = 25
+type = "bool"
+default = true
+get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Squeekboard", "double-space-stop"]
+set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "double-space-stop", "{value}"]
+requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "double-space-stop"]
+apply = "live"
+
+["keyboard.next-word"]
+title = "Suggest the next word"
+summary = "Before you begin a word, the row above the keys offers what often comes next. Needs Word suggestions."
+page = "System"
+section = "Keyboard"
+order = 31
+type = "bool"
+default = true
+get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Squeekboard", "next-word"]
+set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "next-word", "{value}"]
+requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "next-word"]
+apply = "live"
+
+["keyboard.learn-words"]
+title = "Learn from what I type"
+summary = "Remembers your own words after three times, and which words you use together. Stays on this phone; never from password or private fields."
+page = "System"
+section = "Keyboard"
+order = 32
+type = "bool"
+default = true
+get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Squeekboard", "learn-words"]
+set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "learn-words", "{value}"]
+requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "learn-words"]
+apply = "live"
+
+["keyboard.forget-learned"]
+title = "Forget what was learned"
+summary = "Turn on to delete the learned words. Happens when you next open a text field; then this turns off again."
+page = "System"
+section = "Keyboard"
+order = 33
+type = "bool"
+default = false
+get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Squeekboard", "forget-learned"]
+set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "forget-learned", "{value}"]
+requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "forget-learned"]
+apply = "live"
+
+["keyboard.backspace-words"]
+title = "Hold Backspace to delete words"
+summary = "Letters first; after a second and a half whole words."
+page = "System"
+section = "Keyboard"
+order = 37
+type = "bool"
+default = true
+get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Squeekboard", "backspace-words"]
+set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "backspace-words", "{value}"]
+requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "backspace-words"]
+apply = "live"
+
+["keyboard.space-moves-cursor"]
+title = "Slide on the space bar"
+summary = "Moves the cursor through the text."
+page = "System"
+section = "Keyboard"
+order = 36
+type = "bool"
+default = true
+get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Squeekboard", "space-moves-cursor"]
+set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "space-moves-cursor", "{value}"]
+requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "space-moves-cursor"]
+apply = "live"
