@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: 0BSD
 #
 # squeekboard 1.43.1 with autocorrect and a word-suggestion strip, for
-# omamobile phones (KV 2026-12-20: "Autocorrect is going to have to be on the
-# 3.0 list - can we add it to squeekboard?"). Arch's PKGBUILD (Balló György)
+# omamobile phones: suggestions while typing, and corrections only when
+# almost sure. Arch's PKGBUILD (Balló György)
 # with its two patches, plus ours. Design and tests: mobile-os
 # docs/decisions/2026-12-20-squeekboard-autocorrect.md.
 #  - 0001, 0002: Arch's (systemd unit for GNOME 49; Rust >= 1.98 build fix).
@@ -36,14 +36,14 @@
 #  - 0011-0015: field changes the app makes itself, chat words, held commits,
 #    Chromium's lagging reports (one line each in the patch headers).
 #  - 0016: contractions (dont -> don't; its/it's, lets/let's, ... by the next
-#    word or from the strip) and a standalone "i" -> "I" (KV 2026-12-22;
+#    word or from the strip) and a standalone "i" -> "I" (2026-12-22;
 #    mobile-os docs/problems/2026-12-22-osk-contractions.md).
 #  - 0017: a held correction stays with its text field (never typed into the
 #    next one, never dropped); gsettings contractions, capitalize-i.
 #  - 0018: a word is changed only when it is almost surely a slip (where on the
 #    key the finger landed counts), a picked word brings one space, not two,
 #    edits go out whole so that fast typing cannot overtake them, and no
-#    hunspell suggestions on every key (KV 2026-12-22; mobile-os
+#    hunspell suggestions on every key (2026-12-22; mobile-os
 #    docs/problems/2026-12-22-osk-double-space-wrong-corrections-lag.md).
 #    data/words/seen.txt is from the same CC-BY-SA-4.0 list as en.txt.
 #  - 45-squeekboard.toml: the Keyboard settings page entries (omamobile-settings
@@ -104,9 +104,9 @@ sha256sums=('64c73636f6d8a6ffe9f1094c4084b184db3f60ac4e02bf8bff860060308c61ab'
             '716126bd1b17f6e1c48755f9a63bd70a1a17fd34a7ee69c3613b6b65fc064c7e'
             'f08fbb51b0f2ad2a39a1eae355a9729d45a4407c89998fbc38d64c1131c44ebf'
             '0380f2a7c9c8b32aca105f0bf0baab792df0aaac817cf0144115a297b0188934'
-            'aab32b897188ff64a2ad264b8334ec98f4a77f7be46cb42925029c87eb543f48'
+            '3a89157a4ee54a4eb0d2644c7e232a8674eccafe02c2f87c0fcf1ac707bd7479'
             '124e0fa5173ae47830f174dcfd4aef639183b58639dfa36919d5e942d02243b8'
-            '6fb05e796066c64cb50c573bc9bce0b45fc17956522354953b83631242f66680'
+            '85da8f57c980cbe694ac0f7a41407c177edff5e5f7adb9dfc236145cfda35ce7'
             'bf8a88c607f09ae3adaf68174faa2d837d0d765dcb2bc3631f28d67377e9aebf'
             'ee40cf0c4021aec7c375cb71f886890f4286f218f0998014d6ed34004436a639')
 
