@@ -4,7 +4,7 @@
 
 - A word above the keys needed two taps, and the key after it was lost, from the moment two fingers had touched the keyboard and an app together until the keyboard was restarted. Every tap now counts where the finger is.
 - A word you swiped or picked above the keys is never changed by the space or full stop after it.
-- A tapped suggestion still counts in an app that needs up to 0.6 seconds to answer.
+- Autocorrect mends many more slips: a neighbouring key also when it was hit in the middle, a missing or extra letter, a lost space. It knows 37,000 more rare words, so it leaves those alone. Backspace right after a correction brings your word back.
 
 ## 1.43.1-26
 
