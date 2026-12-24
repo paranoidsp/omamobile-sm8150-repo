@@ -1,24 +1,25 @@
-# v1.2.7
+# v1.2.8
 
-Status: released. Created 2026-12-24T03:48:57+05:30.
-Reference: op7: saved pacman -Q (pacq-127.txt).
+Status: released. Created 2026-12-24T09:57:50+05:30.
+Reference: op7: saved pacman -Q (pacq-128-plus.txt).
 
 ## What changed
 
 **New**
 
-- **History.** The System monitor has a new page, History: how long the screen was on and where battery and data went, by day, week and month, and for each app. Only an app's name is kept, never a web address or a window's title. Screen time counts from this update on.
-- **Delete history,** in Settings > Power & Battery. It asks first.
-- **Timer.** Add the Timer tile in the quick settings and choose 1 to 60 minutes. It rings like an alarm, also with the screen off, and says so when it won't ring because the phone is on silent.
-- **Share to your own computers.** Share a picture or a text to one of your own computers on Tailscale. Nothing is sent while the phone is locked.
-- **Share your Wi-Fi.** On the Wi-Fi page, tap the connected network and let a guest scan the code. It goes away when the phone locks or the screen turns off.
-- **Accents.** Hold a letter and slide to an accent or another sign. Hold and let go still gives the number or symbol in the corner.
-- **Copied text.** After you copy a line, the row above the keys offers it for three minutes. Never what a password manager copied, and never in password boxes. You can turn it off in Settings > System > Keyboard.
+- **The app follows your finger.** It shrinks as you swipe up from the pill, and slides with the next app beside it as you slide sideways. Let go early and it springs back. A quick flick changes apps at once.
+- **Delete by sliding.** Slide left from Backspace to take away whole words: they show above the keys and go when you let go. Tap Undo there to bring them back.
+- **More signs on the full stop.** Hold it and slide to ! or another sign.
+- **Wake-ups in History:** how often each app woke the phone, by day, week and month.
 
 **Fixed**
 
-- The "Process crashed" notice goes away by itself, comes once a day for each program, and asks before it starts an AI agent.
-- "Copy text" from a picture no longer hangs when the phone is busy.
+- Going home and back into an app no longer holds everything up for about a third of a second.
+- After Dismiss or Snooze on the lock screen, the alarm's notice no longer stays on top.
+- The button for copied text no longer shows the text, which could be a password. A web address shows its site.
+- A slow, small pull on the pill or the search bar could start voice input and leave the microphone on for up to a minute. Now it goes off again at once.
+- History: an app known under two names, such as Chromium, is one row, and an average per day counts only the days that were recorded. Before, it could be too low.
+- Battery history: one entry that can't be saved no longer blocks the ones after it, and entries held back during a fault are added later.
 
 **After the update, restart the phone once.**
 
@@ -26,15 +27,15 @@ If you come from v1.0 or older: the notes of v1.1.0 say how to start the new ker
 
 **Tested less**
 
-Each new feature got one look on a OnePlus 7.
+Each change got one look on a OnePlus 7.
 
 **Known problems**
 
+- History can show a web app's address in entries from its first hours, recorded before v1.2.7. The notes of v1.2.7 said this never happens; for those old entries that was wrong. They stay in the phone's own file until they are old enough to be removed or you delete the history. The next update no longer shows the address.
 - Some apps, for example Files, have no Stop button on the Apps page.
 - **At the start of a call the earpiece can stay silent.** Switch the loudspeaker on once, then off.
 - The other person may hear an echo of themselves.
 - An alarm rings only while the phone is on. If it is switched off, a one-time alarm still rings when the phone starts up to 15 minutes late; a daily one is skipped until the next day.
-- After you dismiss a timer or an alarm on the lock screen, its notice can stay at the top of the screen.
 - With the slider on silent, a timer or an alarm makes no sound, and the screen stays dark.
 - The phone doesn't go to sleep by itself yet; only the screen turns off. Plan on charging every day.
 - The phone can restart by itself now and then.
@@ -47,50 +48,43 @@ Each new feature got one look on a OnePlus 7.
 - Moving from Wi-Fi to mobile data can take up to a minute.
 - Mobile data can be very slow in some places while it says "connected". Switching it off and on helped both times we saw it.
 - The storage isn't encrypted. Someone who takes the phone apart or has it for a while can read it.
+- Going back by hand with "Previous snapshot" doesn't check the saved copy of the start partition first. If that copy is damaged, which is rare, the phone may need a computer to start again. The automatic undo after a failed update isn't affected. A later update fixes this.
 - The battery percentage is an estimate and can jump.
 - Emergency calls have never been tested. **Don't rely on this phone for them.**
 - Not there yet: Bluetooth calls, fingerprint, MMS and group texts.
 
-### Battery stats (omamobile-battery-stats 0.5.1)
+### Battery stats (omamobile-battery-stats 0.5.3)
 
-- Screen time per app: how long each app was in front with the screen on. Only its name, never a window's title; nothing at the lock.
-- Also kept from now on: memory per app, temperatures, storage, mobile signal.
-- `omamobile-battery history day|week|month`: all of it by hour or by day, for the History tab in the system monitor.
-- The history is also written to a database, `history.db`, which starts with everything recorded so far. The files stay as they are for now; the database has the same size limit, on its own.
-- `omamobile-battery history delete --yes` deletes all of it on this phone; Settings > Power & Battery has a row for it that asks first. What was learned about the battery stays.
-- A web app's window counts as the browser in Brave, Edge, Vivaldi and other browsers too, never by its address.
+- Settings > Power & Battery > "Send history to your computer": there only when the phone's profile names a computer that fetches the history. Off, nothing leaves the phone. Apps go by name, a web page always counts as the browser.
+- After a fault of the history's database nothing is missing in it any more, also when the phone was restarted meanwhile: what is only in the files is added at the next start. One row that can't be stored no longer holds up the ones after it.
+- Deleting the history always stops the recorder first, also one that is about to start again after a crash.
 
-### Lock screen, menus and update sheet (omamobile-omarchy 0.1.66-1.28)
+### Settings (omamobile-settings 0.2.0-48)
 
-- The "Process crashed" notice goes away by itself, comes once a day per program, and asks before it starts an agent.
+- After Dismiss or Snooze on the lock screen, the alarm's notice no longer stays on top.
 
-### Settings (omamobile-settings 0.2.0-47)
+### Phone shell (omamobile-shell 0.2.185-1.45)
 
-- Settings > Power & Battery > Battery history: Delete history. It asks first and says what goes, what stays, and that a copy on another computer isn't touched. The row needs omamobile-battery-stats 0.5.
+- History: how often each app woke the phone, by day, week and month, with a total of the apps shown.
+- History: an app that is known under two names, such as Chromium, is one row. An average per day counts only the days that were recorded; before, it could be too low.
+- Going home and back into an app no longer holds everything up for about a third of a second.
+- The app follows your finger: it shrinks as you swipe up from the pill, and slides with the next app beside it as you slide sideways. Let go early and it springs back. A quick flick changes apps at once; a slow slide does so past two fifths of the screen, as on Android.
+- A slow, small pull on the pill or the search bar no longer leaves the microphone on: it counted as a hold and started voice input. Moving the finger right after takes it back.
 
-### Phone shell (omamobile-shell 0.2.185-1.37)
+### Keyboard (squeekboard-omamobile 1.43.1-23)
 
-- New tab in the system monitor: History. How long the screen was on, what the battery and the data went to, over a day, a week or a month, and by app. A tap on a bar shows that hour or day, a tap on an app opens its own page. Below: sleep, temperatures, signal and storage. It needs omamobile-battery-stats 0.5; screen time by app is counted from then on.
-- New tile: Timer. Add it in the quick settings, choose 1 to 60 minutes, and it rings like an alarm, also when the phone sleeps. The time left stands in the top bar while it runs. The page says when it won't ring because the phone is on silent.
-- Share: send to one of your own computers is back. It works without giving Tailscale's settings to the phone's user; only one of your own machines can be chosen, and nothing is sent while the phone is locked.
-- Share your Wi-Fi: tap the connected network on the Wi-Fi page and let a guest scan the code. It goes away when the phone locks, when the screen turns off, and after two minutes.
-- Share: "Copy text" from a picture no longer hangs when the phone is busy.
+- Slide left from Backspace to delete whole words. The row above the keys shows what will go; slide back to take less, lift to delete.
+- Undo above the keys after Backspace took more than a few letters. It goes away with the next key, or after half a minute.
+- Hold the full stop for ? and slide for ! ' - : and ". In web and mail address fields it offers .com, .org, .in and .net.
+- The button for copied text no longer shows the text, which could be a password. A web address shows its site.
 
-### Keyboard (squeekboard-omamobile 1.43.1-22)
+## Package versions since v1.2.7
 
-- Hold a letter and slide to an accent or another sign. The number or symbol in the corner still comes first: hold and let go. This also works while swiping is on.
-- After you copy a line of text, the row above the keys offers it for three minutes; a tap types it. Never something a password manager copied, never in password fields or on the lock screen, and it is not stored. Off in Settings > System > Keyboard.
-- The keyboard asks apps for the cursor less often when you aren't typing.
-- Known: in GTK 3 apps a tap on a suggestion while text is selected can still delete text.
-
-## Package versions since v1.2.6
-
-- omamobile-battery-stats 0.4.1-1 -> 0.5.1-1  (CI https://github.com/paranoidsp/omamobile-battery-stats/actions/runs/51436218653 src=para)
-- omamobile-omarchy 0.1.66-1.27 -> 0.1.66-1.28  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51436909487 src=parano)
-- omamobile-settings 0.2.0-44 -> 0.2.0-47  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51436909487 src=parano)
-- omamobile-settings-app 0.2.0-44 -> 0.2.0-47  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51436909487 src=parano)
-- omamobile-shell 0.2.185-1.34 -> 0.2.185-1.37  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51440579553 src=parano)
-- squeekboard-omamobile 1.43.1-21 -> 1.43.1-22  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51427625210 src=parano)
+- omamobile-battery-stats 0.5.1-1 -> 0.5.3-1  (CI https://github.com/paranoidsp/omamobile-battery-stats/actions/runs/51477057714 src=para)
+- omamobile-settings 0.2.0-47 -> 0.2.0-48  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51459857540 src=parano)
+- omamobile-settings-app 0.2.0-47 -> 0.2.0-48  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51459857540 src=parano)
+- omamobile-shell 0.2.185-1.37 -> 0.2.185-1.45  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51491112904 src=parano)
+- squeekboard-omamobile 1.43.1-22 -> 1.43.1-23  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51490193397 src=parano)
 
 ## Kernels
 
