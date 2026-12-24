@@ -1,31 +1,44 @@
-# v1.3.3
+# v1.3.4
 
-Status: released. Created 2026-12-24T16:13:00+05:30.
-Reference: op7: saved pacman -Q (pacq-133.txt).
+Status: released. Created 2026-12-24T18:58:09+05:30.
+Reference: op7: saved pacman -Q (pacq-134c.txt).
 
 ## What changed
 
 **New**
 
-- Camera: the pictures are now processed on the graphics chip. The preview is about twice as smooth, photos have less noise and lighter corners, and video in 1080p records about 23 pictures a second instead of 15.
-- Camera: HDR and Night really merge several pictures now (8 and 12).
-- Camera: point it at a QR code and a button offers to open the link, join the Wi-Fi or copy the text. Nothing happens without a tap.
+- **Auto-rotate works.** The tile in quick settings (it was Rotation lock and did nothing) and the row in Settings > Display do the same. On, the screen turns with the phone. Off, it stays upright; hold the phone on its side and a small button at the edge turns it once. It starts switched off. The lock screen is always upright.
+- Notifications in the pull-down are grouped by app; a tap shows the older ones. The list keeps a day.
+- A message can be answered from that list after its notice has gone. If the app that sent it has ended, nothing is sent; the panel says so and keeps your text.
+- Do not disturb at night: it switches itself on and off at the times you choose. Off until you switch it on, in Settings > Sound & Haptics.
+
+**Changed**
+
+- **Alarms follow only the slider now.** On ring and vibrate they ring out loud, on silent they stay off. Do not disturb no longer keeps an alarm quiet, and its row on the Alarms page is gone.
+- Do not disturb in Settings silences sound and vibration too, like the tile.
 
 **Under the hood**
 
-- Preparation for Location by satellite. **Location stays off until you turn it on**, and it does nothing yet with this release alone: the package that reads the position, omamobile-gnss, isn't in this repository yet. When it is, positions come from the phone's own receiver only; nearby Wi-Fi networks, mobile cells and addresses are not sent to any location service. The old GPS service, which never gave a position, is gone.
+- omamobile-gnss, the package that reads the position from the phone's own receiver, is in this repository now. No update installs it, and Location stays off until you turn it on.
+
+**Fixed**
+
+- Lock screen: the clock could stand still when the screen came on.
+- Lock screen: the keyboard no longer lies over the pattern or the number pad, and it is there whenever you type the password.
+- Voice input delivers your words once, and not at all after a cancel.
+- OnePlus 7: Wi-Fi saves power while the screen is dark. Answers from the phone can take up to 60 ms longer then.
+- Battery history: the recorder notices within 5 seconds that the screen went on or off, so idle and in use are told apart better.
+- Earphones: the battery notice stops trying when earphones keep refusing, instead of going on without end.
 
 **After the update**
 
-Restart the phone, or sign out and in: apps that were already running keep the old way of processing pictures.
+Restart the phone once.
 
 If you come from v1.0 or older: the notes of v1.1.0 say how to start the new kernel, r21. Without those steps a restart can still damage files.
 
 **Tested less**
 
-One look on a OnePlus 7, indoors: both cameras, a photo, HDR and Night, a video with sound, and a video call page in the browser. Not tried: a OnePlus 7T, a QR code in front of the camera (only with made-up codes on a computer), daylight, a real video call with another person.
-
-If the camera shows no picture after this update, the way back is one line, `LIBCAMERA_SOFTISP_MODE=cpu`, in a file `~/.config/environment.d/90-camera.conf`, then a restart. Please tell us.
+One look on a OnePlus 7, with made-up messages and alarms. The earphone part has never been tried with real earphones.
 
 **Known problems**
 
@@ -53,47 +66,53 @@ If the camera shows no picture after this update, the way back is one line, `LIB
 - Emergency calls have never been tested. **Don't rely on this phone for them.**
 - Not there yet: Bluetooth calls, fingerprint, MMS and group texts.
 
-### Both phones (omamobile-device-sm8150-oneplus 0.4.3)
+### Battery stats (omamobile-battery-stats 0.6.2)
 
-- Photos have less noise and colour noise, sharper edges and lighter corners, and the camera preview is about twice as smooth. The pictures are now processed on the graphics chip.
-- New: Location can get a position from the phone's own GPS, once omamobile-gnss is installed and Location is on. It is off until you turn it on. The first position needs open sky. The old GPS service, which could never give a position, is gone.
-- Location uses satellites only. No list of nearby Wi-Fi networks, no mobile cell and no address lookup goes to a location service.
+- The recorder looks as soon as the screen goes on or off, within 5 seconds instead of up to two minutes. So more of the time counts as clearly idle or clearly in use, and what an app takes while in use no longer counts as background.
 
-## Package versions since v1.3.2
+### Both phones (omamobile-device-sm8150-oneplus 0.4.4)
 
-- gst-plugin-libcamera 0.7.2-4.26 -> 0.7.2-4.27  (tools/op7-native-build.sh <pkgdir> -- -f -C --noconfirm --syncdeps src=paranoidsp/omamobil)
-- libcamera 0.7.2-4.26 -> 0.7.2-4.27  (tools/op7-native-build.sh <pkgdir> -- -f -C --noconfirm --syncdeps src=paranoidsp/omamobil)
-- libcamera-ipa 0.7.2-4.26 -> 0.7.2-4.27  (tools/op7-native-build.sh <pkgdir> -- -f -C --noconfirm --syncdeps src=paranoidsp/omamobil)
-- libcamera-tools 0.7.2-4.26 -> 0.7.2-4.27  (tools/op7-native-build.sh <pkgdir> -- -f -C --noconfirm --syncdeps src=paranoidsp/omamobil)
-- omacam 0.3.3-1.1 -> 0.3.3-1.4  (tools/op7-native-build.sh <pkgdir> -- -f -C --noconfirm --syncdeps src=paranoidsp/omamobil)
-- omamobile-device-sm8150-oneplus 0.4.1-1 -> 0.4.3-1  (CI built on daresso, makepkg in tools/sandbox-run src=paranoidsp/omamobile@dd97a954:packag)
-- python-libcamera 0.7.2-4.26 -> 0.7.2-4.27  (tools/op7-native-build.sh <pkgdir> -- -f -C --noconfirm --syncdeps src=paranoidsp/omamobil)
+- OnePlus 7: Wi-Fi saves power while the screen is dark, about 40 mA less in our measurement. Answers from the phone can take up to 60 ms longer then. If you set "Wi-Fi power saving" in Settings yourself, that counts, dark or not.
+- Brings omamobile-autorotate along, the program behind the Auto-rotate tile.
+
+### Lock screen, menus and update sheet (omamobile-omarchy 0.1.66-1.30)
+
+- Lock screen: the keyboard never lies over the pattern or the number pad, and never folds away while you type the password.
+- Notifications can be answered after their notice has left the screen (used by omamobile-shell 0.2.185-1.53).
+- Lock screen: the clock never stands still. It did when the screen was lit without the lock noticing.
+
+### Settings (omamobile-settings 0.2.0-56)
+
+- Alarms follow only the sound mode: on ring and vibrate they ring out loud, on silent they stay off. Do not disturb never keeps them quiet; its row on the Alarms page is gone.
+- Do not disturb at night: it switches itself on and off at the times you choose, every night or only some. Off until you switch it on, under Sound & Haptics.
+- Do not disturb in Settings silences sound and vibration too, like the tile, and brings them back at once when you switch it off.
+- Auto-rotate in Display does the same as the tile in quick settings, and shows it is off when nothing turns the screen. If it can't start, it says so. Before, it could say on and do nothing.
+- What's new has the things to try in v1.3.4.
+
+### Phone shell (omamobile-shell 0.2.185-1.53)
+
+- Notifications in the pull-down are grouped by app: the newest on top, a tap shows the others, "Clear these" takes them all. The list keeps a day.
+- A message can be answered from the list after its notice has gone (Reply). If the app that sent it has ended, nothing is sent, the panel says so and keeps your text.
+- Voice input: what you say is delivered once, and not at all after you cancel.
+- The Do not disturb tile and card say what alarms do in the sound mode the phone is in: Do not disturb no longer changes that.
+- Auto-rotate, a quick settings tile (it was Rotation lock and did nothing on our phones). On, the screen turns with the phone. Off, it stays upright; held on its side, the phone shows a small button at the edge that turns it once. The lock screen is always upright. It starts switched off. Without omamobile-autorotate the tile says "Not installed" and can't be tapped.
+
+## Package versions since v1.3.3
+
+- added omamobile-autorotate 0.1.0-1
+- omamobile-battery-stats 0.6.1-1 -> 0.6.2-1  (CI https://github.com/paranoidsp/omamobile-battery-stats/actions/runs/51574062636 src=para)
+- omamobile-device-sm8150-oneplus 0.4.3-1 -> 0.4.4-1  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51578847972 src=parano)
+- omamobile-earphones 0.1.0-1 -> 0.1.1-1  (CI built on daresso, makepkg in tools/sandbox-run src=paranoidsp/omamobile@abf3cb84:packag)
+- omamobile-omarchy 0.1.66-1.28 -> 0.1.66-1.30  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51593576386 src=parano)
+- omamobile-settings 0.2.0-55 -> 0.2.0-56  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51578847972 src=parano)
+- omamobile-settings-app 0.2.0-55 -> 0.2.0-56  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51578847972 src=parano)
+- omamobile-shell 0.2.185-1.51 -> 0.2.185-1.53  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51591700962 src=parano)
 
 ## Commits (packages without a changelog entry)
 
-### gst-plugin-libcamera 0.7.2-4.26 -> 0.7.2-4.27
+### omamobile-earphones 0.1.0-1 -> 0.1.1-1
 
-- changed between cb04a50e and c484fb58, which are on different histories
-
-### libcamera 0.7.2-4.26 -> 0.7.2-4.27
-
-- changed between cb04a50e and c484fb58, which are on different histories
-
-### libcamera-ipa 0.7.2-4.26 -> 0.7.2-4.27
-
-- changed between cb04a50e and c484fb58, which are on different histories
-
-### libcamera-tools 0.7.2-4.26 -> 0.7.2-4.27
-
-- changed between cb04a50e and c484fb58, which are on different histories
-
-### omacam 0.3.3-1.1 -> 0.3.3-1.4
-
-- changed between fd0f57a8 and 28a0c732, which are on different histories
-
-### python-libcamera 0.7.2-4.26 -> 0.7.2-4.27
-
-- changed between cb04a50e and c484fb58, which are on different histories
+- 0e167776 omamobile-earphones 0.1.1: give up on a channel that keeps closing, skip false starts, record only battery messages whole
 
 ## Kernels
 
