@@ -270,6 +270,20 @@ index 6a69b9f..aa57062 100644
      show_actions:
          action:
              set_view: "actions"
+diff --git a/eek/eek-gtk-keyboard.c b/eek/eek-gtk-keyboard.c
+index 1c88ff5..4a22d65 100644
+--- a/eek/eek-gtk-keyboard.c
++++ b/eek/eek-gtk-keyboard.c
+@@ -453,6 +453,9 @@ handle_touch_event (GtkWidget     *widget,
+         if (event->sequence == priv->sequence) {
+             if (event->type == GDK_TOUCH_CANCEL) {
+                 drop_swipe(self);
++                if (priv->keyboard) {
++                    squeek_layout_touch_cancelled (eekboard_context_service_get_keyboard(priv->eekboard_context)->layout, priv->submission);
++                }
+             }
+             release(self, event->time);
+             priv->sequence = NULL;
 diff --git a/eek/eek-renderer.c b/eek/eek-renderer.c
 index ed91dfb..28bedf3 100644
 --- a/eek/eek-renderer.c
@@ -387,8 +401,20 @@ index d81eeaa..052837c 100644
      let locked_class_c = match locked {
          LockedStyle::Free => ptr::null(),
          LockedStyle::Locked => unsafe {
+diff --git a/src/layout.h b/src/layout.h
+index ebaa848..18cb58a 100644
+--- a/src/layout.h
++++ b/src/layout.h
+@@ -47,6 +47,7 @@ void squeek_layout_release(struct squeek_layout *layout,
+ void squeek_layout_drop_swipe(struct squeek_layout *layout);
+ /// Is a finger drawing a word?
+ gboolean squeek_layout_is_swiping(struct squeek_layout *layout);
++void squeek_layout_touch_cancelled(struct squeek_layout *layout, struct submission *submission);
+ void squeek_layout_finger_gone(struct submission *submission);
+ /// The theme's accent colour: red, green, blue, 0 to 1
+ void squeek_trail_colour(double rgb[3]);
 diff --git a/src/layout.rs b/src/layout.rs
-index 926352c..9e514cc 100644
+index 926352c..6443d44 100644
 --- a/src/layout.rs
 +++ b/src/layout.rs
 @@ -25,7 +25,7 @@ use std::ffi::CString;
@@ -420,7 +446,28 @@ index 926352c..9e514cc 100644
              if let Some(choice) = choice { submission.apply_choice(choice); }
  
              // The list must be copied,
-@@ -325,6 +331,9 @@ pub mod c {
+@@ -292,6 +298,20 @@ pub mod c {
+             layout.state.erase = None;
+         }
+ 
++        /// The system took the finger over: what it was choosing in a terminal
++        /// (^C, ^D) is not typed. One still on its key is a tap.
++        #[no_mangle]
++        pub extern "C"
++        fn squeek_layout_touch_cancelled(layout: *mut Layout, submission: CSubmission) {
++            let layout = unsafe { &mut *layout };
++            let submission = submission.clone_ref();
++            let mut submission = submission.borrow_mut();
++            let choosing = layout.state.waits.as_ref().map(|w| w.slid || (!w.repeats && submission.choices().is_some())).unwrap_or(false);
++            if !choosing { return; }
++            submission.take_choice();
++            if let Some(waits) = layout.state.waits.take() { layout.state.active_buttons.remove(&waits.button); }
++        }
++
+         /// The next finger is down, and the lift of the one before never came
+         #[no_mangle]
+         pub extern "C"
+@@ -325,6 +345,9 @@ pub mod c {
              if let Some(space) = layout.state.space.take() {
                  layout.state.active_buttons.remove(&space.button);
              }
@@ -430,7 +477,7 @@ index 926352c..9e514cc 100644
              layout.state.erase = None;
              // The list must be copied,
              // because it will be mutated in the loop
-@@ -387,6 +396,15 @@ pub mod c {
+@@ -387,6 +410,15 @@ pub mod c {
                  if layout.shape.get_button(&button).map(|b| matches!(b.action, Action::Erase)).unwrap_or(false) && submission.erases_words() {
                      layout.state.erase = Some((button.clone(), crate::erased::EraseSlide::new(point.x)));
                  }
@@ -438,7 +485,7 @@ index 926352c..9e514cc 100644
 +                    layout.state.active_buttons.insert(button.clone(), KeyState { pressed: PressType::Pressed });
 +                    submission.note_tap(tap);
 +                    submission.key_waits((&button).into(), options);
-+                    layout.state.waits = Some(Waits { button, x: point.x, y: point.y, slides, repeats: false });
++                    layout.state.waits = Some(Waits { button, x: point.x, y: point.y, slides, repeats: false, slid: false });
 +                    drawing::queue_redraw(ui_keyboard);
 +                    unsafe { eek_gtk_keyboard_emit_feedback(ui_keyboard); }
 +                    return;
@@ -446,7 +493,7 @@ index 926352c..9e514cc 100644
                  let letter = layout.shape.get_button(&button).and_then(key_letter).is_some();
                  let keys = if letter && submission.swipe_wanted() { layout.swipe_keys() } else { None };
                  match keys {
-@@ -474,6 +492,31 @@ pub mod c {
+@@ -474,6 +506,32 @@ pub mod c {
                  return;
              }
  
@@ -454,6 +501,7 @@ index 926352c..9e514cc 100644
 +                let (dx, up) = (point.x - waits.x, waits.y - point.y);
 +                match waits.slides {
 +                    Some(options) => if dx.abs() > ROW_SLIDES {
++                        waits.slid = true;
 +                        let options: Vec<String> = options.iter().map(|o| o.to_string()).collect();
 +                        // (a quick finger is over its choice already, and may not move again)
 +                        let at = layout.choice_under(&point, &options);
@@ -478,7 +526,7 @@ index 926352c..9e514cc 100644
              if let Some(swipe) = &mut layout.state.swipe {
                  let was = swipe.moving;
                  swipe.drag((point.x as f32, point.y as f32));
-@@ -841,6 +884,8 @@ pub struct LayoutState {
+@@ -841,6 +899,8 @@ pub struct LayoutState {
      swipe: Option<Swipe>,
      /// A finger on the space bar, while sliding moves the cursor
      space: Option<SpaceSlide>,
@@ -487,7 +535,7 @@ index 926352c..9e514cc 100644
      /// A finger on Backspace, while sliding takes words
      erase: Option<(ButtonPosition, crate::erased::EraseSlide)>,
  }
-@@ -895,6 +940,20 @@ struct Swipe {
+@@ -895,6 +955,22 @@ struct Swipe {
      moving: bool,
  }
  
@@ -499,6 +547,8 @@ index 926352c..9e514cc 100644
 +    /// What it can become without being held
 +    slides: Option<&'static [&'static str]>,
 +    repeats: bool,
++    /// Its choices came up under a sliding finger
++    slid: bool,
 +}
 +
 +/// This far sideways the extra row's choices open, this far up a letter repeats
@@ -508,7 +558,7 @@ index 926352c..9e514cc 100644
  /// How far from where it went down, in key widths, a finger is swiping.
  /// A tap's roll stays below half a key.
  const SWIPE_STARTS: f32 = 0.8;
-@@ -908,6 +967,20 @@ impl Swipe {
+@@ -908,6 +984,20 @@ impl Swipe {
      }
  }
  
@@ -529,7 +579,7 @@ index 926352c..9e514cc 100644
  fn is_space(button: &Button) -> bool {
      matches!(&button.action, Action::Submit { text: Some(t), .. } if t.as_bytes() == b" ")
  }
-@@ -983,6 +1056,12 @@ impl LayoutData {
+@@ -983,6 +1073,12 @@ impl LayoutData {
          Some(key)
      }
  
@@ -542,7 +592,7 @@ index 926352c..9e514cc 100644
      fn find_button_place(&self, button: &ButtonPosition) -> Option<procedures::Place> {
          let (_, view) = self.views.get(&button.view)?;
          procedures::find_button_place(view, (button.row, button.position_in_row))
-@@ -1084,6 +1163,7 @@ impl Layout {
+@@ -1084,6 +1180,7 @@ impl Layout {
                  active_buttons: ActiveButtons(HashMap::new()),
                  swipe: None,
                  space: None,
@@ -550,7 +600,7 @@ index 926352c..9e514cc 100644
                  erase: None,
              },
          }
-@@ -1182,6 +1262,30 @@ impl Layout {
+@@ -1182,6 +1279,33 @@ impl Layout {
          near
      }
  
@@ -558,6 +608,9 @@ index 926352c..9e514cc 100644
 +    fn type_waiting(&mut self, submission: &mut Submission, waits: Waits, choice: Option<crate::submission::Choices>, time: Timestamp) {
 +        // (typed when the finger went up; released with the other keys)
 +        if waits.repeats { return; }
++        // (the lift got lost and its choice went with it, finger_gone(): not a
++        // tap, Ctrl would stay on for the next letter)
++        if waits.slid && choice.is_none() { self.state.active_buttons.remove(&waits.button); return; }
 +        // (its own key in the extra row: a tap)
 +        let choice = choice.filter(|c| waits.slides.is_none() || !c.is_first());
 +        let choice = match choice {
@@ -581,7 +634,7 @@ index 926352c..9e514cc 100644
      /// Which of the choices of the held letter is under the finger
      fn choice_under(&self, point: &c::Point, options: &[String]) -> Option<usize> {
          let (held, _) = self.state.active_buttons.iter_pressed().next()?;
-@@ -1473,15 +1577,7 @@ mod seat {
+@@ -1473,15 +1597,7 @@ mod seat {
              },
              Action::ApplyModifier(modifier) => {
                  // FIXME: key id is unneeded with stateless locks
@@ -598,7 +651,7 @@ index 926352c..9e514cc 100644
              }
              // only show when UI is present
              Action::ShowPreferences => if let Some(ui) = &ui {
-@@ -1637,6 +1733,7 @@ mod test {
+@@ -1637,6 +1753,7 @@ mod test {
                  active_buttons: ActiveButtons(HashMap::new()),
                  swipe: None,
                  space: None,
@@ -606,7 +659,7 @@ index 926352c..9e514cc 100644
                  erase: None,
              },
              shape: LayoutData {
-@@ -1720,6 +1817,7 @@ mod test {
+@@ -1720,6 +1837,7 @@ mod test {
                  active_buttons: ActiveButtons(HashMap::new()),
                  swipe: None,
                  space: None,
@@ -614,7 +667,7 @@ index 926352c..9e514cc 100644
                  erase: None,
              },
              shape: LayoutData {
-@@ -1794,6 +1892,7 @@ mod test {
+@@ -1794,6 +1912,7 @@ mod test {
                  active_buttons: ActiveButtons(HashMap::new()),
                  swipe: None,
                  space: None,
@@ -622,7 +675,7 @@ index 926352c..9e514cc 100644
                  erase: None,
              },
              shape: LayoutData {
-@@ -1888,7 +1987,7 @@ mod test {
+@@ -1888,7 +2007,7 @@ mod test {
      fn a_swipe_taken_over_types_nothing_rolling() {
          let button = ButtonPosition { view: "base".into(), row: 0, position_in_row: 0 };
          let keys = || crate::swipe::Keys::new(('a'..='z').enumerate().map(|(i, c)| (c, (i % 10) as f32 * 36.0, (i / 10) as f32 * 52.0)).collect::<Vec<_>>()).unwrap();
@@ -631,7 +684,7 @@ index 926352c..9e514cc 100644
              current_view: "base".into(), view_latched: LatchedState::Not, active_buttons: ActiveButtons(HashMap::new()),
              swipe: Some(Swipe { button: button.clone(), keys: keys(), tap: None, path: vec![(0.0, 0.0)], moving }),
              space: None,
-@@ -1916,7 +2015,7 @@ mod test {
+@@ -1916,7 +2035,7 @@ mod test {
      fn a_rolling_finger_stays_on_its_key() {
          let key = |n: &str| Button { size: Size { width: 36.0, height: 52.0 }, ..make_button(n.into()) };
          let view = View::new(vec![(0.0, Row::new(vec![(0.0, key("i")), (40.0, key("o")), (80.0, key("p"))]))]);
@@ -641,7 +694,7 @@ index 926352c..9e514cc 100644
              kind: ArrangementKind::Base,
              margins: Margins { top: 0.0, left: 0.0, right: 0.0, bottom: 0.0 },
 diff --git a/src/submission.rs b/src/submission.rs
-index 2edc3c0..e470332 100644
+index 2edc3c0..a7dd04d 100644
 --- a/src/submission.rs
 +++ b/src/submission.rs
 @@ -381,6 +381,13 @@ pub struct Submission {
@@ -658,7 +711,7 @@ index 2edc3c0..e470332 100644
      held_letter: Option<HeldLetter>,
      /// The comma key is down: a tap, or a hold that opens the menu
      pub comma: Option<crate::comma_menu::HeldComma>,
-@@ -908,6 +915,49 @@ fn signs_of_the_stop(purpose: imservice::ContentPurpose) -> &'static [&'static s
+@@ -908,6 +915,54 @@ fn signs_of_the_stop(purpose: imservice::ContentPurpose) -> &'static [&'static s
      }
  }
  
@@ -683,10 +736,15 @@ index 2edc3c0..e470332 100644
 +    c.next().filter(|_| c.next().is_none()).map(|l| l.to_ascii_lowercase())
 +}
 +
-+struct Repeats { letter: CString, field: Option<u32>, watched: bool }
++struct Repeats { letter: CString, field: Option<u32>, watched: bool, sent: u32, since: std::time::Instant }
 +
 +/// As often as a keyboard with keys: 30 a second
 +const REPEAT_MS: u64 = 33;
++const REPEAT_LONGEST: std::time::Duration = std::time::Duration::from_secs(5);
++
++/// The lift of a finger can get lost, and nobody is there to end it: a letter
++/// that moves the cursor in vim ends by itself late, any other (x, u, p) early
++fn most_repeats(letter: &[u8]) -> u32 { if matches!(letter, [l] if b"hjklwbeWBEnN".contains(l)) { 100 } else { 40 } }
 +
 +fn watch_repeats(submission: &std::rc::Rc<std::cell::RefCell<Submission>>) {
 +    match submission.try_borrow_mut() {
@@ -708,7 +766,7 @@ index 2edc3c0..e470332 100644
  /// The choices of a held letter are open until the finger lifts
  pub struct Choices {
      letter: String,
-@@ -916,16 +966,24 @@ pub struct Choices {
+@@ -916,16 +971,24 @@ pub struct Choices {
      at: usize,
  }
  
@@ -733,7 +791,7 @@ index 2edc3c0..e470332 100644
  const HOLD_MS: u128 = 420;
  
  fn watch_letter(submission: &std::rc::Rc<std::cell::RefCell<Submission>>) {
-@@ -953,6 +1011,7 @@ impl Drop for WatchHeldOnDrop {
+@@ -953,6 +1016,7 @@ impl Drop for WatchHeldOnDrop {
          watch_cursor(&self.0);
          watch_erase(&self.0);
          watch_letter(&self.0);
@@ -741,7 +799,7 @@ index 2edc3c0..e470332 100644
          crate::comma_menu::watch(&self.0);
      }
  }
-@@ -985,6 +1044,10 @@ impl Submission {
+@@ -985,6 +1049,10 @@ impl Submission {
          Submission {
              imservice,
              modifiers_active: Vec::new(),
@@ -752,7 +810,7 @@ index 2edc3c0..e470332 100644
              erasing: None,
              erased: None,
              slid: None,
-@@ -1043,6 +1106,7 @@ impl Submission {
+@@ -1043,6 +1111,7 @@ impl Submission {
          if let Some(k) = &mut self.comma { k.finger_gone(choices.as_ref().map(|c| &c.letter[..])); }
          self.held_letter = None;
          self.erasing = None;
@@ -760,7 +818,7 @@ index 2edc3c0..e470332 100644
      }
  
      pub fn apply_choice(&mut self, c: Choices) {
-@@ -1073,8 +1137,75 @@ impl Submission {
+@@ -1073,8 +1142,78 @@ impl Submission {
      }
  
      fn held(&self, key: KeyStateId, letter: &str) -> Option<HeldLetter> {
@@ -801,12 +859,15 @@ index 2edc3c0..e470332 100644
 +    /// A finger that slid up from a letter stays there. (`letter`: as typed)
 +    pub fn repeat(&mut self, letter: Option<&CString>) {
 +        self.held_letter = None;
-+        self.repeats = letter.map(|l| Repeats { letter: l.clone(), field: self.field(), watched: false });
++        self.repeats = letter.map(|l| Repeats { letter: l.clone(), field: self.field(), watched: false, sent: 0, since: std::time::Instant::now() });
 +    }
 +
 +    /// Goes on until the finger lifts or the field is another one
 +    fn repeat_letter(&mut self) -> bool {
-+        let (letter, field) = match &self.repeats { Some(r) => (r.letter.clone(), r.field), None => return false };
++        let (letter, field) = match &mut self.repeats {
++            Some(r) if r.sent < most_repeats(r.letter.as_bytes()) && r.since.elapsed() < REPEAT_LONGEST => { r.sent += 1; (r.letter.clone(), r.field) },
++            _ => { self.repeats = None; return false; },
++        };
 +        let sent = field.is_some() && field == self.field()
 +            && self.imservice.as_mut().map(|im| im.commit_string(&letter).and_then(|()| im.commit()).is_ok()).unwrap_or(false);
 +        if !sent { self.repeats = None; }
@@ -838,7 +899,7 @@ index 2edc3c0..e470332 100644
      }
  
      /// Is what is typed here not for others to see?
-@@ -1432,6 +1563,8 @@ impl Submission {
+@@ -1432,6 +1571,8 @@ impl Submission {
      /// The code from an SMS came, went, or may be shown now
      pub fn show_code(&mut self) {
          let (field, secret) = (self.field(), self.is_secret_field());
@@ -847,7 +908,7 @@ index 2edc3c0..e470332 100644
          let code = self.codes.pick(field);
          let ac = match &mut self.autocorrect { Some(ac) => ac, None => return };
          ac.drop_old_strip(field, secret);
-@@ -1936,8 +2069,7 @@ impl Submission {
+@@ -1936,8 +2077,7 @@ impl Submission {
          let held = match self.held_letter.take() { Some(h) => h, None => return };
          // (what it becomes is decided when the finger lifts, also with one
          // symbol only: a finger whose lift got lost chooses nothing)
@@ -857,7 +918,7 @@ index 2edc3c0..e470332 100644
          crate::drawing::redraw_last();
      }
  
-@@ -1968,6 +2100,7 @@ impl Submission {
+@@ -1968,6 +2108,7 @@ impl Submission {
          self.held_letter = None;
          self.choices = None;
          self.sliding = None;
@@ -865,7 +926,7 @@ index 2edc3c0..e470332 100644
      }
  
      /// The field and its text on both sides of the cursor
-@@ -2183,7 +2316,31 @@ impl Submission {
+@@ -2183,7 +2324,31 @@ impl Submission {
                  },
              }
          };
@@ -897,7 +958,7 @@ index 2edc3c0..e470332 100644
      
      pub fn handle_add_modifier(
          &mut self,
-@@ -2191,6 +2348,7 @@ impl Submission {
+@@ -2191,6 +2356,7 @@ impl Submission {
          modifier: Modifier, _time: Timestamp,
      ) {
          self.modifiers_active.push((key_id, modifier));
@@ -905,7 +966,7 @@ index 2edc3c0..e470332 100644
          self.update_modifiers();
      }
  
-@@ -2201,6 +2359,7 @@ impl Submission {
+@@ -2201,6 +2367,7 @@ impl Submission {
          _time: Timestamp,
      ) {
          vec_remove(&mut self.modifiers_active, |(_, m)| *m == modifier);
@@ -913,7 +974,7 @@ index 2edc3c0..e470332 100644
          self.update_modifiers();
      }
  
-@@ -2236,6 +2395,7 @@ impl Submission {
+@@ -2236,6 +2403,7 @@ impl Submission {
              return;
          }
          self.modifiers_active = Vec::new();
@@ -921,7 +982,7 @@ index 2edc3c0..e470332 100644
          self.virtual_keyboard.set_modifiers_state(Modifiers::empty())
      }
  
-@@ -2266,12 +2426,13 @@ impl Submission {
+@@ -2266,12 +2434,13 @@ impl Submission {
      fn select_keymap(&mut self, idx: usize, time: Timestamp) {
          if self.keymap_idx != Some(idx) {
              self.keymap_idx = Some(idx);
@@ -936,7 +997,7 @@ index 2edc3c0..e470332 100644
              self.update_modifiers();
          }
      }
-@@ -2333,6 +2494,14 @@ mod pending_tests {
+@@ -2333,6 +2502,15 @@ mod pending_tests {
          assert_eq!(choices_when_held("M"), ["?", "/", "\u{bf}", "\u{b5}"]);
      }
  
@@ -945,6 +1006,7 @@ index 2edc3c0..e470332 100644
 +        let all: String = [":-small", "/-small", "{-small", "|-small"].iter().flat_map(|k| row_choices(k.as_bytes()).unwrap().iter().copied()).collect();
 +        assert_eq!(all, ":$*%^/?\\~`{}[]|=<>");
 +        assert_eq!((row_choices(b"q"), control_letter("^R"), control_letter("^"), control_letter("^^x")), (None, Some('r'), None, None));
++        assert_eq!((most_repeats(b"j"), most_repeats(b"x"), most_repeats("é".as_bytes())), (100, 40, 40));
 +        for (_, c) in ROW_CHOICES { assert!(c.len() > 1 && c.iter().all(|c| c.chars().count() <= 2)); }
 +    }
 +
