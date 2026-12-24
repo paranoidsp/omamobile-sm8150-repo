@@ -1,6 +1,12 @@
 # Changelog: squeekboard-omamobile
 
-## 1.43.1-26 (unreleased)
+## 1.43.1-27 (unreleased)
+
+- A word above the keys needed two taps, and the key after it was lost, from the moment two fingers had touched the keyboard and an app together until the keyboard was restarted. Every tap now counts where the finger is.
+- A word you swiped or picked above the keys is never changed by the space or full stop after it.
+- A tapped suggestion still counts in an app that needs up to 0.6 seconds to answer.
+
+## 1.43.1-26
 
 - The words above the keys and the menu of the comma key could stop reacting to taps until the keyboard was restarted, while the letters went on working. They now react to any finger.
 - While you swipe a word, a line in the theme's colour follows your finger.

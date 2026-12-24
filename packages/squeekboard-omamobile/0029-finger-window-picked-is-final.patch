@@ -1,0 +1,218 @@
+Every touch goes to the window under the finger; a swiped or picked word is final
+
+diff --git a/src/autocorrect/tracker.rs b/src/autocorrect/tracker.rs
+index d229bcb..0dd65b7 100644
+--- a/src/autocorrect/tracker.rs
++++ b/src/autocorrect/tracker.rs
+@@ -720,6 +720,9 @@ impl Tracker {
+             }
+         }
+         // a letter tapped after a swiped word starts the next word
++        // (and what a Space or a stop ends is what the owner swiped or picked:
++        // never corrected)
++        let chosen = self.swiped.is_some();
+         if self.swiped.take().is_some() && text.chars().count() == 1 && text.chars().all(char::is_alphabetic) {
+             self.word = text.to_string();
+             self.token = text.to_string();
+@@ -764,7 +767,7 @@ impl Tracker {
+             let ctx = Context { token: &self.token, before: self.before(surrounding_before), taps: self.word_taps(), own_capital: self.own_capital, prev: self.previous() };
+             // "i." may become "i.e." (earlier_word_edit decides at the space);
+             // "i:" and "i;" are more likely a variable
+-            let skip = self.word.is_empty() || self.is_declined(&self.word)
++            let skip = chosen || self.word.is_empty() || self.is_declined(&self.word)
+                 || (self.word == "i" && matches!(text, "." | ":" | ";"));
+             let change = if skip { None } else {
+                 let c = if autocorrect { engine.correction(&self.word, &ctx) } else { engine.first_person(&self.word, &ctx) };
+@@ -773,7 +776,7 @@ impl Tracker {
+             let own = if self.short_forms { self.short_form(engine) } else { None };
+             self.expanded = own.is_some();
+             let change = match own.or(change) {
+-                None if text == " " => self.earlier_word_edit(engine, autocorrect, surrounding_before),
++                None if text == " " && !chosen => self.earlier_word_edit(engine, autocorrect, surrounding_before),
+                 c => c,
+             };
+             self.last = change.map(|(original, new)| {
+@@ -1694,6 +1697,16 @@ mod tests {
+         assert_eq!((ed.deleted.as_str(), ed.insert.as_str()), (" yo", ""), "the whole word goes");
+         assert!(t.on_erase(&mut e).is_none(), "the next one is a plain BackSpace");
+         assert!(!e.personal.contains("yo"), "nothing is learned");
++        // whatever was picked stays, also if it is one we would correct
++        for (pick, end) in [("teh", " "), ("teh", "."), ("im", " "), ("dont", ",")] {
++            let mut t = Tracker::new();
++            t.adopt("ok ");
++            t.swipe(&w(&["the", pick]), false, None, None).unwrap();
++            assert_eq!(t.pick(&Pick::Word(pick.into()), &mut e).unwrap().insert, pick);
++            assert!(t.on_text(end, &e, true, None).is_none(), "{}{}", pick, end);
++            let _ = t.on_text(" ", &e, true, None);
++            assert_eq!(t.sent.text.trim_end(), format!("ok {}{}", pick, end).trim_end());
++        }
+         // punctuation, then a sentence
+         t.adopt("we ");
+         assert_eq!(t.swipe(&w(&["help"]), false, None, None).unwrap().insert, "help");
+diff --git a/src/panel.c b/src/panel.c
+index a733063..d3ddd28 100644
+--- a/src/panel.c
++++ b/src/panel.c
+@@ -119,6 +119,118 @@ on_button_touch (GtkWidget *button, GdkEventTouch *event, gpointer data)
+     return TRUE;
+ }
+ 
++/* Where a finger is.
++ *
++ * GDK keeps for every finger the window it came down on, until it lifts. A
++ * compositor may send a lift to another client (Hyprland: to the one touched
++ * last), and then the entry stays. From there on GDK gives every touch to the
++ * window of the touch before it, for as long as the keyboard runs: a word on
++ * the bar takes two taps, and the next key is lost. So a finger that comes
++ * down is looked up here, by its place, and belongs to that window until it
++ * lifts. Where GDK is right nothing is changed. */
++
++/// finger -> GdkWindow
++static GHashTable *finger_windows;
++
++/// The innermost visible window at x, y, which become places in it
++static GdkWindow *
++window_at (GdkWindow *window, double *x, double *y)
++{
++    for (;;) {
++        GdkWindow *inner = NULL;
++        // (topmost first)
++        for (GList *l = gdk_window_peek_children (window); l && !inner; l = l->next) {
++            GdkWindow *child = l->data;
++            double cx, cy;
++            if (!gdk_window_is_visible (child) || gdk_window_get_pass_through (child)) {
++                continue;
++            }
++            gdk_window_coords_from_parent (child, *x, *y, &cx, &cy);
++            if (cx >= 0 && cy >= 0 && cx < gdk_window_get_width (child) && cy < gdk_window_get_height (child)) {
++                inner = child;
++                *x = cx;
++                *y = cy;
++            }
++        }
++        if (!inner) {
++            return window;
++        }
++        window = inner;
++    }
++}
++
++static void
++put_touch_in_place (GdkEventTouch *touch)
++{
++    if (!touch->window || gdk_window_is_destroyed (touch->window)) {
++        return;
++    }
++    GdkWindow *top = gdk_window_get_toplevel (touch->window);
++    // the place within the toplevel, whichever window GDK chose
++    double x = touch->x, y = touch->y;
++    for (GdkWindow *w = touch->window; w != top; w = gdk_window_get_parent (w)) {
++        gdk_window_coords_to_parent (w, x, y, &x, &y);
++    }
++    GdkWindow *target;
++    if (touch->type == GDK_TOUCH_BEGIN) {
++        target = window_at (top, &x, &y);
++        g_hash_table_insert (finger_windows, touch->sequence, g_object_ref (target));
++    } else {
++        target = g_hash_table_lookup (finger_windows, touch->sequence);
++        if (!target || gdk_window_is_destroyed (target) || gdk_window_get_toplevel (target) != top) {
++            return;
++        }
++        // from the toplevel down to it
++        GSList *path = NULL;
++        for (GdkWindow *w = target; w != top; w = gdk_window_get_parent (w)) {
++            path = g_slist_prepend (path, w);
++        }
++        for (GSList *l = path; l; l = l->next) {
++            gdk_window_coords_from_parent (l->data, x, y, &x, &y);
++        }
++        g_slist_free (path);
++    }
++    if (target != touch->window) {
++        g_object_ref (target);
++        g_object_unref (touch->window);
++        touch->window = target;
++        touch->x = x;
++        touch->y = y;
++    }
++}
++
++static void
++on_gdk_event (GdkEvent *event, gpointer data)
++{
++    (void)data;
++    switch (event->type) {
++    case GDK_TOUCH_BEGIN:
++    case GDK_TOUCH_UPDATE:
++    case GDK_TOUCH_END:
++    case GDK_TOUCH_CANCEL:
++        put_touch_in_place (&event->touch);
++        break;
++    default:
++        break;
++    }
++    // (gone after this)
++    gboolean over = event->type == GDK_TOUCH_END || event->type == GDK_TOUCH_CANCEL;
++    GdkEventSequence *finger = over ? event->touch.sequence : NULL;
++    gtk_main_do_event (event);
++    if (over) {
++        g_hash_table_remove (finger_windows, finger);
++    }
++}
++
++static void
++watch_fingers (void)
++{
++    if (!finger_windows) {
++        finger_windows = g_hash_table_new_full (NULL, NULL, NULL, g_object_unref);
++        gdk_event_handler_set (on_gdk_event, NULL, NULL);
++    }
++}
++
+ /// The buttons go away: with them the finger on one
+ static void
+ forget_touch (GtkWidget *button, gpointer data)
+@@ -406,6 +518,7 @@ make_widget (struct panel_manager *self)
+     if (self->widget) {
+         g_error("Widget already present");
+     }
++    watch_fingers ();
+     self->widget = eek_gtk_keyboard_new (self->state, self->submission, self->state_manager, self->popover);
+ 
+     gtk_widget_set_has_tooltip (self->widget, TRUE);
+diff --git a/src/submission.rs b/src/submission.rs
+index 8ab0209..b1694c7 100644
+--- a/src/submission.rs
++++ b/src/submission.rs
+@@ -435,6 +435,8 @@ const HELD_PICK_TICKS: u32 = 25;
+ /// How many looks an edit waits for a report that shows the word it replaces
+ /// before it is given up and the keys go out as typed
+ const REPORT_TICKS: u32 = 40;
++/// A suggestion that was tapped waits as long as PICK_TOO_LATE
++const PICK_TICKS: u32 = 60;
+ 
+ /// An edit that has not touched the app yet: its last report lags behind
+ /// what we typed (Qt6 now and then, Chromium 159 always), so it is asked for
+@@ -526,7 +528,7 @@ fn in_place(report: &str, deleted: &str, expected: Option<&Expected>) -> bool {
+ /// ahead of the tap in the app's queue, even if the app hangs next.
+ const TOO_LATE: std::time::Duration = std::time::Duration::from_millis(200);
+ /// The same for a suggestion that was tapped: that one was asked for
+-const PICK_TOO_LATE: std::time::Duration = std::time::Duration::from_millis(250);
++const PICK_TOO_LATE: std::time::Duration = std::time::Duration::from_millis(600);
+ 
+ fn too_late(waited: std::time::Duration, new_report: bool, pick: bool) -> bool {
+     new_report && waited > if pick { PICK_TOO_LATE } else { TOO_LATE }
+@@ -1663,7 +1665,12 @@ impl Submission {
+                     // (a held letter within a word is no word of its own)
+                     let letter = w.expected.as_ref().map(|e| e.letter).unwrap_or(false);
+                     if letter && shown.is_some() && im.serial() != w.serial { Wait::Send }
+-                    else { waiting_step(shown.as_deref(), &w.edit.deleted, im.serial() != w.serial, ours, w.ticks) }
++                    else {
++                        match waiting_step(shown.as_deref(), &w.edit.deleted, im.serial() != w.serial, ours, w.ticks) {
++                            Wait::BackSpaces if w.pick && w.ticks < PICK_TICKS => Wait::Keep,
++                            step => step,
++                        }
++                    }
+                 },
+                 _ => Wait::BackSpaces,      // flush_waiting drops it
+             };
