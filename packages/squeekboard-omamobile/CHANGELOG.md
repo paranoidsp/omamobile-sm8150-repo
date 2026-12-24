@@ -5,7 +5,7 @@
 In the terminal:
 
 - The row above the letters is new: a large Esc at the edge, Tab, Ctrl, Alt, : / { | and up and down. Slide sideways from a key for more: : has $ * % ^, / has ? \ ~ `, { has } [ ], | has = < >, Tab has Shift+Tab, Ctrl has ^C ^R ^D ^U ^W ^Z. The small keys beside a and l are " and -.
-- Left and right: slide on the space bar. With "space moves the cursor" switched off they are behind Shift, on the page >_.
+- Left and right: slide on the space bar. With that switched off in Settings they are behind Shift, on the page >_.
 - Ctrl and Alt are for the next key and then go off. Two quick taps keep them on, shown by a line under the name; another tap ends it. They also go off when you change to another window.
 - Holding a letter for its sign now types only the sign. Before, the letter came first and was taken back, which vim took for commands: holding d for $ deleted a letter.
 - To repeat a letter (h j k l x w b in vim), press it, slide up and stay there. It stops by itself after 100 times, letters that do not move the cursor after 40.
