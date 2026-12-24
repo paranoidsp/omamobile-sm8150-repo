@@ -561,11 +561,13 @@ root_born() {
 # don't count while that update's own snapshot is there: going back means to before the update.
 update_spans() { # one line per update, from the history: its start and its first result after that (epoch), its name
   [[ -r $STATE/history ]] || return 0
-  local t rest id verb; local -A from=()
+  local t rest id verb end; local -A from=()
   while IFS=$'\t' read -r t rest; do
     read -r id verb _ <<< "$rest"; [[ $id == update-* ]] || continue
     if [[ $verb == start ]]; then from[$id]=$(ts_epoch "$(snap_ts "$id")")
-    elif [[ -n ${from[$id]:-} ]]; then echo "${from[$id]} $(date -d "$t" +%s) $id"; unset "from[$id]"; fi
+    elif [[ -n ${from[$id]:-} && -n $t ]] && end=$(date -d "$t" +%s 2>/dev/null); then   # a time that can't be read: not this line
+      echo "${from[$id]} $end $id"; unset "from[$id]"
+    fi
   done < "$STATE/history"
 }
 previous_snapshot() {
@@ -627,7 +629,17 @@ cmd_boot_previous() {
   journalctl -b -o short-monotonic --no-pager 2>/dev/null | tail -n 50000 | gzip > "$d/journal-$(date -u +%H%M%S).txt.gz"
   img=$STATE/$snap/boot_b.img
   if [[ $snap == update-* && -f $img && -e $BOOT_B ]]; then
-    want=$(sha256sum < "$img" | cut -d' ' -f1)
+    # The checksum the update noted when it made the copy. Without it (a record cut short) nothing says the copy is still
+    # whole: then it is only good if boot_b holds the same already.
+    want=$(sed -n 's/^boot_b_sha=//p' "$STATE/$snap/pending.done" 2>/dev/null | tail -n1)
+    if [[ -z $want ]]; then
+      want=$(sha256sum < "$img" | cut -d' ' -f1); [[ $(boot_b_sha "$img") == "$want" ]] || want=''
+    fi
+    if [[ ! -e $WRITING ]] && ! copy_ok "$img" "$want" && [[ $(sha256sum < "$BOOT_B" | cut -d' ' -f1) != "$want" ]]; then
+      hist "boot-previous not done $snap (boot_b copy damaged or without its checksum)"
+      TITLE="Not gone back" loud "The copy of the older kernel kept with $snap is damaged or can't be checked. Nothing was changed; the phone can be restarted."
+      exit 1
+    fi
     if ! restore_boot_b "$img" "$want"; then
       hist "boot-previous boot-b-failed $snap"
       loud "boot_b could not be written; / is left as it is. DO NOT RESTART THE PHONE: it may not start. Run boot-previous again, or write boot_b from the computer."

@@ -396,6 +396,9 @@ check "the boot after boot-previous: health recorded, no second rollback, pendin
 echo @rollback-pacman-20261221T090000Z > "$T/rootpath"
 check "previous after a boot-previous: one step further back" "[[ \$(\"\$tool\" previous) == update-20261221T080000Z ]]"
 mkdir -p "$S/update-20261221T080000Z"; head -c 65536 /dev/urandom > "$S/update-20261221T080000Z/boot_b.img"
+cp "$T/boot_b" "$T/boot_b.good"; : > "$T/calls"
+check "boot-previous: a copy of boot_b without its checksum is not written, / stays" "! \"\$tool\" boot-previous --yes >/dev/null 2>&1 && cmp -s $T/boot_b $T/boot_b.good && ! grep -q 'snaptool rollback\|REBOOT' $T/calls"
+echo "boot_b_sha=$(sha256sum < "$S/update-20261221T080000Z/boot_b.img" | cut -d' ' -f1)" > "$S/update-20261221T080000Z/pending.done"
 : > "$T/calls"; out=$("$tool" boot-previous --yes --no-reboot 2>&1); rc=$?
 check "boot-previous to an update snapshot: boot_b restored, no reboot with --no-reboot" "[[ $rc == 0 ]] && cmp -s -n 65536 $T/boot_b $S/update-20261221T080000Z/boot_b.img && grep -q 'snaptool rollback update-20261221T080000Z' $T/calls && ! grep -q REBOOT $T/calls" "$out"
 echo @rollback-pacman-20261220T100000Z > "$T/rootpath"
