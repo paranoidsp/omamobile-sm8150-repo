@@ -3,6 +3,10 @@
 What changes for someone using the phone, newest first. A version is what `pacman -Q` shows (without the
 final `-1`). Features raise the middle number, fixes the last.
 
+## 0.7.1 (unreleased)
+
+- On an encrypted phone, going back to an older system no longer puts back a start image that isn't known to ask for the PIN.
+
 ## 0.7.0 (unreleased)
 
 - An update that loses the phone's own changes to Omarchy (the lock screen's number pad and swipe pattern, for example) is undone by itself, like any other bad update. Before, a message said so and the lock stayed without them.

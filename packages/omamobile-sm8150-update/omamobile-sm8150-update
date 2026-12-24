@@ -57,6 +57,8 @@ BOOT_B=${OMAMOBILE_UPDATE_BOOT_B:-/dev/disk/by-partlabel/boot_b}
 # there while a write of boot_b by the kernel package (omamobile-sm8150-boot-update) is not verified
 WRITING=${OMAMOBILE_UPDATE_WRITING:-/var/lib/omamobile/boot/writing-boot_b}
 INHIBIT=${OMAMOBILE_UPDATE_INHIBIT-systemd-inhibit --what=shutdown:sleep --mode=block --who=omamobile-sm8150-update --why=boot_b}
+# says whether a boot image can ask for the PIN of an encrypted phone (linux-omamobile-sm8150)
+IMGINFO=${OMAMOBILE_UPDATE_IMGINFO:-/usr/lib/omamobile/sm8150/boot-image-info}
 CARDS=${OMAMOBILE_UPDATE_CARDS:-/proc/asound/cards}
 DRI=${OMAMOBILE_UPDATE_DRI:-/dev/dri}
 PROC=${OMAMOBILE_UPDATE_PROC:-/proc}
@@ -241,6 +243,13 @@ free_restart() { [[ -z $HOLD ]] || kill "$HOLD" 2>/dev/null; HOLD=''; }
 
 copy_ok() { [[ -f $1 && $(sha256sum < "$1" | cut -d' ' -f1) == "$2" ]]; } # COPY SHA
 
+# no_pin_copy COPY: the phone is encrypted and that copy isn't known to have the PIN screen. The phone would not start with
+# it, so it is never written.
+no_pin_copy() {
+  local src=${OMAMOBILE_UPDATE_ROOT_SOURCE-$(findmnt -nro SOURCE /)}
+  [[ $src == /dev/mapper/* ]] && ! "$IMGINFO" --unlock "$1" >/dev/null 2>&1
+}
+
 # restore_boot_b COPY SHA: boot_b holds COPY (SHA) again, written only when it does not. 0 = read back and right.
 # The copy is checked first: a damaged one must not go over a boot_b that may still be good.
 restore_boot_b() {
@@ -252,6 +261,12 @@ restore_boot_b() {
     log "boot_b changed and its copy $img is missing or damaged"; return 1
   fi
   [[ $(boot_b_sha "$img") == "$want" ]] && { rm -f -- "$WRITING"; return 0; }
+  if no_pin_copy "$img"; then
+    # boot_b stays (its modules may be missing in the older system: no Wi-Fi until the next update, but it starts). Only
+    # a whole one that is known to ask for the PIN counts as good; otherwise the phone must not restart
+    log "boot_b stays: its copy $img isn't known to have the PIN screen, and this phone is encrypted"
+    [[ ! -e $WRITING ]] && "$IMGINFO" --unlock "$BOOT_B" >/dev/null 2>&1; return
+  fi
   # From here until the read-back boot_b may be half an image. The marker says so to whoever comes next (a
   # restart can still stop this: a held power key, a crash), and an ordinary shutdown is held off meanwhile.
   mkdir -p "$(dirname "$WRITING")"; printf 'time=%s\nby=omamobile-sm8150-update\nboot_id=%s\n' "$(date -Iseconds)" "$(boot_id)" > "$WRITING"; sync
