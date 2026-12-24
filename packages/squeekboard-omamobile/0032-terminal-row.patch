@@ -1,0 +1,1011 @@
+Terminal: a new extra row with more signs by sliding, keys typed when the finger lifts, Ctrl and Alt for one key or locked
+
+diff --git a/data/keyboards/terminal/us.yaml b/data/keyboards/terminal/us.yaml
+index be6ad15..36ce5f4 100644
+--- a/data/keyboards/terminal/us.yaml
++++ b/data/keyboards/terminal/us.yaml
+@@ -18,18 +18,20 @@ outlines:
+     spaceline-symbols:   { width: 131.333, height: 52 }
+     pad:                 { width: 80.820, height: 52 }
+     pad-low:             { width: 57.728, height: 52 }
+-    term-key:            { width: 42.094, height: 32 }
+-    term-narrow:         { width: 33.675, height: 32 }
+-    small-row:           { width: 39.287, height: 32 }
++    term-esc:            { width: 63.848, height: 32 }
++    term-ctrl:           { width: 43.037, height: 32 }
++    term-key:            { width: 36.369, height: 32 }
++    term-arrow:          { width: 39.501, height: 32 }
++    small-row:           { width: 37.413, height: 32 }
+     action:              { width: 67.350, height: 52 }
+     halfwidth:           { width: 20.205, height: 52 }
+ 
+ views:
+     base:
+         - "Mic Paste Emoji Hide"
+-        - "Esc-small Tab-small Ctrl Alt |-small ~-small /-small ← ↑ ↓ →"
++        - "Esc-small Tab-small Ctrl Alt :-small /-small {-small |-small ↑ ↓"
+         - "q w e r t y u i o p"
+-        - ".-thin a s d f g h j k l --thin"
++        - "quote-thin a s d f g h j k l --thin"
+         - "show_upper z x c v b n m BackSpace"
+         - "show_numbers comma space-letters . Return-letters"
+     upper:
+@@ -41,21 +43,21 @@ views:
+         - "show_numbers comma space-letters . Return-letters"
+     numbers:
+         - "Mic Paste Emoji Hide"
+-        - "Esc-small Tab-small Ctrl Alt |-small ~-small /-small ← ↑ ↓ →"
++        - "Esc-small Tab-small Ctrl Alt :-small /-small {-small |-small ↑ ↓"
+         - "1 2 3 4 5 6 7 8 9 0"
+         - "@ # $ _ & - + ( ) /"
+         - "show_symbols * \" ' : ; ! ? BackSpace"
+         - "show_letters comma show_numpad space-symbols . Return-letters"
+     symbols:
+         - "Mic Paste Emoji Hide"
+-        - "Esc-small Tab-small Ctrl Alt |-small ~-small /-small ← ↑ ↓ →"
++        - "Esc-small Tab-small Ctrl Alt :-small /-small {-small |-small ↑ ↓"
+         - "~ ` | • √ π ÷ × § Δ"
+         - "£ ¢ € ¥ ^ ° = { } \\"
+         - "show_numbers_from_symbols % © ® ™ ✓ [ ] BackSpace"
+         - "show_letters <-large show_numpad space-symbols >-large Return-letters"
+     numpad:
+         - "Mic Paste Emoji Hide"
+-        - "Esc-small Tab-small Ctrl Alt |-small ~-small /-small ← ↑ ↓ →"
++        - "Esc-small Tab-small Ctrl Alt :-small /-small {-small |-small ↑ ↓"
+         - "+-pad 1-pad 2-pad 3-pad %-pad"
+         - "--pad 4-pad 5-pad 6-pad space-pad"
+         - "*-pad 7-pad 8-pad 9-pad BackSpace-pad"
+@@ -266,7 +268,7 @@ buttons:
+         outline: "action"
+         keysym: "Escape"
+     "Esc-small":
+-        outline: "term-key"
++        outline: "term-esc"
+         keysym: "Escape"
+         label: "Esc"
+     "Tab":
+@@ -309,36 +311,30 @@ buttons:
+         outline: "small-row"
+         keysym: "Page_Down"
+         label: "Pg↓"
+-    "←":
+-        outline: "term-narrow"
+-        keysym: "Left"
+     "Left":
+         outline: "action"
+         keysym: "Left"
+         label: "←"
+     "↑":
+-        outline: "term-narrow"
++        outline: "term-arrow"
+         keysym: "Up"
+     "Up":
+         outline: "action"
+         keysym: "Up"
+         label: "↑"
+     "↓":
+-        outline: "term-narrow"
++        outline: "term-arrow"
+         keysym: "Down"
+     "Down":
+         outline: "action"
+         keysym: "Down"
+         label: "↓"
+-    "→":
+-        outline: "term-narrow"
+-        keysym: "Right"
+     "Right":
+         outline: "action"
+         keysym: "Right"
+         label: "→"
+     "Ctrl":
+-        outline: "term-key"
++        outline: "term-ctrl"
+         modifier: "Control"
+         label: "Ctrl"
+     "Alt":
+@@ -358,18 +354,21 @@ buttons:
+     "|-thin":
+         outline: "halfwidth"
+         text: "|"
+-    ".-thin":
++    "quote-thin":
+         outline: "halfwidth"
+-        text: "."
+-    "|-small":
+-        outline: "term-narrow"
+-        text: "|"
+-    "~-small":
+-        outline: "term-narrow"
+-        text: "~"
++        text: "\""
++    ":-small":
++        outline: "term-key"
++        text: ":"
+     "/-small":
+-        outline: "term-narrow"
++        outline: "term-key"
+         text: "/"
++    "{-small":
++        outline: "term-key"
++        text: "{"
++    "|-small":
++        outline: "term-key"
++        text: "|"
+     show_actions:
+         action:
+             set_view: "actions"
+diff --git a/data/keyboards/terminal/us_wide.yaml b/data/keyboards/terminal/us_wide.yaml
+index 6a69b9f..aa57062 100644
+--- a/data/keyboards/terminal/us_wide.yaml
++++ b/data/keyboards/terminal/us_wide.yaml
+@@ -18,18 +18,20 @@ outlines:
+     spaceline-symbols:   { width: 247.296, height: 42 }
+     pad:                 { width: 123.648, height: 42 }
+     pad-low:             { width: 88.320, height: 42 }
+-    term-key:            { width: 64.400, height: 26 }
+-    term-narrow:         { width: 51.520, height: 26 }
+-    small-row:           { width: 60.107, height: 26 }
++    term-esc:            { width: 97.682, height: 26 }
++    term-ctrl:           { width: 65.843, height: 26 }
++    term-key:            { width: 55.642, height: 26 }
++    term-arrow:          { width: 60.433, height: 26 }
++    small-row:           { width: 57.239, height: 26 }
+     action:              { width: 103.040, height: 42 }
+     halfwidth:           { width: 30.912, height: 42 }
+ 
+ views:
+     base:
+         - "Mic Paste Emoji Hide"
+-        - "Esc-small Tab-small Ctrl Alt |-small ~-small /-small ← ↑ ↓ →"
++        - "Esc-small Tab-small Ctrl Alt :-small /-small {-small |-small ↑ ↓"
+         - "q w e r t y u i o p"
+-        - ".-thin a s d f g h j k l --thin"
++        - "quote-thin a s d f g h j k l --thin"
+         - "show_upper z x c v b n m BackSpace"
+         - "show_numbers comma space-letters . Return-letters"
+     upper:
+@@ -41,21 +43,21 @@ views:
+         - "show_numbers comma space-letters . Return-letters"
+     numbers:
+         - "Mic Paste Emoji Hide"
+-        - "Esc-small Tab-small Ctrl Alt |-small ~-small /-small ← ↑ ↓ →"
++        - "Esc-small Tab-small Ctrl Alt :-small /-small {-small |-small ↑ ↓"
+         - "1 2 3 4 5 6 7 8 9 0"
+         - "@ # $ _ & - + ( ) /"
+         - "show_symbols * \" ' : ; ! ? BackSpace"
+         - "show_letters comma show_numpad space-symbols . Return-letters"
+     symbols:
+         - "Mic Paste Emoji Hide"
+-        - "Esc-small Tab-small Ctrl Alt |-small ~-small /-small ← ↑ ↓ →"
++        - "Esc-small Tab-small Ctrl Alt :-small /-small {-small |-small ↑ ↓"
+         - "~ ` | • √ π ÷ × § Δ"
+         - "£ ¢ € ¥ ^ ° = { } \\"
+         - "show_numbers_from_symbols % © ® ™ ✓ [ ] BackSpace"
+         - "show_letters <-large show_numpad space-symbols >-large Return-letters"
+     numpad:
+         - "Mic Paste Emoji Hide"
+-        - "Esc-small Tab-small Ctrl Alt |-small ~-small /-small ← ↑ ↓ →"
++        - "Esc-small Tab-small Ctrl Alt :-small /-small {-small |-small ↑ ↓"
+         - "+-pad 1-pad 2-pad 3-pad %-pad"
+         - "--pad 4-pad 5-pad 6-pad space-pad"
+         - "*-pad 7-pad 8-pad 9-pad BackSpace-pad"
+@@ -266,7 +268,7 @@ buttons:
+         outline: "action"
+         keysym: "Escape"
+     "Esc-small":
+-        outline: "term-key"
++        outline: "term-esc"
+         keysym: "Escape"
+         label: "Esc"
+     "Tab":
+@@ -309,36 +311,30 @@ buttons:
+         outline: "small-row"
+         keysym: "Page_Down"
+         label: "Pg↓"
+-    "←":
+-        outline: "term-narrow"
+-        keysym: "Left"
+     "Left":
+         outline: "action"
+         keysym: "Left"
+         label: "←"
+     "↑":
+-        outline: "term-narrow"
++        outline: "term-arrow"
+         keysym: "Up"
+     "Up":
+         outline: "action"
+         keysym: "Up"
+         label: "↑"
+     "↓":
+-        outline: "term-narrow"
++        outline: "term-arrow"
+         keysym: "Down"
+     "Down":
+         outline: "action"
+         keysym: "Down"
+         label: "↓"
+-    "→":
+-        outline: "term-narrow"
+-        keysym: "Right"
+     "Right":
+         outline: "action"
+         keysym: "Right"
+         label: "→"
+     "Ctrl":
+-        outline: "term-key"
++        outline: "term-ctrl"
+         modifier: "Control"
+         label: "Ctrl"
+     "Alt":
+@@ -358,18 +354,21 @@ buttons:
+     "|-thin":
+         outline: "halfwidth"
+         text: "|"
+-    ".-thin":
++    "quote-thin":
+         outline: "halfwidth"
+-        text: "."
+-    "|-small":
+-        outline: "term-narrow"
+-        text: "|"
+-    "~-small":
+-        outline: "term-narrow"
+-        text: "~"
++        text: "\""
++    ":-small":
++        outline: "term-key"
++        text: ":"
+     "/-small":
+-        outline: "term-narrow"
++        outline: "term-key"
+         text: "/"
++    "{-small":
++        outline: "term-key"
++        text: "{"
++    "|-small":
++        outline: "term-key"
++        text: "|"
+     show_actions:
+         action:
+             set_view: "actions"
+diff --git a/eek/eek-renderer.c b/eek/eek-renderer.c
+index ed91dfb..28bedf3 100644
+--- a/eek/eek-renderer.c
++++ b/eek/eek-renderer.c
+@@ -135,7 +135,8 @@ void eek_render_hint_in_context(cairo_t *cr,
+                                 const gchar *hint) {
+     PangoFontDescription *font;
+     gtk_style_context_get(ctx, gtk_style_context_get_state(ctx), "font", &font, NULL);
+-    pango_font_description_set_size (font, pango_font_description_get_size (font) / 2);
++    // (a low key's label is small already)
++    pango_font_description_set_size (font, pango_font_description_get_size (font) * (bounds.height < 40 ? 0.75 : 0.5));
+     PangoLayout *layout = pango_cairo_create_layout (cr);
+     pango_layout_set_font_description (layout, font);
+     pango_font_description_free (font);
+@@ -156,6 +157,14 @@ void eek_render_hint_in_context(cairo_t *cr,
+     g_object_unref (layout);
+ }
+ 
++void eek_render_line_in_context(cairo_t *cr, GtkStyleContext *ctx, EekBounds bounds) {
++    GdkRGBA color = {0};
++    gtk_style_context_get_color (ctx, gtk_style_context_get_state (ctx), &color);
++    gdk_cairo_set_source_rgba (cr, &color);
++    cairo_rectangle (cr, bounds.width * 0.2, bounds.height - 8, bounds.width * 0.6, 2.5);
++    cairo_fill (cr);
++}
++
+ /// Prepare context for drawing the button.
+ /// The context MUST be released using the corresponing "put" procedure
+ /// before drawing the next button.
+diff --git a/src/drawing.rs b/src/drawing.rs
+index d81eeaa..052837c 100644
+--- a/src/drawing.rs
++++ b/src/drawing.rs
+@@ -60,6 +60,10 @@ mod c {
+             bounds: Bounds,
+             hint: *const c_char,
+         );
++        pub fn eek_render_line_in_context(
++            cr: *mut cairo_sys::cairo_t,
++            ctx: GtkStyleContext,
++            bounds: Bounds);
+ 
+         #[allow(improper_ctypes)]
+         pub fn eek_get_style_context_for_button(
+@@ -92,6 +96,7 @@ mod c {
+         let submission = submission.borrow();
+         let cr = unsafe { cairo::Context::from_raw_none(cr) };
+         let active_modifiers = submission.get_active_modifiers();
++        let locked = |a: &Action| matches!(a, Action::ApplyModifier(m) if submission.is_modifier_locked(*m));
+         let hides_presses = submission.hides_presses();
+ 
+         layout.foreach_visible_button(|offset, button, (row, position_in_row)| {
+@@ -104,12 +109,13 @@ mod c {
+                 position_in_row,
+             });
+ 
+-            let locked = LockedStyle::from_action(
++            let locked_style = LockedStyle::from_action(
+                 &button.action,
+                 &active_modifiers,
+                 layout.get_view_latched(),
+                 &layout.state.current_view,
+             );
++            let locked = if locked(&button.action) { LockedStyle::Locked } else { locked_style };
+             let pressed = if hides_presses { keyboard::PressType::Released } else { state.pressed };
+             if pressed == keyboard::PressType::Pressed
+                 || locked != LockedStyle::Free
+@@ -148,6 +154,7 @@ mod c {
+             let at = ButtonPosition { view: layout.state.current_view.clone(), row, position_in_row };
+             if layout.state.active_buttons.get(&at).pressed != keyboard::PressType::Pressed { return; }
+             let label = match (&button.action, &button.label) {
++                (_, Label::Text(l)) if submission.choices().is_some() => l.clone(),
+                 (Action::Submit { text: Some(t), .. }, Label::Text(l)) if has_popup(t.to_str().unwrap_or("")) => l.clone(),
+                 _ => return,
+             };
+@@ -238,8 +245,8 @@ impl LockedStyle {
+             LatchedState::FromView(view) => !action.has_locked_appearance_from(view),
+         };
+         match (active_mod, active_view, latched_button) {
+-            // Modifiers don't latch.
+-            (true, _, _) => LockedStyle::Locked,
++            // (for the next key; the caller knows of those that are locked)
++            (true, _, _) => LockedStyle::Latched,
+             (false, true, false) => LockedStyle::Locked,
+             (false, true, true) => LockedStyle::Latched,
+             _ => LockedStyle::Free,
+@@ -330,6 +337,9 @@ fn render_button_at_position(
+     };
+ 
+     let hint = match &button.action {
++        // (a terminal's extra row: what the first step of a slide gives)
++        _ if corner && crate::submission::row_choices(button.name.to_bytes()).is_some() =>
++            crate::submission::row_choices(button.name.to_bytes()).and_then(|c| std::ffi::CString::new(c[1]).ok()),
+         Action::Submit { text: Some(t), .. } if corner && hints_wanted() => t.to_str().ok()
+             // (held, the comma opens a menu)
+             .and_then(|t| if t == "," || crate::comma_menu::opens_menu(button.name.to_bytes()) { Some("\u{2699}\u{fe0e}") } else if t == "." { Some("?") } else { crate::submission::symbol_when_held(t) })
+@@ -356,6 +366,10 @@ fn render_button_at_position(
+             if let Some(hint) = &hint {
+                 c::eek_render_hint_in_context(cairo::Context::to_raw_none(&cr), *ctx, button.get_bounds(), hint.as_ptr());
+             }
++            // Ctrl or Alt that stays on: a line under its name
++            if locked == LockedStyle::Locked && matches!(button.action, Action::ApplyModifier(_)) {
++                c::eek_render_line_in_context(cairo::Context::to_raw_none(&cr), *ctx, button.get_bounds());
++            }
+         }
+     );
+ 
+@@ -369,7 +383,8 @@ fn with_button_context<R, F: FnOnce(&c::GtkStyleContext) -> R>(
+     locked: LockedStyle,
+     operation: F,
+ ) -> R {
+-    let outline_name_c = button.outline_name.as_ptr();
++    // (the keys of a terminal's extra row look alike, whatever their width)
++    let outline_name_c = if button.outline_name.to_bytes().starts_with(b"term-") { unsafe { CStr::from_bytes_with_nul_unchecked(b"term-key\0").as_ptr() } } else { button.outline_name.as_ptr() };
+     let locked_class_c = match locked {
+         LockedStyle::Free => ptr::null(),
+         LockedStyle::Locked => unsafe {
+diff --git a/src/layout.rs b/src/layout.rs
+index 926352c..9e514cc 100644
+--- a/src/layout.rs
++++ b/src/layout.rs
+@@ -25,7 +25,7 @@ use std::ffi::CString;
+ use std::fmt;
+ use std::vec::Vec;
+ 
+-use crate::action::Action;
++use crate::action::{ Action, Modifier };
+ use crate::actors;
+ use crate::drawing;
+ use crate::float_ord::FloatOrd;
+@@ -238,6 +238,7 @@ pub mod c {
+             };
+ 
+             let erase = layout.state.erase.take();
++            submission.repeat(None);
+             // (a held letter: it is typed first, then gives way to what was chosen)
+             let choice = submission.take_choice();
+ 
+@@ -262,6 +263,11 @@ pub mod c {
+                 }
+             }
+ 
++            let choice = match layout.state.waits.take() {
++                Some(waits) => { layout.type_waiting(&mut submission, waits, choice, time); None },
++                None => choice,
++            };
++
+             if let Some(choice) = choice { submission.apply_choice(choice); }
+ 
+             // The list must be copied,
+@@ -325,6 +331,9 @@ pub mod c {
+             if let Some(space) = layout.state.space.take() {
+                 layout.state.active_buttons.remove(&space.button);
+             }
++            if let Some(waits) = layout.state.waits.take() {
++                layout.state.active_buttons.remove(&waits.button);
++            }
+             layout.state.erase = None;
+             // The list must be copied,
+             // because it will be mutated in the loop
+@@ -387,6 +396,15 @@ pub mod c {
+                 if layout.shape.get_button(&button).map(|b| matches!(b.action, Action::Erase)).unwrap_or(false) && submission.erases_words() {
+                     layout.state.erase = Some((button.clone(), crate::erased::EraseSlide::new(point.x)));
+                 }
++                if let Some((slides, options)) = layout.shape.get_button(&button).and_then(may_become).filter(|_| submission.types_at_lift()) {
++                    layout.state.active_buttons.insert(button.clone(), KeyState { pressed: PressType::Pressed });
++                    submission.note_tap(tap);
++                    submission.key_waits((&button).into(), options);
++                    layout.state.waits = Some(Waits { button, x: point.x, y: point.y, slides, repeats: false });
++                    drawing::queue_redraw(ui_keyboard);
++                    unsafe { eek_gtk_keyboard_emit_feedback(ui_keyboard); }
++                    return;
++                }
+                 let letter = layout.shape.get_button(&button).and_then(key_letter).is_some();
+                 let keys = if letter && submission.swipe_wanted() { layout.swipe_keys() } else { None };
+                 match keys {
+@@ -474,6 +492,31 @@ pub mod c {
+                 return;
+             }
+ 
++            if let Some(waits) = &mut layout.state.waits {
++                let (dx, up) = (point.x - waits.x, waits.y - point.y);
++                match waits.slides {
++                    Some(options) => if dx.abs() > ROW_SLIDES {
++                        let options: Vec<String> = options.iter().map(|o| o.to_string()).collect();
++                        // (a quick finger is over its choice already, and may not move again)
++                        let at = layout.choice_under(&point, &options);
++                        submission.open_choices(options);
++                        if let Some(at) = at { submission.choose(at); }
++                        drawing::queue_redraw(ui_keyboard);
++                    },
++                    None => if !waits.repeats && up > REPEATS_UP && up > dx.abs() {
++                        let button = waits.button.clone();
++                        let letter = layout.shape.get_button(&button).filter(|b| key_letter(b).is_some()).map(|b| b.action.clone());
++                        if let Some(Action::Submit { text: Some(t), .. }) = letter {
++                            waits.repeats = true;
++                            layout.state.active_buttons.remove(&button);
++                            seat::handle_press_key(layout, &mut submission, time, &button);
++                            submission.repeat(Some(&t));
++                        }
++                    },
++                }
++                return;
++            }
++
+             if let Some(swipe) = &mut layout.state.swipe {
+                 let was = swipe.moving;
+                 swipe.drag((point.x as f32, point.y as f32));
+@@ -841,6 +884,8 @@ pub struct LayoutState {
+     swipe: Option<Swipe>,
+     /// A finger on the space bar, while sliding moves the cursor
+     space: Option<SpaceSlide>,
++    /// A finger on a key of a terminal that can become something else
++    waits: Option<Waits>,
+     /// A finger on Backspace, while sliding takes words
+     erase: Option<(ButtonPosition, crate::erased::EraseSlide)>,
+ }
+@@ -895,6 +940,20 @@ struct Swipe {
+     moving: bool,
+ }
+ 
++/// A key of a terminal that is typed when the finger lifts
++struct Waits {
++    button: ButtonPosition,
++    x: f64,
++    y: f64,
++    /// What it can become without being held
++    slides: Option<&'static [&'static str]>,
++    repeats: bool,
++}
++
++/// This far sideways the extra row's choices open, this far up a letter repeats
++const ROW_SLIDES: f64 = 14.0;
++const REPEATS_UP: f64 = 24.0;
++
+ /// How far from where it went down, in key widths, a finger is swiping.
+ /// A tap's roll stays below half a key.
+ const SWIPE_STARTS: f32 = 0.8;
+@@ -908,6 +967,20 @@ impl Swipe {
+     }
+ }
+ 
++/// What a key of a terminal can become: by sliding at once, and when held
++fn may_become(button: &Button) -> Option<(Option<&'static [&'static str]>, Vec<String>)> {
++    if let Some(row) = crate::submission::row_choices(button.name.to_bytes()) {
++        return Some((Some(row), row.iter().map(|o| o.to_string()).collect()));
++    }
++    match &button.action {
++        Action::Submit { text: Some(t), .. } => {
++            let options = crate::submission::choices_when_held(t.to_str().ok()?);
++            if options.is_empty() { None } else { Some((None, options)) }
++        },
++        _ => None,
++    }
++}
++
+ fn is_space(button: &Button) -> bool {
+     matches!(&button.action, Action::Submit { text: Some(t), .. } if t.as_bytes() == b" ")
+ }
+@@ -983,6 +1056,12 @@ impl LayoutData {
+         Some(key)
+     }
+ 
++    /// The keys that type this letter when a modifier is on
++    fn keycodes_of(&self, letter: char) -> Vec<KeyCode> {
++        self.views.values().flat_map(|(_, view)| view.rows.iter()).flat_map(|(_, row)| row.buttons.iter())
++            .find(|(_, b)| key_letter(b) == Some(letter)).map(|(_, b)| b.keycodes.clone()).unwrap_or_default()
++    }
++
+     fn find_button_place(&self, button: &ButtonPosition) -> Option<procedures::Place> {
+         let (_, view) = self.views.get(&button.view)?;
+         procedures::find_button_place(view, (button.row, button.position_in_row))
+@@ -1084,6 +1163,7 @@ impl Layout {
+                 active_buttons: ActiveButtons(HashMap::new()),
+                 swipe: None,
+                 space: None,
++                waits: None,
+                 erase: None,
+             },
+         }
+@@ -1182,6 +1262,30 @@ impl Layout {
+         near
+     }
+ 
++    /// The finger lifts from a key that has typed nothing yet
++    fn type_waiting(&mut self, submission: &mut Submission, waits: Waits, choice: Option<crate::submission::Choices>, time: Timestamp) {
++        // (typed when the finger went up; released with the other keys)
++        if waits.repeats { return; }
++        // (its own key in the extra row: a tap)
++        let choice = choice.filter(|c| waits.slides.is_none() || !c.is_first());
++        let choice = match choice {
++            // (what a tap does next happens when the caller releases the key)
++            None => { self.state.active_buttons.remove(&waits.button); seat::handle_press_key(self, submission, time, &waits.button); return; },
++            Some(c) => c,
++        };
++        self.state.active_buttons.remove(&waits.button);
++        let button = match self.shape.get_button(&waits.button) { Some(b) => b.clone(), None => return };
++        let control = if waits.slides.is_some() { crate::submission::control_letter(choice.chosen()) } else { None };
++        let (keycodes, modifier) = match control {
++            Some(letter) => (self.shape.keycodes_of(letter), Some(Modifier::Control)),
++            None if choice.chosen() == crate::submission::BACKTAB => (button.keycodes.clone(), Some(Modifier::Shift)),
++            None => (Vec::new(), None),
++        };
++        submission.type_choice((&waits.button).into(), &choice, &keycodes, modifier, time);
++        // as after a key: a latched shift lets go
++        if !matches!(button.action, Action::ApplyModifier(_)) { self.apply_view_transition(&button.action); }
++    }
++
+     /// Which of the choices of the held letter is under the finger
+     fn choice_under(&self, point: &c::Point, options: &[String]) -> Option<usize> {
+         let (held, _) = self.state.active_buttons.iter_pressed().next()?;
+@@ -1473,15 +1577,7 @@ mod seat {
+             },
+             Action::ApplyModifier(modifier) => {
+                 // FIXME: key id is unneeded with stateless locks
+-                let key_id = button_pos.into();
+-                let gets_locked = !submission.is_modifier_active(modifier);
+-                match gets_locked {
+-                    true => submission.handle_add_modifier(
+-                        key_id,
+-                        modifier, time,
+-                    ),
+-                    false => submission.handle_drop_modifier(key_id, modifier, time),
+-                }
++                submission.tap_modifier(button_pos.into(), modifier, time);
+             }
+             // only show when UI is present
+             Action::ShowPreferences => if let Some(ui) = &ui {
+@@ -1637,6 +1733,7 @@ mod test {
+                 active_buttons: ActiveButtons(HashMap::new()),
+                 swipe: None,
+                 space: None,
++                waits: None,
+                 erase: None,
+             },
+             shape: LayoutData {
+@@ -1720,6 +1817,7 @@ mod test {
+                 active_buttons: ActiveButtons(HashMap::new()),
+                 swipe: None,
+                 space: None,
++                waits: None,
+                 erase: None,
+             },
+             shape: LayoutData {
+@@ -1794,6 +1892,7 @@ mod test {
+                 active_buttons: ActiveButtons(HashMap::new()),
+                 swipe: None,
+                 space: None,
++                waits: None,
+                 erase: None,
+             },
+             shape: LayoutData {
+@@ -1888,7 +1987,7 @@ mod test {
+     fn a_swipe_taken_over_types_nothing_rolling() {
+         let button = ButtonPosition { view: "base".into(), row: 0, position_in_row: 0 };
+         let keys = || crate::swipe::Keys::new(('a'..='z').enumerate().map(|(i, c)| (c, (i % 10) as f32 * 36.0, (i / 10) as f32 * 52.0)).collect::<Vec<_>>()).unwrap();
+-        let state = |moving| LayoutState { erase: None,
++        let state = |moving| LayoutState { waits: None, erase: None,
+             current_view: "base".into(), view_latched: LatchedState::Not, active_buttons: ActiveButtons(HashMap::new()),
+             swipe: Some(Swipe { button: button.clone(), keys: keys(), tap: None, path: vec![(0.0, 0.0)], moving }),
+             space: None,
+@@ -1916,7 +2015,7 @@ mod test {
+     fn a_rolling_finger_stays_on_its_key() {
+         let key = |n: &str| Button { size: Size { width: 36.0, height: 52.0 }, ..make_button(n.into()) };
+         let view = View::new(vec![(0.0, Row::new(vec![(0.0, key("i")), (40.0, key("o")), (80.0, key("p"))]))]);
+-        let layout = Layout { state: LayoutState { current_view: "base".into(), view_latched: LatchedState::Not, swipe: None, space: None, erase: None, active_buttons: ActiveButtons(HashMap::new()) }, shape: LayoutData {
++        let layout = Layout { state: LayoutState { current_view: "base".into(), view_latched: LatchedState::Not, swipe: None, space: None, waits: None, erase: None, active_buttons: ActiveButtons(HashMap::new()) }, shape: LayoutData {
+             keymaps: Vec::new(),
+             kind: ArrangementKind::Base,
+             margins: Margins { top: 0.0, left: 0.0, right: 0.0, bottom: 0.0 },
+diff --git a/src/submission.rs b/src/submission.rs
+index 2edc3c0..e470332 100644
+--- a/src/submission.rs
++++ b/src/submission.rs
+@@ -381,6 +381,13 @@ pub struct Submission {
+     imservice: Option<Box<IMService>>,
+     virtual_keyboard: VirtualKeyboard,
+     modifiers_active: Vec<(KeyStateId, Modifier)>,
++    /// Those that stay on after the next key
++    modifiers_locked: HashSet<Modifier>,
++    modifiers_field: Option<u32>,
++    /// When a modifier was switched on: a second tap soon after locks it
++    modifier_tapped: Option<(Modifier, std::time::Instant)>,
++    /// A letter that is typed again and again while its finger stays above it
++    repeats: Option<Repeats>,
+     held_letter: Option<HeldLetter>,
+     /// The comma key is down: a tap, or a hold that opens the menu
+     pub comma: Option<crate::comma_menu::HeldComma>,
+@@ -908,6 +915,49 @@ fn signs_of_the_stop(purpose: imservice::ContentPurpose) -> &'static [&'static s
+     }
+ }
+ 
++/// What the keys of a terminal's extra row give to a finger that slides
++/// sideways, by the name of the key; the first one is the key itself
++const ROW_CHOICES: &[(&[u8], &[&str])] = &[
++    (b"Tab-small", &["\u{21e5}", BACKTAB]),
++    (b"Ctrl", &["^", "^C", "^R", "^D", "^U", "^W", "^Z"]),
++    (b":-small", &[":", "$", "*", "%", "^"]), (b"/-small", &["/", "?", "\\", "~", "`"]),
++    (b"{-small", &["{", "}", "[", "]"]), (b"|-small", &["|", "=", "<", ">"]),
++];
++/// Shift and Tab
++pub const BACKTAB: &str = "\u{21e4}";
++
++pub fn row_choices(name: &[u8]) -> Option<&'static [&'static str]> {
++    ROW_CHOICES.iter().find(|(n, _)| *n == name).map(|(_, c)| *c)
++}
++
++/// The letter of a choice like "^C"
++pub fn control_letter(choice: &str) -> Option<char> {
++    let mut c = choice.strip_prefix('^')?.chars();
++    c.next().filter(|_| c.next().is_none()).map(|l| l.to_ascii_lowercase())
++}
++
++struct Repeats { letter: CString, field: Option<u32>, watched: bool }
++
++/// As often as a keyboard with keys: 30 a second
++const REPEAT_MS: u64 = 33;
++
++fn watch_repeats(submission: &std::rc::Rc<std::cell::RefCell<Submission>>) {
++    match submission.try_borrow_mut() {
++        Ok(mut s) => match s.repeats.as_mut() {
++            Some(r) if !r.watched => r.watched = true,
++            _ => return,
++        },
++        Err(_) => return,
++    }
++    let submission = submission.clone();
++    glib::timeout_add_local(std::time::Duration::from_millis(REPEAT_MS), move || {
++        match submission.try_borrow_mut() {
++            Ok(mut s) => glib::ControlFlow::from(s.repeat_letter()),
++            Err(_) => glib::ControlFlow::Continue,
++        }
++    });
++}
++
+ /// The choices of a held letter are open until the finger lifts
+ pub struct Choices {
+     letter: String,
+@@ -916,16 +966,24 @@ pub struct Choices {
+     at: usize,
+ }
+ 
++impl Choices {
++    pub fn chosen(&self) -> &str { &self.options[self.at] }
++    pub fn is_first(&self) -> bool { self.at == 0 }
++}
++
+ /// A letter key that is down
+ struct HeldLetter {
+     key: KeyStateId,
+     letter: String,
+     /// The text field it was pressed in
+     field: Option<u32>,
++    options: Vec<String>,
+     since: std::time::Instant,
+     watched: bool,
+ }
+ 
++/// Two taps on Ctrl or Alt within this time keep it on
++const LOCK_MS: u128 = 400;
+ const HOLD_MS: u128 = 420;
+ 
+ fn watch_letter(submission: &std::rc::Rc<std::cell::RefCell<Submission>>) {
+@@ -953,6 +1011,7 @@ impl Drop for WatchHeldOnDrop {
+         watch_cursor(&self.0);
+         watch_erase(&self.0);
+         watch_letter(&self.0);
++        watch_repeats(&self.0);
+         crate::comma_menu::watch(&self.0);
+     }
+ }
+@@ -985,6 +1044,10 @@ impl Submission {
+         Submission {
+             imservice,
+             modifiers_active: Vec::new(),
++            modifiers_locked: HashSet::new(),
++            modifiers_field: None,
++            modifier_tapped: None,
++            repeats: None,
+             erasing: None,
+             erased: None,
+             slid: None,
+@@ -1043,6 +1106,7 @@ impl Submission {
+         if let Some(k) = &mut self.comma { k.finger_gone(choices.as_ref().map(|c| &c.letter[..])); }
+         self.held_letter = None;
+         self.erasing = None;
++        self.repeats = None;
+     }
+ 
+     pub fn apply_choice(&mut self, c: Choices) {
+@@ -1073,8 +1137,75 @@ impl Submission {
+     }
+ 
+     fn held(&self, key: KeyStateId, letter: &str) -> Option<HeldLetter> {
+-        if choices_when_held(letter).is_empty() || !self.holds_symbols() { return None; }
+-        Some(HeldLetter { key, letter: letter.to_string(), field: self.imservice.as_ref().map(|im| im.activations()), since: std::time::Instant::now(), watched: false })
++        let options = choices_when_held(letter);
++        if options.is_empty() || !self.holds_symbols() { return None; }
++        Some(HeldLetter { key, letter: letter.to_string(), options, field: self.imservice.as_ref().map(|im| im.activations()), since: std::time::Instant::now(), watched: false })
++    }
++
++    /// In a terminal a key that can become something else is typed when the
++    /// finger lifts: a letter typed first and taken back with a BackSpace is a
++    /// command in vim ("d", then "$"). A modifier makes no signs.
++    pub fn types_at_lift(&self) -> bool {
++        self.modifiers_active.is_empty() && self.in_terminal()
++    }
++
++    pub fn in_terminal(&self) -> bool {
++        self.imservice.as_ref().map(|im| im.is_active() && im.purpose() == imservice::ContentPurpose::Terminal).unwrap_or(false)
++    }
++
++    /// Such a key went down; held, it opens its choices
++    pub fn key_waits(&mut self, key: KeyStateId, options: Vec<String>) {
++        self.erasing = None;
++        self.choices = None;
++        self.repeats = None;
++        self.held_letter = None;
++        if options.is_empty() || !self.holds_symbols() { return; }
++        self.held_letter = Some(HeldLetter { key, letter: String::new(), options, field: self.field(), since: std::time::Instant::now(), watched: false });
++    }
++
++    /// The finger slid off a key of the terminal's extra row
++    pub fn open_choices(&mut self, options: Vec<String>) {
++        self.held_letter = None;
++        self.choices = Some(Choices { letter: String::new(), field: self.field(), options, at: 0 });
++    }
++
++    /// A finger that slid up from a letter stays there. (`letter`: as typed)
++    pub fn repeat(&mut self, letter: Option<&CString>) {
++        self.held_letter = None;
++        self.repeats = letter.map(|l| Repeats { letter: l.clone(), field: self.field(), watched: false });
++    }
++
++    /// Goes on until the finger lifts or the field is another one
++    fn repeat_letter(&mut self) -> bool {
++        let (letter, field) = match &self.repeats { Some(r) => (r.letter.clone(), r.field), None => return false };
++        let sent = field.is_some() && field == self.field()
++            && self.imservice.as_mut().map(|im| im.commit_string(&letter).and_then(|()| im.commit()).is_ok()).unwrap_or(false);
++        if !sent { self.repeats = None; }
++        sent
++    }
++
++    /// What a finger chose on a key that had typed nothing yet
++    pub fn type_choice(&mut self, key: KeyStateId, choice: &Choices, keycodes: &Vec<KeyCode>, modifier: Option<Modifier>, time: Timestamp) {
++        // (not into a field that came up under the finger)
++        if choice.field.is_none() || choice.field != self.field() { return; }
++        match modifier {
++            Some(m) => {
++                if keycodes.is_empty() { return; }
++                let (active, locked) = (self.modifiers_active.clone(), self.modifiers_locked.clone());
++                if !self.is_modifier_active(m) { self.modifiers_active.push((key.clone(), m)); }
++                self.update_modifiers();
++                self.press(key.clone(), SubmitData::Keycodes, keycodes, time);
++                self.handle_release(key, time);
++                self.modifiers_active = active;
++                self.modifiers_locked = locked;
++                self.update_modifiers();
++            },
++            None => if let Ok(sign) = CString::new(choice.chosen()) {
++                self.press(key.clone(), SubmitData::Text(&sign), &Vec::new(), time);
++                self.held_letter = None;
++                self.handle_release(key, time);
++            },
++        }
+     }
+ 
+     /// Is what is typed here not for others to see?
+@@ -1432,6 +1563,8 @@ impl Submission {
+     /// The code from an SMS came, went, or may be shown now
+     pub fn show_code(&mut self) {
+         let (field, secret) = (self.field(), self.is_secret_field());
++        // Ctrl was meant for the app it was tapped in
++        if self.modifiers_field != field { self.clear_all_modifiers(); }
+         let code = self.codes.pick(field);
+         let ac = match &mut self.autocorrect { Some(ac) => ac, None => return };
+         ac.drop_old_strip(field, secret);
+@@ -1936,8 +2069,7 @@ impl Submission {
+         let held = match self.held_letter.take() { Some(h) => h, None => return };
+         // (what it becomes is decided when the finger lifts, also with one
+         // symbol only: a finger whose lift got lost chooses nothing)
+-        let options = choices_when_held(&held.letter);
+-        self.choices = Some(Choices { letter: held.letter, field: held.field, options, at: 0 });
++        self.choices = Some(Choices { letter: held.letter, field: held.field, options: held.options, at: 0 });
+         crate::drawing::redraw_last();
+     }
+ 
+@@ -1968,6 +2100,7 @@ impl Submission {
+         self.held_letter = None;
+         self.choices = None;
+         self.sliding = None;
++        self.repeats = None;
+     }
+ 
+     /// The field and its text on both sides of the cursor
+@@ -2183,7 +2316,31 @@ impl Submission {
+                 },
+             }
+         };
++        self.next_key_was();
+     }
++
++    /// Ctrl and Alt are for one key, unless they are locked
++    fn next_key_was(&mut self) {
++        if self.modifiers_active.iter().all(|(_, m)| self.modifiers_locked.contains(m)) { return; }
++        let locked = &self.modifiers_locked;
++        self.modifiers_active.retain(|(_, m)| locked.contains(m));
++        self.update_modifiers();
++    }
++
++    /// Off, for the next key, or (tapped twice) until the next tap
++    pub fn tap_modifier(&mut self, key_id: KeyStateId, modifier: Modifier, time: Timestamp) {
++        let twice = self.modifier_tapped.take().map(|(m, at)| m == modifier && at.elapsed().as_millis() < LOCK_MS).unwrap_or(false);
++        if !self.is_modifier_active(modifier) {
++            self.handle_add_modifier(key_id, modifier, time);
++            self.modifier_tapped = Some((modifier, std::time::Instant::now()));
++        } else if twice {
++            self.modifiers_locked.insert(modifier);
++        } else {
++            self.handle_drop_modifier(key_id, modifier, time);
++        }
++    }
++
++    pub fn is_modifier_locked(&self, modifier: Modifier) -> bool { self.modifiers_locked.contains(&modifier) }
+     
+     pub fn handle_add_modifier(
+         &mut self,
+@@ -2191,6 +2348,7 @@ impl Submission {
+         modifier: Modifier, _time: Timestamp,
+     ) {
+         self.modifiers_active.push((key_id, modifier));
++        self.modifiers_field = self.field();
+         self.update_modifiers();
+     }
+ 
+@@ -2201,6 +2359,7 @@ impl Submission {
+         _time: Timestamp,
+     ) {
+         vec_remove(&mut self.modifiers_active, |(_, m)| *m == modifier);
++        self.modifiers_locked.remove(&modifier);
+         self.update_modifiers();
+     }
+ 
+@@ -2236,6 +2395,7 @@ impl Submission {
+             return;
+         }
+         self.modifiers_active = Vec::new();
++        self.modifiers_locked.clear();
+         self.virtual_keyboard.set_modifiers_state(Modifiers::empty())
+     }
+ 
+@@ -2266,12 +2426,13 @@ impl Submission {
+     fn select_keymap(&mut self, idx: usize, time: Timestamp) {
+         if self.keymap_idx != Some(idx) {
+             self.keymap_idx = Some(idx);
+-            let modifiers = self.modifiers_active.clone();
++            let (modifiers, locked) = (self.modifiers_active.clone(), self.modifiers_locked.clone());
+             self.clear_all_modifiers();
+             self.release_all_virtual_keys(time);
+             let keymap = &self.keymap_fds[idx];
+             self.virtual_keyboard.update_keymap(keymap);
+             self.modifiers_active = modifiers;
++            self.modifiers_locked = locked;
+             self.update_modifiers();
+         }
+     }
+@@ -2333,6 +2494,14 @@ mod pending_tests {
+         assert_eq!(choices_when_held("M"), ["?", "/", "\u{bf}", "\u{b5}"]);
+     }
+ 
++    #[test]
++    fn the_extra_row_of_a_terminal() {
++        let all: String = [":-small", "/-small", "{-small", "|-small"].iter().flat_map(|k| row_choices(k.as_bytes()).unwrap().iter().copied()).collect();
++        assert_eq!(all, ":$*%^/?\\~`{}[]|=<>");
++        assert_eq!((row_choices(b"q"), control_letter("^R"), control_letter("^"), control_letter("^^x")), (None, Some('r'), None, None));
++        for (_, c) in ROW_CHOICES { assert!(c.len() > 1 && c.iter().all(|c| c.chars().count() <= 2)); }
++    }
++
+     #[test]
+     fn a_held_backspace_takes_words() {
+         assert_eq!(erase_step(1000, None, 0, Some("some text")), EraseStep::Wait);
+diff --git a/tools/gen-fields.py b/tools/gen-fields.py
+index 754726f..771543b 100644
+--- a/tools/gen-fields.py
++++ b/tools/gen-fields.py
+@@ -3,12 +3,15 @@
+ """Writes the English keyboards for web addresses, e-mail addresses and terminals from data/keyboards/us.yaml and us_wide.yaml.
+ 
+ The keys are where they are everywhere else. Only the comma's place differs: "/" for a web address, "@" for an e-mail address
+-(held, both open the menu as the comma does; the comma is on ?123). A terminal has a row with Esc, Tab, Ctrl, Alt, | ~ / and
+-the arrows on top, and what the other keyboards have no room for behind shift. Run it after a change of us.yaml:
++(held, both open the menu as the comma does; the comma is on ?123). A terminal has a row with Esc, Tab, Ctrl, Alt, : / { | and
++two arrows on top (more signs by sliding from a key: ROW_CHOICES in src/submission.rs; left and right by sliding on the space bar), and
++what the other keyboards have no room for behind shift. Run it after a change of us.yaml:
+     tools/gen-fields.py          writes the files        tools/gen-fields.py --check      1 if one of them is old
+ """
+ import os, re, sys
+ D = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data/keyboards")
++# The terminal's extra row, as shares of the width: 171, 115 and 97 px of 1080, and 109 px for an arrow
++ESC, CTRL, KEY = .158, .1065, .09
+ HEAD = "# SPDX-License-Identifier: GPL-3.0-or-later\n# Made by tools/gen-fields.py from %s: change that one.\n---\n"
+ LOW = '- "show_numbers comma space-letters . Return-letters"'
+ 
+@@ -28,27 +31,27 @@ def terminal(s, wide):
+     full = 10 * float(re.search(r"default:\s*\{ width: ([\d.]+)", head)[1])
+     size = lambda name, share, h: "    %-20s { width: %.3f, height: %s }\n" % (name + ":", full * share, h)
+     key = 42 if wide else 52
+-    head += (size("term-key", 5 / 48, row) + size("term-narrow", 1 / 12, row) + size("small-row", (1 - 20 / 48) / 6, row) + size("action", 1 / 6, key) + size("halfwidth", 1 / 20, key))
+-    extra = '        - "Esc-small Tab-small Ctrl Alt |-small ~-small /-small ← ↑ ↓ →"\n'
++    head += (size("term-esc", ESC, row) + size("term-ctrl", CTRL, row) + size("term-key", KEY, row) + size("term-arrow", (1 - ESC - CTRL - 6 * KEY) / 2, row) + size("small-row", (1 - ESC - CTRL - 2 * KEY) / 6, row) + size("action", 1 / 6, key) + size("halfwidth", 1 / 20, key))
++    extra = '        - "Esc-small Tab-small Ctrl Alt :-small /-small {-small |-small ↑ ↓"\n'
+     more = '        - "Esc-small Tab-small Ctrl Alt Shift show_actions PageUp PageDown Home End"\n'
+     out = ""
+     for part in re.split(r"(?m)^(?=    \w+:\n)", views.rstrip("\n") + "\n"):
+         if not part: continue
+         lines = part.splitlines(True); out += "".join(lines[:2]) + (more if lines[0].strip() == "upper:" else extra) + "".join(lines[2:])
+-    out = out.replace('"a s d f g h j k l"', '".-thin a s d f g h j k l --thin"').replace('"A S D F G H J K L"', '"/-thin A S D F G H J K L |-thin"')
++    out = out.replace('"a s d f g h j k l"', '"quote-thin a s d f g h j k l --thin"').replace('"A S D F G H J K L"', '"/-thin A S D F G H J K L |-thin"')
+     out += ('    actions:\n        - "Mic Paste Emoji Hide"\n' + more.replace("show_actions", "Ins-small") + '        - "F1 F2 F3 F4 F5 F6"\n        - "F7 F8 F9 F10 F11 F12"\n'
+             '        - "Esc Tab Pause Insert Up Del"\n        - "show_letters_actions Menu Break Left Down Right"\n\n')
+     def b(name, outline, **more):
+-        q = lambda v: '"%s"' % v.replace("\\", "\\\\")
++        q = lambda v: '"%s"' % v.replace("\\", "\\\\").replace('"', '\\"')
+         return "    %s:\n        outline: \"%s\"\n" % (q(name), outline) + "".join("        %s: %s\n" % (k, q(v)) for k, v in more.items())
+     keys = "    # The terminal's own keys\n" + "".join(b("F%d" % i, "action", keysym="F%d" % i) for i in range(1, 13))
+-    keys += b("Esc", "action", keysym="Escape") + b("Esc-small", "term-key", keysym="Escape", label="Esc") + b("Tab", "action", keysym="Tab") + b("Tab-small", "term-key", keysym="Tab", label="Tab")
++    keys += b("Esc", "action", keysym="Escape") + b("Esc-small", "term-esc", keysym="Escape", label="Esc") + b("Tab", "action", keysym="Tab") + b("Tab-small", "term-key", keysym="Tab", label="Tab")
+     keys += b("Del", "action", keysym="Delete") + "".join(b(k, "action", keysym=k) for k in ("Insert", "Menu", "Pause", "Break"))
+     keys += b("Ins-small", "small-row", keysym="Insert", label="Ins") + b("Home", "small-row", keysym="Home") + b("End", "small-row", keysym="End")
+     keys += b("PageUp", "small-row", keysym="Page_Up", label="Pg↑") + b("PageDown", "small-row", keysym="Page_Down", label="Pg↓")
+-    for sign, sym in (("←", "Left"), ("↑", "Up"), ("↓", "Down"), ("→", "Right")): keys += b(sign, "term-narrow", keysym=sym) + b(sym, "action", keysym=sym, label=sign)
+-    keys += b("Ctrl", "term-key", modifier="Control", label="Ctrl") + b("Alt", "term-key", modifier="Alt", label="Alt") + b("Shift", "small-row", modifier="Shift", label="Shift")
+-    keys += "".join(b(c + "-thin", "halfwidth", text=c) for c in "-/|.") + "".join(b(c + "-small", "term-narrow", text=c) for c in "|~/")
++    for sign, sym in (("←", "Left"), ("↑", "Up"), ("↓", "Down"), ("→", "Right")): keys += (b(sign, "term-arrow", keysym=sym) if sign in "↑↓" else "") + b(sym, "action", keysym=sym, label=sign)
++    keys += b("Ctrl", "term-ctrl", modifier="Control", label="Ctrl") + b("Alt", "term-key", modifier="Alt", label="Alt") + b("Shift", "small-row", modifier="Shift", label="Shift")
++    keys += "".join(b(c + "-thin", "halfwidth", text=c) for c in "-/|") + b("quote-thin", "halfwidth", text='"') + "".join(b(c + "-small", "term-key", text=c) for c in ":/{|")
+     view = '    %s:\n        action:\n            set_view: "%s"\n        outline: "%s"\n        label: "%s"\n'
+     keys += view % ("show_actions", "actions", "small-row", ">_") + view % ("show_letters_actions", "base", "action", "ABC")
+     return head + "\nviews:\n" + out + "buttons:\n" + buttons + keys

@@ -1,6 +1,16 @@
 # Changelog: squeekboard-omamobile
 
-## 1.43.1-29 (unreleased)
+## 1.43.1-30 (unreleased)
+
+In the terminal:
+
+- The row above the letters is new: a large Esc at the edge, Tab, Ctrl, Alt, : / { | and up and down. Slide sideways from a key for more: : has $ * % ^, / has ? \ ~ `, { has } [ ], | has = < >, Tab has Shift+Tab, Ctrl has ^C ^R ^D ^U ^W ^Z. The small keys beside a and l are " and -.
+- Left and right: slide on the space bar.
+- Ctrl and Alt are for the next key and then go off. Two quick taps keep them on, shown by a line under the name; another tap ends it. They also go off when you change to another window.
+- Holding a letter for its sign now types only the sign. Before, the letter came first and was taken back, which vim took for commands: holding d for $ deleted a letter.
+- To repeat a letter (h j k l x w b in vim), press it, slide up and stay there.
+
+## 1.43.1-29
 
 - The bottom row is the same in every text field: ?123, one key, space, full stop, Enter. The one key is the comma, / where a web address goes, @ where an e-mail address goes. Hold it for the settings. The / between space and full stop is gone.
 - Web addresses, e-mail addresses and the terminal have the same pages of signs and the same signs on held letters as everywhere else.
