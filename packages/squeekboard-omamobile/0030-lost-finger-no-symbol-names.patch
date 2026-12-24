@@ -1916,6 +1916,29 @@ index 920f307..0779996 100644
              let (at, size) = popup_place(offset, &button.size, width, top);
              let popup = Button { size, label: Label::Text(label), outline_name: std::ffi::CString::new("popup").unwrap(), ..button.clone() };
              render_button_at_position(renderer, &cr, at, &popup, keyboard::PressType::Pressed, LockedStyle::Free, false);
+diff --git a/src/imservice.rs b/src/imservice.rs
+index e32857c..bcee804 100644
+--- a/src/imservice.rs
++++ b/src/imservice.rs
+@@ -167,6 +167,9 @@ pub mod c {
+             imservice.answers.report(&String::from_utf8_lossy(&p.surrounding_text.as_bytes()[..cursor]));
+         }
+         let tapped = imservice.pending.tapped_since(&imservice.current, std::mem::take(&mut imservice.enabled_again));
++        // (a box that shows its password can hide it while it has the focus)
++        let secret = |s: &IMProtocolState| crate::submission::is_secret(s.content_hint, s.content_purpose);
++        let hides = secret(&imservice.pending) && !secret(&imservice.current);
+         let left = !other_field && imservice.pending.cursor_left(&imservice.current);
+         // the first a field tells of its text: the tap that gave it the focus
+         // may have been on a word
+@@ -174,7 +177,7 @@ pub mod c {
+         imservice.current = imservice.pending.clone();
+         imservice.serial += Wrapping(1u32);
+         imservice.send_event();
+-        if focus_moved { crate::sms_code::field_changed(); }
++        if focus_moved || hides { crate::sms_code::field_changed(); }
+         if focus_moved && imservice.current.active { crate::submission::field_focused(); }
+         if first_text || left { crate::submission::text_tapped(); }
+         if tapped {
 diff --git a/src/layout.h b/src/layout.h
 index a2d682e..ebaa848 100644
 --- a/src/layout.h
@@ -1946,11 +1969,75 @@ index 63e2b21..6350ae9 100644
          #[no_mangle]
          pub extern "C"
          fn squeek_layout_is_swiping(layout: *const Layout) -> glib::ffi::gboolean {
+diff --git a/src/sms_code.rs b/src/sms_code.rs
+index 4683671..3b4cffe 100644
+--- a/src/sms_code.rs
++++ b/src/sms_code.rs
+@@ -46,6 +46,9 @@ impl fmt::Debug for Code {
+ }
+ 
+ impl Code {
++    #[cfg(test)]
++    pub fn made_up() -> Code { Code { text: "1".into(), id: 1, filmed: false } }
++
+     pub fn label(&self) -> String {
+         if self.filmed { "Code from SMS".into() } else { format!("Code {}", self.text) }
+     }
 diff --git a/src/submission.rs b/src/submission.rs
-index 8ab0209..e3cce7f 100644
+index 8ab0209..14fab86 100644
 --- a/src/submission.rs
 +++ b/src/submission.rs
-@@ -363,8 +363,6 @@ pub struct Submission {
+@@ -131,6 +131,8 @@ struct AutoCorrect {
+     /// This field answers a commit with the text from before it (Chromium 159)
+     late_reports: bool,
+     strip: Strip,
++    /// The field the strip was made for
++    strip_field: Option<u32>,
+     /// A suggestion was held: the question shown in the place of this strip
+     asking: Option<(Pick, Strip, std::time::Instant)>,
+     /// When a question went away by itself: a tap on its way was meant for it
+@@ -164,6 +166,7 @@ impl AutoCorrect {
+             last_commit: None,
+             late_reports: false,
+             strip: [None, None, None],
++            strip_field: None,
+             asking: None,
+             asked: None,
+             tapped: None,
+@@ -328,6 +331,7 @@ impl AutoCorrect {
+             Some(_) => { self.asked = Some(std::time::Instant::now()); strip },
+             None => strip,
+         };
++        self.strip_field = imservice.filter(|im| im.is_active()).map(|im| im.activations());
+         if strip == self.strip {
+             return;
+         }
+@@ -342,6 +346,24 @@ impl AutoCorrect {
+         }
+         self.strip = strip;
+     }
++
++    /// Words of another field, or from before this one hid its text, go at
++    /// once: they stood above the keys on a locked phone until the first key
++    /// (elrond, 2026-12-24)
++    fn drop_old_strip(&mut self, field: Option<u32>, secret: bool) {
++        if !outlived(&self.strip, self.strip_field, field, secret) { return; }
++        unsafe { c::squeek_suggestions_set(std::ptr::null(), std::ptr::null(), std::ptr::null(), 0); }
++        self.strip = [None, None, None];
++        self.strip_field = field;
++        self.asking = None;
++    }
++}
++
++/// Must the strip be emptied? In a field that hides its text only a code from
++/// an SMS may stand.
++fn outlived(strip: &Strip, of: Option<u32>, field: Option<u32>, secret: bool) -> bool {
++    strip.iter().any(|p| p.is_some())
++        && (of != field || (secret && !strip.iter().flatten().any(|p| matches!(p, Pick::Code(_)))))
+ }
+ 
+ 
+@@ -363,8 +385,6 @@ pub struct Submission {
      /// The comma key is down: a tap, or a hold that opens the menu
      pub comma: Option<crate::comma_menu::HeldComma>,
      comma_presses: u32,
@@ -1959,7 +2046,16 @@ index 8ab0209..e3cce7f 100644
      /// A letter held long enough: what it can become
      choices: Option<Choices>,
      /// The text copied last
-@@ -836,31 +834,45 @@ fn watch_erase(submission: &std::rc::Rc<std::cell::RefCell<Submission>>) {
+@@ -813,7 +833,7 @@ fn erase_step(held_ms: u128, since_word: Option<(u128, bool)>, words: u32, befor
+     }
+ }
+ 
+-fn is_secret(hint: imservice::ContentHint, purpose: imservice::ContentPurpose) -> bool {
++pub(crate) fn is_secret(hint: imservice::ContentHint, purpose: imservice::ContentPurpose) -> bool {
+     use imservice::{ContentHint, ContentPurpose};
+     hint.intersects(ContentHint::HIDDEN_TEXT | ContentHint::SENSITIVE_DATA) || matches!(purpose, ContentPurpose::Password | ContentPurpose::Pin)
+ }
+@@ -836,31 +856,45 @@ fn watch_erase(submission: &std::rc::Rc<std::cell::RefCell<Submission>>) {
      });
  }
  
@@ -2025,7 +2121,7 @@ index 8ab0209..e3cce7f 100644
  }
  
  /// What a held full stop offers
-@@ -888,8 +900,6 @@ struct HeldLetter {
+@@ -888,8 +922,6 @@ struct HeldLetter {
      field: Option<u32>,
      since: std::time::Instant,
      watched: bool,
@@ -2034,7 +2130,7 @@ index 8ab0209..e3cce7f 100644
  }
  
  const HOLD_MS: u128 = 420;
-@@ -958,7 +968,6 @@ impl Submission {
+@@ -958,7 +990,6 @@ impl Submission {
              held_letter: None,
              comma: None,
              comma_presses: 0,
@@ -2042,7 +2138,7 @@ index 8ab0209..e3cce7f 100644
              choices: None,
              clip: Default::default(),
              swaps_letter: false,
-@@ -1003,7 +1012,17 @@ impl Submission {
+@@ -1003,7 +1034,17 @@ impl Submission {
      /// The finger lifts: apply_choice() once the letter itself is typed
      pub fn take_choice(&mut self) -> Option<Choices> { self.choices.take() }
  
@@ -2060,7 +2156,7 @@ index 8ab0209..e3cce7f 100644
          if c.letter != "." { self.swap_letter(&c.letter, &c.options[c.at], c.field); return; }
          // the full stop itself was never typed
          let (key, here) = (self.comma.take().map(|k| k.key), self.field());
-@@ -1025,16 +1044,14 @@ impl Submission {
+@@ -1025,16 +1066,14 @@ impl Submission {
      /// A letter key went down that types only when the finger lifts (swiping)
      pub fn letter_down(&mut self, key: KeyStateId, letter: &str) {
          self.choices = None;
@@ -2080,7 +2176,15 @@ index 8ab0209..e3cce7f 100644
      /// Is what is typed here not for others to see?
      pub fn is_secret_field(&self) -> bool {
          self.imservice.as_ref().map(|im| im.is_active() && is_secret(im.hint(), im.purpose())).unwrap_or(false)
-@@ -1769,7 +1786,6 @@ impl Submission {
+@@ -1392,6 +1431,7 @@ impl Submission {
+         let (field, secret) = (self.field(), self.is_secret_field());
+         let code = self.codes.pick(field);
+         let ac = match &mut self.autocorrect { Some(ac) => ac, None => return };
++        ac.drop_old_strip(field, secret);
+         let copied = if secret { None } else { self.clip.pick(field) };
+         if code.is_none() && copied.is_none() && !matches!(ac.strip[0], Some(Pick::Code(_)) | Some(Pick::Copied(_))) { return; }
+         // (nothing of the field before this one next to it)
+@@ -1769,7 +1809,6 @@ impl Submission {
          let erase = matches!(data, SubmitData::Erase);
          // another key while BackSpace or a letter is down: that one is not held
          self.erasing = None;
@@ -2088,7 +2192,7 @@ index 8ab0209..e3cce7f 100644
          self.choices = None;
          self.sliding = None;
          // (the finger slid from BackSpace and lifted a moment ago)
-@@ -1891,16 +1907,11 @@ impl Submission {
+@@ -1891,16 +1930,11 @@ impl Submission {
      fn letter_held(&mut self) {
          match &self.held_letter { Some(h) if h.since.elapsed().as_millis() >= HOLD_MS => {}, _ => return };
          let held = match self.held_letter.take() { Some(h) => h, None => return };
@@ -2109,7 +2213,7 @@ index 8ab0209..e3cce7f 100644
      }
  
      /// `with` takes the place of the letter just typed
-@@ -2268,6 +2279,33 @@ impl Submission {
+@@ -2268,6 +2302,33 @@ impl Submission {
  mod pending_tests {
      use super::*;
  
@@ -2143,6 +2247,26 @@ index 8ab0209..e3cce7f 100644
      #[test]
      fn a_held_backspace_takes_words() {
          assert_eq!(erase_step(1000, None, 0, Some("some text")), EraseStep::Wait);
+@@ -2382,6 +2443,19 @@ mod pending_tests {
+         assert!(!silent(None, 7, 0, SILENT_FOR));
+     }
+ 
++    #[test]
++    fn the_strip_never_outlives_its_field() {
++        let words: Strip = [Some(Pick::Word("one".into())), Some(Pick::Word("two".into())), None];
++        assert!(outlived(&words, Some(7), Some(8), false), "another field");
++        assert!(outlived(&words, Some(7), Some(8), true), "a password field, the lock");
++        assert!(outlived(&words, Some(7), None, false), "no field: the phone locks");
++        assert!(outlived(&words, Some(7), Some(7), true), "the same field hides its text now");
++        assert!(!outlived(&words, Some(7), Some(7), false), "it is being typed in");
++        assert!(!outlived(&[None, None, None], Some(7), Some(8), true), "nothing to take away");
++        let code: Strip = [Some(Pick::Code(crate::sms_code::Code::made_up())), None, None];
++        assert!(!outlived(&code, Some(7), Some(7), true) && outlived(&code, Some(7), Some(8), true));
++    }
++
+     #[test]
+     fn what_a_recording_must_not_show() {
+         use imservice::{ContentHint, ContentPurpose};
 diff --git a/tools/gen-names.py b/tools/gen-names.py
 new file mode 100644
 index 0000000..528dab5

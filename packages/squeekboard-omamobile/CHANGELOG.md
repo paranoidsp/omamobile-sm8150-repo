@@ -2,6 +2,7 @@
 
 ## 1.43.1-28 (unreleased)
 
+- Words from the last text no longer stay above the keys on the lock screen or in a password field. They go as soon as you leave the text.
 - Held letters give their signs in the same places as Android's keyboard: @ # $ _ & - + ( ) on the second row, * " ' : ; ! ? on the third. The other signs and accents come when you slide.
 - The pages ?123, =\< and 1234 have their keys where Android has them. A sign held there offers its relatives: $ has the rupee, euro, pound, cent and yen. Let go without sliding and it stays as it is.
 - The globe key is gone from these pages. To change the language, hold the comma and open Settings.
