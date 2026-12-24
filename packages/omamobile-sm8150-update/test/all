@@ -173,6 +173,16 @@ for root in /dev/mapper/root /dev/sda17; do
   unset OMAMOBILE_UPDATE_ROOT_SOURCE OMAMOBILE_UPDATE_IMGINFO; teardown
 done
 
+# 4a-2 (review): an encrypted phone, and nothing can say what the images hold (a kernel package from before --unlock): the copy is not
+# known to ask for the PIN, so boot_b must not be overwritten with it
+setup; export OMAMOBILE_UPDATE_ROOT_SOURCE=/dev/mapper/root OMAMOBILE_UPDATE_IMGINFO=$T/bin/imginfo
+printf '#!/bin/bash\nexit 1\n' > "$T/bin/imginfo"; chmod +x "$T/bin/imginfo"
+echo "a 2" > "$T/pacman-changes"; "$tool" run --syu >/dev/null 2>&1
+{ echo PINSCREEN; head -c 65526 /dev/urandom; } > "$T/boot_b.new"; cp "$T/boot_b.new" "$T/boot_b"; new=$(sha256sum < "$T/boot_b"); : > "$T/cards"
+out=$("$tool" verify 2>&1)
+check "encrypted, images unreadable: boot_b is not replaced by a copy that may not ask for the PIN" "[[ \$(sha256sum < $T/boot_b) == '$new' ]]" "$out"
+unset OMAMOBILE_UPDATE_ROOT_SOURCE OMAMOBILE_UPDATE_IMGINFO; teardown
+
 # 4b: never a restart onto a boot_b that is not verified (review 2026-12-22, finding 1)
 broken() { # an installed update with another boot_b and no sound card, so verify rolls back
   setup; orig=$(sha256sum < "$T/boot_b"); echo "a 2" > "$T/pacman-changes"; "$tool" run --syu >/dev/null 2>&1
