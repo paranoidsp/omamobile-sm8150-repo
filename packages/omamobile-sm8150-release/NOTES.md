@@ -1,31 +1,36 @@
-# v1.3.2
+# v1.3.3
 
-Status: released. Created 2026-12-24T14:16:27+05:30.
-Reference: op7: saved pacman -Q (pacq-132.txt).
+Status: released. Created 2026-12-24T16:13:00+05:30.
+Reference: op7: saved pacman -Q (pacq-133.txt).
 
 ## What changed
 
 **New**
 
-- Batteries, a widget for the home screen: a ring for the phone and one for each Bluetooth device near it that reports its battery. A device that is gone keeps its last value, faint, for a day.
-- Earphones: when AirPods, OnePlus or OPPO earphones connect or their case opens, a notice says how full left, right and case are, and one warning comes at 20 percent. The Bluetooth panel shows the same numbers. Other earphones show the one number they report.
+- Camera: the pictures are now processed on the graphics chip. The preview is about twice as smooth, photos have less noise and lighter corners, and video in 1080p records about 23 pictures a second instead of 15.
+- Camera: HDR and Night really merge several pictures now (8 and 12).
+- Camera: point it at a QR code and a button offers to open the link, join the Wi-Fi or copy the text. Nothing happens without a tap.
 
-**Fixed**
+**Under the hood**
 
-- Sleep now: when the phone can't sleep, the reason now shows with Do not disturb on too.
+- Preparation for Location by satellite. **Location stays off until you turn it on**, and it does nothing yet with this release alone: the package that reads the position, omamobile-gnss, isn't in this repository yet. When it is, positions come from the phone's own receiver only; nearby Wi-Fi networks, mobile cells and addresses are not sent to any location service. The old GPS service, which never gave a position, is gone.
 
 **After the update**
 
-The widget and the Bluetooth panel need the shell to start again, and the earphone notice starts with your next login; a restart of the phone does both.
+Restart the phone, or sign out and in: apps that were already running keep the old way of processing pictures.
 
 If you come from v1.0 or older: the notes of v1.1.0 say how to start the new kernel, r21. Without those steps a restart can still damage files.
 
 **Tested less**
 
-Each change got one look on a OnePlus 7. The earphone part has never been tried with real earphones.
+One look on a OnePlus 7, indoors: both cameras, a photo, HDR and Night, a video with sound, and a video call page in the browser. Not tried: a OnePlus 7T, a QR code in front of the camera (only with made-up codes on a computer), daylight, a real video call with another person.
+
+If the camera shows no picture after this update, the way back is one line, `LIBCAMERA_SOFTISP_MODE=cpu`, in a file `~/.config/environment.d/90-camera.conf`, then a restart. Please tell us.
 
 **Known problems**
 
+- The camera doesn't focus by itself yet; that needs a newer kernel. Things close to the phone stay blurred.
+- Night pictures come out darker than the preview, and HDR shows some grain.
 - Some apps, for example Files, have no Stop button on the Apps page.
 - **At the start of a call the earpiece can stay silent.** Switch the loudspeaker on once, then off.
 - The other person may hear an echo of themselves.
@@ -48,22 +53,47 @@ Each change got one look on a OnePlus 7. The earphone part has never been tried 
 - Emergency calls have never been tested. **Don't rely on this phone for them.**
 - Not there yet: Bluetooth calls, fingerprint, MMS and group texts.
 
-### Settings (omamobile-settings 0.2.0-55)
+### Both phones (omamobile-device-sm8150-oneplus 0.4.3)
 
-- What's new has the thing to try in v1.3.2.
+- Photos have less noise and colour noise, sharper edges and lighter corners, and the camera preview is about twice as smooth. The pictures are now processed on the graphics chip.
+- New: Location can get a position from the phone's own GPS, once omamobile-gnss is installed and Location is on. It is off until you turn it on. The first position needs open sky. The old GPS service, which could never give a position, is gone.
+- Location uses satellites only. No list of nearby Wi-Fi networks, no mobile cell and no address lookup goes to a location service.
 
-### Phone shell (omamobile-shell 0.2.185-1.51)
+## Package versions since v1.3.2
 
-- Batteries, a widget for the home screen: the phone's battery and that of connected Bluetooth devices.
-- Bluetooth panel: AirPods, OnePlus and OPPO earphones show left, right and case (with omamobile-earphones 0.1.0). Not tried with real earphones yet.
-- Sleep now: if the phone can't sleep, the reason shows with Do not disturb on too.
+- gst-plugin-libcamera 0.7.2-4.26 -> 0.7.2-4.27  (tools/op7-native-build.sh <pkgdir> -- -f -C --noconfirm --syncdeps src=paranoidsp/omamobil)
+- libcamera 0.7.2-4.26 -> 0.7.2-4.27  (tools/op7-native-build.sh <pkgdir> -- -f -C --noconfirm --syncdeps src=paranoidsp/omamobil)
+- libcamera-ipa 0.7.2-4.26 -> 0.7.2-4.27  (tools/op7-native-build.sh <pkgdir> -- -f -C --noconfirm --syncdeps src=paranoidsp/omamobil)
+- libcamera-tools 0.7.2-4.26 -> 0.7.2-4.27  (tools/op7-native-build.sh <pkgdir> -- -f -C --noconfirm --syncdeps src=paranoidsp/omamobil)
+- omacam 0.3.3-1.1 -> 0.3.3-1.4  (tools/op7-native-build.sh <pkgdir> -- -f -C --noconfirm --syncdeps src=paranoidsp/omamobil)
+- omamobile-device-sm8150-oneplus 0.4.1-1 -> 0.4.3-1  (CI built on daresso, makepkg in tools/sandbox-run src=paranoidsp/omamobile@dd97a954:packag)
+- python-libcamera 0.7.2-4.26 -> 0.7.2-4.27  (tools/op7-native-build.sh <pkgdir> -- -f -C --noconfirm --syncdeps src=paranoidsp/omamobil)
 
-## Package versions since v1.3.1
+## Commits (packages without a changelog entry)
 
-- added omamobile-earphones 0.1.0-1
-- omamobile-settings 0.2.0-54 -> 0.2.0-55  (tools/op7-native-build.sh <pkgdir> -- -f -C --noconfirm --syncdeps --nocheck src=paranoids)
-- omamobile-settings-app 0.2.0-54 -> 0.2.0-55  (tools/op7-native-build.sh packages/omamobile-settings src=paranoidsp/omamobile@ab0b85ae355)
-- omamobile-shell 0.2.185-1.50 -> 0.2.185-1.51  (CI built on daresso, makepkg in tools/sandbox-run src=paranoidsp/omamobile@ab0b85ae:packag)
+### gst-plugin-libcamera 0.7.2-4.26 -> 0.7.2-4.27
+
+- changed between cb04a50e and c484fb58, which are on different histories
+
+### libcamera 0.7.2-4.26 -> 0.7.2-4.27
+
+- changed between cb04a50e and c484fb58, which are on different histories
+
+### libcamera-ipa 0.7.2-4.26 -> 0.7.2-4.27
+
+- changed between cb04a50e and c484fb58, which are on different histories
+
+### libcamera-tools 0.7.2-4.26 -> 0.7.2-4.27
+
+- changed between cb04a50e and c484fb58, which are on different histories
+
+### omacam 0.3.3-1.1 -> 0.3.3-1.4
+
+- changed between fd0f57a8 and 28a0c732, which are on different histories
+
+### python-libcamera 0.7.2-4.26 -> 0.7.2-4.27
+
+- changed between cb04a50e and c484fb58, which are on different histories
 
 ## Kernels
 
