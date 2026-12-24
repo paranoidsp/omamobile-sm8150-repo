@@ -1,28 +1,28 @@
-# v1.3.1
+# v1.3.2
 
-Status: released. Created 2026-12-24T13:33:02+05:30.
-Reference: op7: saved pacman -Q (pacq-131.txt).
+Status: released. Created 2026-12-24T14:16:27+05:30.
+Reference: op7: saved pacman -Q (pacq-132.txt).
 
 ## What changed
 
-**Fixed**
-
-- If you say "feedback" and lock the phone while voice input is still listening, Claude Code no longer opens behind the lock. Your words are kept on the phone, and a notice says so.
-- The Battery page's idle number is now really idle. It was up to about twice too high, because moments of use counted as screen off.
-
 **New**
 
-- Battery page: below the idle number stands how long a full battery lasts, idle and at your average. Each part in the list says whether its number is measured, our estimate or the maker's figure.
+- Batteries, a widget for the home screen: a ring for the phone and one for each Bluetooth device near it that reports its battery. A device that is gone keeps its last value, faint, for a day.
+- Earphones: when AirPods, OnePlus or OPPO earphones connect or their case opens, a notice says how full left, right and case are, and one warning comes at 20 percent. The Bluetooth panel shows the same numbers. Other earphones show the one number they report.
+
+**Fixed**
+
+- Sleep now: when the phone can't sleep, the reason now shows with Do not disturb on too.
 
 **After the update**
 
-The idle number and the spoken feedback fix work at once. The new lines on the Battery page need the shell to start again; a restart of the phone does that too.
+The widget and the Bluetooth panel need the shell to start again, and the earphone notice starts with your next login; a restart of the phone does both.
 
 If you come from v1.0 or older: the notes of v1.1.0 say how to start the new kernel, r21. Without those steps a restart can still damage files.
 
 **Tested less**
 
-Each change got one look on a OnePlus 7.
+Each change got one look on a OnePlus 7. The earphone part has never been tried with real earphones.
 
 **Known problems**
 
@@ -48,27 +48,22 @@ Each change got one look on a OnePlus 7.
 - Emergency calls have never been tested. **Don't rely on this phone for them.**
 - Not there yet: Bluetooth calls, fingerprint, MMS and group texts.
 
-### Battery stats (omamobile-battery-stats 0.6.1)
+### Settings (omamobile-settings 0.2.0-55)
 
-- The idle number no longer contains time in which the screen went on or off. It came out about twice too high that way. Such time still counts for the average. From rows recorded before this version only the ones with the screen off nearly all the time count as idle.
-- How long a full battery would last is also there for the average.
+- What's new has the thing to try in v1.3.2.
 
-### Settings (omamobile-settings 0.2.0-54)
+### Phone shell (omamobile-shell 0.2.185-1.51)
 
-- What's new has the thing to try in v1.3.1.
+- Batteries, a widget for the home screen: the phone's battery and that of connected Bluetooth devices.
+- Bluetooth panel: AirPods, OnePlus and OPPO earphones show left, right and case (with omamobile-earphones 0.1.0). Not tried with real earphones yet.
+- Sleep now: if the phone can't sleep, the reason shows with Do not disturb on too.
 
-### Phone shell (omamobile-shell 0.2.185-1.50)
+## Package versions since v1.3.1
 
-- Battery page: below the idle number stands how long a full battery lasts, idle and at your average (with battery recorder 0.6.1).
-- Battery page: each part in the list says whether its number is measured, our estimate or the maker's figure.
-- If you say "feedback" and the phone is locked before the words are ready, Claude Code no longer opens behind the lock. The words are kept, and a notice says so.
-
-## Package versions since v1.3.0
-
-- omamobile-battery-stats 0.6.0-1 -> 0.6.1-1  (CI https://github.com/paranoidsp/omamobile-battery-stats/actions/runs/51536134599 src=para)
-- omamobile-settings 0.2.0-53 -> 0.2.0-54  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51534804369 src=parano)
-- omamobile-settings-app 0.2.0-53 -> 0.2.0-54  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51534804369 src=parano)
-- omamobile-shell 0.2.185-1.49 -> 0.2.185-1.50  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51534804369 src=parano)
+- added omamobile-earphones 0.1.0-1
+- omamobile-settings 0.2.0-54 -> 0.2.0-55  (tools/op7-native-build.sh <pkgdir> -- -f -C --noconfirm --syncdeps --nocheck src=paranoids)
+- omamobile-settings-app 0.2.0-54 -> 0.2.0-55  (tools/op7-native-build.sh packages/omamobile-settings src=paranoidsp/omamobile@ab0b85ae355)
+- omamobile-shell 0.2.185-1.50 -> 0.2.185-1.51  (CI built on daresso, makepkg in tools/sandbox-run src=paranoidsp/omamobile@ab0b85ae:packag)
 
 ## Kernels
 
