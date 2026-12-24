@@ -1,5 +1,17 @@
 # Changelog: squeekboard-omamobile
 
+## 1.43.1-25 (unreleased)
+
+- A tap just after the "Never show" question went away no longer types the suggestion that took its place.
+- An app can ask for no automatic capital; Settings does so where you write what a short form stands for (with omamobile-settings 0.2.0-50).
+
+## 1.43.1-24
+
+- Your own short forms: "omw" and a space becomes "On my way", if you set it so in Settings > System > Keyboard > Short forms and hidden words. Backspace right after gives the short form back. In a mail address box the keyboard offers it above the keys and waits for your tap. Never in password fields.
+- Hold a suggestion and tap "Never show": it is not offered, put in by autocorrect or swiped again. Settings shows the list and can bring a word back.
+- A word the keyboard learned from you can be forgotten: hold it above the keys and tap "Forget".
+- Both lists stay on the phone. "Forget what was learned" leaves them alone.
+
 ## 1.43.1-23
 
 - Slide left from Backspace to delete whole words. The row above the keys shows what will go; slide back to take less, lift to delete.

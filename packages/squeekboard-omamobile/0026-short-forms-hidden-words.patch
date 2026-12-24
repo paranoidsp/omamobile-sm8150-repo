@@ -1,0 +1,780 @@
+The owner's short forms; a held suggestion can be hidden
+
+diff --git a/src/autocorrect/engine.rs b/src/autocorrect/engine.rs
+index 800663e..f493c7b 100644
+--- a/src/autocorrect/engine.rs
++++ b/src/autocorrect/engine.rs
+@@ -435,6 +435,16 @@ pub enum Pick {
+     Whole(String),
+     /// Replace the current word with its picture
+     Emoji(&'static str),
++    /// Put this in the place of the owner's short form for it
++    Short(String),
++    /// Leave a short form as typed
++    AsTyped(String),
++    /// A held suggestion: never offer this again
++    Hide(String),
++    /// ... or, for a word the owner taught us: forget it
++    Unlearn(String),
++    /// ... or leave it all as it is
++    Keep,
+ }
+ 
+ impl Pick {
+@@ -451,6 +461,11 @@ impl Pick {
+                 format!("\u{232b} {}{}", t.chars().take(18).collect::<String>(), if t.chars().count() > 18 { "\u{2026}" } else { "" })
+             },
+             Pick::Emoji(e) => e.to_string(),
++            Pick::Short(t) => if t.chars().count() > 40 { format!("{}\u{2026}", t.chars().take(39).collect::<String>()) } else { t.clone() },
++            Pick::AsTyped(t) => format!("\u{201c}{}\u{201d}", t),
++            Pick::Hide(w) => format!("Never show \u{201c}{}\u{201d}", w),
++            Pick::Unlearn(w) => format!("Forget \u{201c}{}\u{201d}", w),
++            Pick::Keep => "Cancel".to_string(),
+         }
+     }
+ }
+@@ -488,6 +503,19 @@ impl Personal {
+         }
+     }
+ 
++    /// Take one word out again. The others are safe if the disk is full.
++    pub fn remove(&mut self, w: &str) {
++        let l = w.to_lowercase();
++        if !self.words.remove(&l) { return; }
++        self.newest = None;
++        if let Some(p) = &self.path {
++            let rest = |t: String| t.lines().filter(|x| x.trim().to_lowercase() != l).map(|x| format!("{}\n", x)).collect::<String>();
++            let new = p.with_extension("new");
++            let done = fs::read_to_string(p).and_then(|t| fs::write(&new, rest(t))).and_then(|_| fs::rename(&new, p));
++            if done.is_err() { let _ = fs::remove_file(&new); eprintln!("squeekboard: cannot forget a learned word"); }
++        }
++    }
++
+     pub fn forget(&mut self) {
+         if let Some(p) = &self.path { let _ = fs::remove_file(p); }
+         self.words.clear();
+@@ -517,6 +545,8 @@ pub struct Engine {
+     lex: Lexicon,
+     speller: Option<Box<dyn Speller>>,
+     pub personal: Personal,
++    /// Words never to offer, short forms
++    pub own: super::own::Own,
+     /// Settings: correct contractions; capitalise a standalone "i"
+     pub fix_contractions: bool,
+     pub fix_i: bool,
+@@ -559,7 +589,7 @@ impl<'a> Context<'a> {
+ impl Engine {
+     pub fn new(mut lex: Lexicon, speller: Option<Box<dyn Speller>>, personal: Personal) -> Engine {
+         lex.add_british();
+-        Engine { lex, speller, personal, fix_contractions: true, fix_i: true, never: words_in(SEEN).chain(words_in(EXTRA)).collect(),
++        Engine { lex, speller, personal, own: Default::default(), fix_contractions: true, fix_i: true, never: words_in(SEEN).chain(words_in(EXTRA)).collect(),
+                  misspelt: MISSPELT.lines().filter(|l| !l.starts_with('#')).filter_map(|l| l.split_once(' ')).collect(), cand_cache: RefCell::new(HashMap::new()), last_search: RefCell::new(None),
+                  pairs: Pairs::default(), habits: Habits::default(), thumb: Default::default(), after_cache: RefCell::new(None), first_letters: Default::default(), weights: ContextWeights::default() }
+     }
+@@ -685,6 +715,20 @@ impl Engine {
+         if self.is_known(&t.meant) { self.thumb.note(&t.typed, &t.meant, &t.taps); }
+     }
+ 
++    /// Never offer this word again
++    pub fn hide(&mut self, word: &str) {
++        let lower = word.to_lowercase();
++        // ("The" at a sentence start is "the")
++        let word = self.lex.get(&lower).map(|e| e.display.clone()).unwrap_or(lower);
++        self.own.hide(&word);
++    }
++
++    /// The owner taught us this word; no list has it
++    pub fn is_taught(&self, word: &str) -> bool {
++        let lower = word.to_lowercase();
++        self.personal.contains(&lower) && self.lex.get(&lower).is_none() && !self.spelled(word)
++    }
++
+     /// Forget all that was learned
+     pub fn forget(&mut self) {
+         self.habits.forget();
+@@ -725,8 +769,13 @@ impl Engine {
+         Some(capitalize(word))
+     }
+ 
+-    /// What Space should turn `word` into, if anything
++    /// What Space should turn `word` into, if anything. (Hidden: then nothing,
++    /// the next best is not sure enough.)
+     pub fn correction(&self, word: &str, ctx: &Context) -> Option<String> {
++        self.mended(word, ctx).filter(|c| !self.own.hides(c))
++    }
++
++    fn mended(&self, word: &str, ctx: &Context) -> Option<String> {
+         if !self.may_correct(word, ctx) { return None; }
+         let lower = word.to_lowercase();
+         if contractions::is_first_person(&lower) { return self.first_person(word, ctx); }
+@@ -803,7 +852,7 @@ impl Engine {
+     pub fn next_words(&self, prev: &str) -> Vec<String> {
+         let ctx = Context { prev: Some(prev.to_string()), ..Context::bare("") };
+         match self.after(&ctx) {
+-            Some(a) => a.order.iter().filter_map(|w| self.lex.get(w)).map(|e| e.display.clone()).take(3).collect(),
++            Some(a) => a.order.iter().filter_map(|w| self.lex.get(w)).filter(|e| !self.own.hides(&e.display)).map(|e| e.display.clone()).take(3).collect(),
+             None => Vec::new(),
+         }
+     }
+@@ -831,8 +880,8 @@ impl Engine {
+ 
+     fn completions(&self, word: &str, ctx: &Context, limit: usize) -> Vec<String> {
+         let lower = word.to_lowercase();
+-        self.lex.completions(&lower, self.after(ctx).as_deref(), limit + 1).into_iter()
+-            .filter(|e| e.lower != lower)
++        self.lex.completions(&lower, self.after(ctx).as_deref(), limit + 1 + self.own.hidden_like(&lower)).into_iter()
++            .filter(|e| e.lower != lower && !self.own.hides(&e.display))
+             .map(|e| apply_case(word, &e.display))
+             .take(limit)
+             .collect()
+@@ -844,7 +893,7 @@ impl Engine {
+         all.extend(contractions::other_form(word));
+         all.extend(self.fitting(word, ctx).into_iter().map(|(w, ..)| apply_case(word, &w)));
+         let mut out: Vec<String> = Vec::new();
+-        for w in all { if w != word && !out.contains(&w) { out.push(w); } }
++        for w in all { if w != word && !self.own.hides(&w) && !out.contains(&w) { out.push(w); } }
+         out.truncate(3);
+         out
+     }
+@@ -860,7 +909,7 @@ impl Engine {
+                 if right.is_none() {
+                     right = self.candidates(word).into_iter()
+                         .map(|(w, _, _)| apply_case(word, &w))
+-                        .find(|w| *w != c);
++                        .find(|w| *w != c && !self.own.hides(w));
+                 }
+                 [Some(Pick::Verbatim(word.to_string())), Some(Pick::Word(c)), right.map(Pick::Word)]
+             }
+@@ -873,11 +922,11 @@ impl Engine {
+                 };
+                 // not sure enough to change it: offer the word we would have picked
+                 let guess = if self.is_known(word) || !autocorrect { None } else {
+-                    self.fitting(word, ctx).into_iter().next().map(|(w, ..)| apply_case(word, &w))
++                    self.fitting(word, ctx).into_iter().map(|(w, ..)| apply_case(word, &w)).find(|w| !self.own.hides(w))
+                 };
+                 let left = guess.or_else(|| comps.next());
+                 // "its": offer "it's", and the other way round
+-                let right = contractions::other_form(word).or_else(|| comps.next());
++                let right = contractions::other_form(word).filter(|w| !self.own.hides(w)).or_else(|| comps.next());
+                 [left.map(Pick::Word), Some(middle), right.map(Pick::Word)]
+             }
+         }
+@@ -956,6 +1005,18 @@ pub mod tests {
+         assert!(at(&e.next_letters("th", None).unwrap(), 'r') > 0.15, "the owner's own word");
+     }
+ 
++    #[test]
++    fn a_taught_word_can_be_forgotten() {
++        let p = std::env::temp_dir().join(format!("squeek-personal-{}", std::process::id()));
++        fs::write(&p, "Kubectl\nqwop\nzsh\n").unwrap();
++        let mut e = Engine::new(Lexicon::parse("the 900\n"), None, Personal::load(Some(p.clone())));
++        assert!(e.is_taught("qwop") && !e.is_taught("the"));
++        e.personal.remove("Qwop");
++        assert!(!e.is_taught("qwop") && e.is_taught("kubectl"));
++        assert_eq!(fs::read_to_string(&p).unwrap(), "Kubectl\nzsh\n");
++        fs::remove_file(&p).unwrap();
++    }
++
+     #[test]
+     fn casing() {
+         assert_eq!(apply_case("Teh", "the"), "The");
+diff --git a/src/autocorrect/mod.rs b/src/autocorrect/mod.rs
+index 4e635c7..7db3c42 100644
+--- a/src/autocorrect/mod.rs
++++ b/src/autocorrect/mod.rs
+@@ -10,6 +10,7 @@ pub mod emoji;
+ pub mod engine;
+ pub mod habits;
+ pub mod hunspell;
++pub mod own;
+ pub mod pairs;
+ pub mod thumb;
+ pub mod tapped;
+@@ -84,6 +85,7 @@ pub fn load_engine() -> Option<Engine> {
+     e.pairs = load_pairs();
+     e.habits = habits::Habits::load(data_file("habits.txt"));
+     e.thumb = thumb::Thumb::load(data_file("thumb.txt"));
++    e.own = own::Own::load(data_file("hidden-words.txt"), data_file("short-forms.txt"));
+     Some(e)
+ }
+ 
+diff --git b/src/autocorrect/own.rs b/src/autocorrect/own.rs
+new file mode 100644
+index 0000000..f4601be
+--- /dev/null
++++ b/src/autocorrect/own.rs
+@@ -0,0 +1,147 @@
++/*! The owner's say over the suggestions: words never to offer again, and short
++ * forms ("omw" for "On my way").
++ *
++ * Two plain files in the keyboard's data folder, for the owner's eyes only.
++ * Settings edits them, so they are read again when a text field gets the focus.
++ * Nothing in them is learned, and "Forget what was learned" leaves them alone.
++ */
++
++use std::collections::{HashMap, HashSet};
++use std::fs;
++use std::io::{Read, Write};
++use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
++use std::path::PathBuf;
++
++use super::engine::is_word_char;
++
++/// Limits (Settings has the same ones)
++const MAX_SHORT: usize = 24;
++const MAX_TEXT: usize = 500;
++const MAX_FILE: u64 = 1 << 18;
++
++#[derive(Default)]
++pub struct Own {
++    hidden: HashSet<String>,
++    short: HashMap<String, String>,
++    hidden_path: Option<PathBuf>,
++    short_path: Option<PathBuf>,
++    /// The files as they were when read
++    stamps: [Stamp; 2],
++}
++
++type Stamp = Option<(u64, u64, i64, i64)>;
++
++fn stamp(p: &Option<PathBuf>) -> Stamp {
++    let m = fs::metadata(p.as_ref()?).ok()?;
++    Some((m.ino(), m.len(), m.mtime(), m.mtime_nsec()))
++}
++
++fn read(p: &Option<PathBuf>) -> String {
++    let mut t = Vec::new();
++    if let Some(f) = p.as_ref().and_then(|p| fs::File::open(p).ok()) { let _ = f.take(MAX_FILE).read_to_end(&mut t); }
++    String::from_utf8_lossy(&t).into_owned()
++}
++
++/// What a short form may be: letters, digits, apostrophes
++fn is_short(s: &str) -> bool {
++    !s.is_empty() && s.chars().count() <= MAX_SHORT && s.chars().all(|c| is_word_char(c) || c.is_numeric()) && !s.starts_with('\'')
++}
++
++impl Own {
++    pub fn load(hidden: Option<PathBuf>, short: Option<PathBuf>) -> Own {
++        let mut o = Own { hidden_path: hidden, short_path: short, ..Own::default() };
++        o.read_again();
++        o
++    }
++
++    fn read_again(&mut self) {
++        self.stamps = [stamp(&self.hidden_path), stamp(&self.short_path)];
++        self.hidden = read(&self.hidden_path).lines().map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty()).collect();
++        self.short = read(&self.short_path).lines().filter_map(|l| l.split_once('\t'))
++            // (a line break would send a message or run a command)
++            .filter(|(s, t)| is_short(s) && !t.trim().is_empty() && t.len() <= MAX_TEXT && !t.chars().any(char::is_control))
++            .map(|(s, t)| (s.to_lowercase(), t.trim().to_string())).collect();
++    }
++
++    /// True if Settings changed something
++    pub fn refresh(&mut self) -> bool {
++        if self.stamps == [stamp(&self.hidden_path), stamp(&self.short_path)] { return false; }
++        self.read_again();
++        true
++    }
++
++    /// Any word of `text` is never to be offered
++    pub fn hides(&self, text: &str) -> bool {
++        !self.hidden.is_empty() && (self.hidden.contains(&text.to_lowercase()) || text.split(' ').any(|w| self.hidden.contains(&w.to_lowercase())))
++    }
++
++    /// How many hidden words begin like this
++    pub fn hidden_like(&self, prefix: &str) -> usize { self.hidden.iter().filter(|w| w.starts_with(prefix)).count() }
++
++    pub fn hide(&mut self, word: &str) {
++        if !self.hidden.insert(word.to_lowercase()) { return; }
++        if let Some(p) = &self.hidden_path {
++            if let Some(dir) = p.parent() { let _ = fs::create_dir_all(dir); }
++            let done = fs::OpenOptions::new().create(true).append(true).mode(0o600).open(p).and_then(|mut f| f.write_all(format!("{}\n", word).as_bytes()));
++            if done.is_err() { eprintln!("squeekboard: cannot write the list of hidden words"); }
++        }
++        self.stamps[0] = stamp(&self.hidden_path);
++    }
++
++    /// The short form at the end of `token`, and what it stands for. All of the
++    /// token, but for a bracket or quote before it: not a part of an address.
++    pub fn expand(&self, token: &str) -> Option<(String, String)> {
++        if self.short.is_empty() { return None; }
++        let typed = token.trim_start_matches(['"', '\'', '(', '[', '{', '\u{201c}', '\u{2018}']);
++        let text = self.short.get(&typed.to_lowercase())?;
++        if text == typed { return None; }
++        // a capital at a sentence start goes on to a sentence, not to an address
++        let first = text.split(' ').next().unwrap_or("");
++        let up = typed.chars().next().map(char::is_uppercase).unwrap_or(false) && first.chars().all(|c| is_word_char(c) || ",.!?".contains(c)) && !first.trim_end_matches(['.', ',', '!', '?']).contains('.');
++        let mut c = text.chars();
++        let text = match c.next() { Some(f) if up => f.to_uppercase().chain(c).collect(), _ => text.clone() };
++        if text == typed { None } else { Some((typed.to_string(), text)) }
++    }
++
++    #[cfg(test)]
++    pub fn of(hidden: &[&str], short: &[(&str, &str)]) -> Own {
++        Own { hidden: hidden.iter().map(|w| w.to_string()).collect(), short: short.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect(), ..Own::default() }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn short_forms() {
++        let o = Own::of(&[], &[("omw", "on my way"), ("mail", "me@example.org"), ("u", "you"), ("gr8", "great")]);
++        let e = |t| o.expand(t).map(|x| x.1);
++        assert_eq!(e("omw").as_deref(), Some("on my way"));
++        assert_eq!(e("Omw").as_deref(), Some("On my way"));
++        assert_eq!(e("Mail").as_deref(), Some("me@example.org"), "an address has no capital");
++        assert_eq!(o.expand("(gr8"), Some(("gr8".into(), "great".into())));
++        assert_eq!(e("x/omw"), None);
++        assert_eq!(e("omw."), None);
++        assert_eq!(e("omwx"), None);
++    }
++
++    #[test]
++    fn files() {
++        let d = std::env::temp_dir().join(format!("squeek-own-{}", std::process::id()));
++        fs::create_dir_all(&d).unwrap();
++        let (h, s) = (d.join("h"), d.join("s"));
++        fs::write(&s, "omw\ton my way\nbad one\tx\nz\ta\u{7}b\nq\t \nno tab\n").unwrap();
++        let mut o = Own::load(Some(h.clone()), Some(s.clone()));
++        assert_eq!(o.short.len(), 1);
++        assert!(!o.refresh());
++        o.hide("Weird"); o.hide("weird");
++        assert!(!o.refresh(), "our own change is no news");
++        assert_eq!(fs::read_to_string(&h).unwrap(), "Weird\n");
++        assert_eq!(fs::metadata(&h).unwrap().mode() & 0o777, 0o600);
++        assert!(o.hides("WEIRD") && o.hides("so weird") && !o.hides("weirdo"));
++        fs::remove_file(&h).unwrap();
++        assert!(o.refresh() && !o.hides("weird"));
++        fs::remove_dir_all(&d).unwrap();
++    }
++}
+diff --git a/src/autocorrect/tracker.rs b/src/autocorrect/tracker.rs
+index aa4ca19..d3e69c3 100644
+--- a/src/autocorrect/tracker.rs
++++ b/src/autocorrect/tracker.rs
+@@ -242,6 +242,10 @@ pub struct Tracker {
+     pub next_words: bool,
+     /// Offer the picture for a word that has one
+     pub emoji: bool,
++    /// The owner's short forms give way to what they stand for
++    pub short_forms: bool,
++    /// The key just typed made one do so
++    expanded: bool,
+     /// Setting: two spaces after a word make a full stop
+     pub two_spaces_stop: bool,
+     /// When the last space was typed, if nothing came after it
+@@ -392,7 +396,11 @@ impl Tracker {
+     /// not show yet. None when that is not clear.
+     pub fn text_now(&self, report: &str) -> Option<String> {
+         if self.sent.text.is_empty() { return Some(report.to_string()); }
+-        self.sent.complete(report)
++        // (Qt 6 does not tell of a word that took another's place: its report is
++        // then all of the text as it was before that, and the key that did it)
++        let n = self.sent.states.len();
++        let earlier = || n > 1 && !self.sent.open && !self.sent.cut && report.strip_prefix(self.sent.states[n - 2].as_str()).map(|k| k.chars().count() <= 1).unwrap_or(false);
++        self.sent.complete(report).or_else(|| if earlier() { Some(self.sent.text.clone()) } else { None })
+     }
+ 
+     /// The text before the edit just made, as we know it
+@@ -476,7 +484,13 @@ impl Tracker {
+             let c = self.last_commit.as_deref().filter(|c| c.chars().count() == 1)?;
+             Some(format!("{}{}", report, c)).filter(|t| self.agrees_with(t))?
+         };
+-        contractions::with_next_word(&text).filter(|(old, _)| !self.is_declined(old))
++        contractions::with_next_word(&text).filter(|(old, new)| !self.is_declined(old) && !engine.own.hides(new))
++    }
++
++    /// The short form before the cursor, and what it stands for
++    pub fn short_form(&self, engine: &Engine) -> Option<(String, String)> {
++        if self.swiped.is_some() { return None; }
++        engine.own.expand(&self.token).filter(|(typed, _)| !self.is_declined(typed))
+     }
+ 
+     /// The whole text before the cursor is a few letters we have just typed,
+@@ -609,8 +623,11 @@ impl Tracker {
+             None => self.sent.replace("", text),
+         }
+         self.resync();
++        let short = std::mem::take(&mut self.expanded);
+         if ends {
+             let word = match &edit {
++                // (what a short form stands for is not learned)
++                _ if short => String::new(),
+                 // ("its a" made "it's a": the word before was another one)
+                 Some(e) if e.deleted == typed => e.insert.trim_end_matches(|c: char| !is_word_char(c)).to_string(),
+                 Some(_) => String::new(),
+@@ -729,14 +746,16 @@ impl Tracker {
+                 let c = if autocorrect { engine.correction(&self.word, &ctx) } else { engine.first_person(&self.word, &ctx) };
+                 c.map(|c| (self.word.clone(), c))
+             };
+-            let change = match change {
++            let own = if self.short_forms { self.short_form(engine) } else { None };
++            self.expanded = own.is_some();
++            let change = match own.or(change) {
+                 None if text == " " => self.earlier_word_edit(engine, autocorrect, surrounding_before),
+                 c => c,
+             };
+             self.last = change.map(|(original, new)| {
+                 let committed = format!("{}{}", new, text);
+                 edit = Some(Edit { delete_bytes: original.len() as u32, insert: committed.clone(), deleted: original.clone() });
+-                let learn = !original.contains([' ', '.']) && !contractions::is_ours(&original.to_lowercase());
++                let learn = !self.expanded && !original.contains([' ', '.']) && !contractions::is_ours(&original.to_lowercase());
+                 if learn { self.corrected = Some((original.to_lowercase(), 0)); }
+                 LastCorrection { original, committed, sep: text.to_string(), learn }
+             });
+@@ -881,7 +900,25 @@ impl Tracker {
+     pub fn pick(&mut self, pick: &Pick, engine: &mut Engine) -> Option<Edit> {
+         match pick {
+             Pick::Undo(_) => self.on_erase(engine),
+-            Pick::Code(_) | Pick::Copied(_) | Pick::Restore(_) | Pick::Deleting(_) | Pick::Whole(_) => None,      // submission.rs sends these
++            Pick::Code(_) | Pick::Copied(_) | Pick::Restore(_) | Pick::Deleting(_) | Pick::Whole(_) | Pick::Hide(_) | Pick::Unlearn(_) | Pick::Keep => None,      // submission.rs sends these
++            Pick::Short(_) | Pick::AsTyped(_) => {
++                let (typed, text) = self.short_form(engine)?;
++                // (no space after an address in its own box)
++                let space = if self.short_forms { " " } else { "" };
++                let e = match pick {
++                    Pick::Short(_) => Edit { delete_bytes: typed.len() as u32, insert: format!("{}{}", text, space), deleted: typed },
++                    _ => Edit { delete_bytes: 0, insert: " ".into(), deleted: String::new() },
++                };
++                let word = if let Pick::Short(_) = pick { text } else { self.token.clone() };
++                self.finished(None, String::new());
++                self.word.clear();
++                self.token.clear();
++                self.last = None;
++                self.auto_space = if e.insert.ends_with(' ') { word.rsplit(' ').next().map(String::from) } else { None };
++                self.sent.replace(&e.deleted, &e.insert);
++                self.resync();
++                Some(e)
++            }
+             Pick::Rescue(w) => {
+                 self.word.clear();
+                 self.token.clear();
+@@ -953,18 +990,19 @@ impl Tracker {
+ 
+     pub fn strip(&self, engine: &Engine, autocorrect: bool, surrounding_before: Option<&str>) -> Strip {
+         if let Some(s) = &self.swiped {
+-            let other = |i: usize| s.others.get(i).cloned().map(Pick::Word);
+-            return [other(0), Some(Pick::Word(self.word.clone())), other(1)];
++            let mut other = s.others.iter().filter(|w| !engine.own.hides(w)).cloned().map(Pick::Word);
++            return [other.next(), Some(Pick::Word(self.word.clone())), other.next()];
+         }
+         if let Some(l) = &self.last {
+             let [_, best, second] = self.next_strip(engine);
+             return if l.original == " " { self.next_strip(engine) } else { [Some(Pick::Undo(l.original.clone())), best, second] };
+         }
+         if self.token.is_empty() { return self.next_strip(engine); }
++        if let (true, Some((typed, text))) = (self.short_forms, self.short_form(engine)) { return [Some(Pick::AsTyped(typed)), Some(Pick::Short(text)), None]; }
+         let ctx = Context { token: &self.token, before: self.before(surrounding_before), taps: self.word_taps(), own_capital: self.own_capital, prev: self.previous() };
+         let mut strip = engine.strip(&self.word, &ctx, autocorrect && !self.is_declined(&self.word));
+         // (not in an address or the like, where the word is only a part)
+-        if let (true, Some(e)) = (self.emoji && self.token == self.word, super::emoji::for_word(&self.word)) { strip[2] = Some(Pick::Emoji(e)); }
++        if let (true, Some(e)) = (self.emoji && self.token == self.word, super::emoji::for_word(&self.word).filter(|e| !engine.own.hides(e))) { strip[2] = Some(Pick::Emoji(e)); }
+         strip
+     }
+ }
+@@ -981,6 +1019,52 @@ mod tests {
+         s
+     }
+ 
++    #[test]
++    fn a_short_form_gives_way_to_what_it_stands_for() {
++        let mut e = engine();
++        e.own = crate::autocorrect::own::Own::of(&[], &[("omw", "on my way"), ("gr8", "great"), ("k", "s3cret")]);
++        let mut t = Tracker::new();
++        t.adopt("");
++        t.short_forms = true;
++        let typed = |t: &mut Tracker, s: &str, e: &Engine| s.chars().map(|c| t.on_text(&c.to_string(), e, false, None)).last().unwrap();
++        assert_eq!(typed(&mut t, "ok omw", &e), None);
++        assert_eq!(t.strip(&e, true, None), [Some(Pick::AsTyped("omw".into())), Some(Pick::Short("on my way".into())), None]);
++        let ed = typed(&mut t, ",", &e).unwrap();
++        assert_eq!((ed.deleted.as_str(), ed.insert.as_str()), ("omw", "on my way,"));
++        assert_eq!(t.text_now("ok omw,").as_deref(), Some("ok on my way,"), "an app that has not told");
++        let ed = t.on_erase(&mut e).unwrap();
++        assert_eq!((ed.deleted.as_str(), ed.insert.as_str()), ("on my way,", "omw,"));
++        assert!(!e.personal.contains("omw"), "nothing is learned of it");
++        assert_eq!(typed(&mut t, " omw ", &e), None, "left alone in this field from now on");
++        assert_eq!(typed(&mut t, "gr8 ", &e).unwrap().insert, "great ");
++        let ed = typed(&mut t, "k ", &e).unwrap();
++        assert_eq!(ed.insert, "s3cret ");
++        let _ = typed(&mut t, "ok ok ", &e);
++        assert!(t.take_written().iter().all(|(_, w)| !["s3cret", "great", "k"].contains(&w.as_str())));
++        assert_eq!(typed(&mut t, "gr8", &e), None);
++        assert_eq!(t.pick(&Pick::Short("great".into()), &mut e).unwrap().insert, "great ");
++        // in a box for an address: only for a tap, and no space
++        t.short_forms = false;
++        assert_eq!(typed(&mut t, "gr8 ", &e), None);
++        assert_eq!(typed(&mut t, "gr8", &e), None);
++        assert_eq!(t.pick(&Pick::Short("great".into()), &mut e).unwrap().insert, "great");
++    }
++
++    #[test]
++    fn a_hidden_word_is_never_offered() {
++        let mut e = engine();
++        let shown = |t: &Tracker, e: &Engine| t.strip(e, true, None).iter().flatten().map(|p| p.label()).collect::<Vec<_>>();
++        let mut t = Tracker::new();
++        t.adopt("");
++        for c in "ok teh".chars() { let _ = t.on_text(&c.to_string(), &e, true, None); }
++        assert!(shown(&t, &e).contains(&"the".to_string()));
++        e.own = crate::autocorrect::own::Own::of(&["the"], &[]);
++        assert!(!shown(&t, &e).contains(&"the".to_string()));
++        assert_eq!(t.on_text(" ", &e, true, None), None, "nor put in");
++        for c in "the".chars() { assert_eq!(t.on_text(&c.to_string(), &e, true, None), None); }
++        assert_eq!(t.on_text(" ", &e, true, None), None, "typed, it stays");
++    }
++
+     #[test]
+     fn a_word_gives_way_to_its_picture() {
+         let mut e = engine();
+diff --git a/src/panel.c b/src/panel.c
+index aaa351c..540a336 100644
+--- a/src/panel.c
++++ b/src/panel.c
+@@ -52,6 +52,7 @@ on_surface_configure(struct squeek_panel_manager *self, PhoshLayerSurface *surfa
+ /// Defined in Rust: logical height of the strip, 0 when it is off
+ uint32_t squeek_suggestions_strip_height(void);
+ void submission_pick_suggestion(struct submission *submission, uint32_t index);
++void submission_hold_suggestion(struct submission *submission, uint32_t index);
+ 
+ static GtkWidget *suggestion_buttons[3];
+ static struct submission *suggestion_submission;
+@@ -70,10 +71,48 @@ static const char SUGGESTIONS_CSS[] =
+     "#squeek-suggestions button.bold { font-weight: bold; }"
+     "#squeek-suggestions separator { background: alpha(@theme_fg_color, 0.15); margin: 8px 0; min-width: 1px; }";
+ 
++/// A held suggestion: the time still runs, or it is over and the tap is void
++#define SUGGESTION_HOLD_MS 500
++static guint suggestion_hold_timer;
++static gboolean suggestion_was_held;
++
++static gboolean
++on_suggestion_held (gpointer data)
++{
++    suggestion_hold_timer = 0;
++    suggestion_was_held = TRUE;
++    if (suggestion_submission) {
++        submission_hold_suggestion(suggestion_submission, GPOINTER_TO_UINT(data));
++    }
++    return G_SOURCE_REMOVE;
++}
++
++static void
++on_suggestion_let_go (GtkButton *button, gpointer data)
++{
++    (void)button; (void)data;
++    if (suggestion_hold_timer) {
++        g_source_remove (suggestion_hold_timer);
++        suggestion_hold_timer = 0;
++    }
++}
++
++static void
++on_suggestion_pressed (GtkButton *button, gpointer data)
++{
++    on_suggestion_let_go (button, data);
++    suggestion_was_held = FALSE;
++    suggestion_hold_timer = g_timeout_add (SUGGESTION_HOLD_MS, on_suggestion_held, data);
++}
++
+ static void
+ on_suggestion_clicked (GtkButton *button, gpointer data)
+ {
+-    (void)button;
++    on_suggestion_let_go (button, data);
++    if (suggestion_was_held) {
++        suggestion_was_held = FALSE;
++        return;
++    }
+     if (suggestion_submission) {
+         submission_pick_suggestion(suggestion_submission, GPOINTER_TO_UINT(data));
+     }
+@@ -130,6 +169,9 @@ make_suggestions (struct submission *submission, uint32_t height)
+         gtk_widget_set_can_focus (b, FALSE);
+         gtk_button_set_relief (GTK_BUTTON(b), GTK_RELIEF_NONE);
+         gtk_widget_set_sensitive (b, FALSE);
++        g_signal_connect (b, "pressed", G_CALLBACK(on_suggestion_pressed), GUINT_TO_POINTER(i));
++        g_signal_connect (b, "released", G_CALLBACK(on_suggestion_let_go), NULL);
++        g_signal_connect (b, "leave", G_CALLBACK(on_suggestion_let_go), NULL);
+         g_signal_connect (b, "clicked", G_CALLBACK(on_suggestion_clicked), GUINT_TO_POINTER(i));
+         gtk_box_pack_start (GTK_BOX(box), b, TRUE, TRUE, 0);
+         gtk_box_set_homogeneous (GTK_BOX(box), FALSE);
+diff --git a/src/submission.rs b/src/submission.rs
+index 9970887..5932423 100644
+--- a/src/submission.rs
++++ b/src/submission.rs
+@@ -84,6 +84,13 @@ pub mod c {
+         super::watch_held(&submission);
+     }
+ 
++    /// A suggestion was held (panel.c); its tap does not come
++    #[no_mangle]
++    pub extern "C"
++    fn submission_hold_suggestion(submission: Submission, index: u32) {
++        submission.clone_ref().borrow_mut().hold_suggestion(index as usize);
++    }
++
+     #[cfg(not(test))]
+     extern "C" {
+         /// panel.c: NULL hides a slot; middle_kind 0 plain, 1 bold (Space commits it)
+@@ -124,6 +131,8 @@ struct AutoCorrect {
+     /// This field answers a commit with the text from before it (Chromium 159)
+     late_reports: bool,
+     strip: Strip,
++    /// A suggestion was held: the question shown in the place of this strip
++    asking: Option<(Pick, Strip, std::time::Instant)>,
+     /// A word in the text that was tapped, and its field
+     tapped: Option<(u32, Tapped)>,
+     settings: Option<gio::Settings>,
+@@ -153,6 +162,7 @@ impl AutoCorrect {
+             last_commit: None,
+             late_reports: false,
+             strip: [None, None, None],
++            asking: None,
+             tapped: None,
+             settings,
+             swiper: None,
+@@ -245,6 +255,8 @@ impl AutoCorrect {
+                 self.engine.forget();
+                 let _ = gio::prelude::SettingsExt::set_boolean(s, "forget-learned", false);
+             }
++            self.engine.own.refresh();
++            self.asking = None;
+             self.tracker.new_field();
+             self.our_serial = None;
+             self.unreported = 0;
+@@ -272,6 +284,7 @@ impl AutoCorrect {
+         let strip = match imservice {
+             Some(im) => {
+                 let (ac, sugg) = self.wanted(im);
++                self.tracker.short_forms = self.prose_field(im);
+                 let here = |f: u32, t: &Tapped| f == im.activations() && im.text_both_sides().map(|(l, r)| t.stands(&l, &r)).unwrap_or(false);
+                 if !self.tapped.as_ref().map(|(f, t)| here(*f, t)).unwrap_or(false) { self.tapped = None; }
+                 if im.has_selection() {
+@@ -279,6 +292,9 @@ impl AutoCorrect {
+                     [None, None, None]
+                 } else if let (true, Some((_, t))) = (sugg, &self.tapped) {
+                     t.strip(&self.engine)
++                } else if let (true, Some((_, t))) = (short_forms_offered(im), self.tracker.short_form(&self.engine)) {
++                    // an address or a name: for a tap only
++                    [None, Some(Pick::Short(t)), None]
+                 } else if sugg {
+                     self.tracker.next_words = self.prose_field(im) && self.setting("next-word");
+                     self.tracker.emoji = self.prose_field(im) && self.setting("emoji-suggestions");
+@@ -301,6 +317,13 @@ impl AutoCorrect {
+             (Some(undo), [left, middle, right]) => [Some(undo), middle, left.or(right)],
+             (None, strip) => strip,
+         };
++        let strip = match self.asking.take() {
++            Some((q, under, since)) if under == strip && since.elapsed() < ASKS_FOR => {
++                self.asking = Some((q.clone(), under, since));
++                [Some(q), None, Some(Pick::Keep)]
++            },
++            _ => strip,
++        };
+         if strip == self.strip {
+             return;
+         }
+@@ -309,7 +332,7 @@ impl AutoCorrect {
+             .collect();
+         let ptr = |c: &Option<CString>| c.as_ref().map(|c| c.as_ptr()).unwrap_or(std::ptr::null());
+         // bold middle when Space will replace the word with it
+-        let bold = matches!(&strip, [Some(Pick::Verbatim(_)), Some(Pick::Word(_)), _] | [Some(Pick::Code(_)), Some(Pick::Word(_)), Some(Pick::Verbatim(_))]);
++        let bold = matches!(&strip, [Some(Pick::Verbatim(_)), Some(Pick::Word(_)), _] | [Some(Pick::AsTyped(_)), Some(Pick::Short(_)), _] | [Some(Pick::Code(_)), Some(Pick::Word(_)), Some(Pick::Verbatim(_))]);
+         unsafe {
+             c::squeek_suggestions_set(ptr(&labels[0]), ptr(&labels[1]), ptr(&labels[2]), bold as u32);
+         }
+@@ -724,11 +747,21 @@ pub fn watch_held(submission: &std::rc::Rc<std::cell::RefCell<Submission>>) {
+     });
+ }
+ 
+-/// Does something with the keyboard in a moment
++/// "Hide this word?" goes away by itself
++const ASKS_FOR: std::time::Duration = std::time::Duration::from_secs(6);
++
++/// A box for an address, a number or the like, where words are not corrected
++/// but a short form may stand for one's own address. Never a private one.
++fn short_forms_offered(im: &IMService) -> bool {
++    use imservice::ContentPurpose::*;
++    im.is_active() && !is_secret(im.hint(), im.purpose()) && matches!(im.purpose(), Email | Url | Phone | Name)
++}
++
+ /// A rich text box may say that a line break follows its last line, or that
+ /// there is one in it when it is empty
+ fn after_cursor(text: &str) -> String { text.trim_end_matches('\n').replace('\u{a0}', " ") }
+ 
++/// Does something with the keyboard in a moment
+ fn later(wait: std::time::Duration, what: impl FnOnce(&mut Submission) + 'static) {
+     glib::timeout_add_local_once(wait, move || {
+         if let Some(k) = crate::sms_code::keyboard() { if let Ok(mut s) = k.try_borrow_mut() { what(&mut s); } }
+@@ -1014,6 +1047,7 @@ impl Submission {
+         };
+         let (cap_first, cap_after) = ac.caps_wanted(imservice);
+         ac.tracker.set_caps(cap_first, cap_after);
++        ac.tracker.short_forms = ac.prose_field(imservice);
+         ac.tracker.two_spaces_stop = ac.prose_field(imservice) && ac.setting("double-space-stop");
+         ac.sync(imservice, Some(time));
+         let (want_ac, want_strip) = ac.wanted(imservice);
+@@ -1032,7 +1066,7 @@ impl Submission {
+                 Err(_) => { ac.tracker.reset(); None },
+             },
+             SubmitData::Erase => {
+-                if want_ac || want_i { ac.tracker.on_erase(&mut ac.engine) }
++                if want_ac || want_i || ac.tracker.can_undo() { ac.tracker.on_erase(&mut ac.engine) }
+                 else { let e = ac.tracker.erase_swiped(); if e.is_none() { ac.tracker.on_erase_plain(); } e }
+             },
+             SubmitData::Keycodes => { ac.tracker.reset(); None },
+@@ -1450,7 +1484,7 @@ impl Submission {
+         };
+         let after = ac.tracker.previous_for_swipe().and_then(|p| ac.engine.after_word(&p));
+         let swiper = ac.swiper.get_or_insert_with(autocorrect::load_swiper);
+-        let words: Vec<String> = swiper.decode(keys, path, after.as_deref(), 3).into_iter().map(|(w, _)| w.to_string()).collect();
++        let words: Vec<String> = swiper.decode(keys, path, after.as_deref(), 8).into_iter().map(|(w, _)| w.to_string()).filter(|w| !ac.engine.own.hides(w)).take(3).collect();
+         let (first, after) = ac.caps_wanted(im);
+         ac.tracker.set_caps(first, after);
+         ac.sync(im, Some(time));
+@@ -1461,6 +1495,20 @@ impl Submission {
+         self.autocorrect_update_strip();
+     }
+ 
++    /// A suggestion is held: ask whether to hide it for good
++    pub fn hold_suggestion(&mut self, index: usize) {
++        let ac = match &mut self.autocorrect { Some(ac) if ac.asking.is_none() => ac, _ => return };
++        let question = match ac.strip.get(index).cloned().flatten() {
++            Some(Pick::Word(w)) if ac.engine.is_taught(&w) => Pick::Unlearn(w),
++            Some(Pick::Word(w)) | Some(Pick::Next(w)) | Some(Pick::Whole(w)) => Pick::Hide(w),
++            Some(Pick::Emoji(e)) => Pick::Hide(e.to_string()),
++            _ => return,
++        };
++        ac.asking = Some((question, ac.strip.clone(), std::time::Instant::now()));
++        self.autocorrect_update_strip();
++        later(ASKS_FOR + std::time::Duration::from_millis(50), |s| s.autocorrect_update_strip());
++    }
++
+     /// A tap on the strip. True if its commit is held behind BackSpace
+     /// key events: the caller then runs watch_held().
+     pub fn pick_suggestion(&mut self, index: usize) -> bool {
+@@ -1478,6 +1526,12 @@ impl Submission {
+         if let Pick::Code(code) = &pick { self.type_code(code); return false; }
+         if let Pick::Copied(c) = &pick { self.type_copied(c); return false; }
+         if let Pick::Deleting(_) = &pick { return false; }
++        if let Pick::Hide(_) | Pick::Unlearn(_) | Pick::Keep = &pick {
++            match &pick { Pick::Hide(w) => ac.engine.hide(w), Pick::Unlearn(w) => ac.engine.personal.remove(w), _ => {} }
++            ac.asking = None;
++            self.autocorrect_update_strip();
++            return false;
++        }
+         if let Pick::Restore(text) = pick {
+             if self.ask_app() { later(PICK_ANSWER, move |s| s.restore(&text)); } else { self.restore(&text); }
+             return false;
+@@ -1506,6 +1560,9 @@ impl Submission {
+             self.autocorrect_update_strip();
+             return false;
+         }
++        // (no Space goes first there, whose report would show that the focus is
++        // still here: ask before the word is taken out)
++        if matches!(pick, Pick::Short(_)) && !ac.tracker.short_forms { self.paused = true; }
+         if let Pick::Rescue(_) = pick { self.parked = None; }
+         if let Some(edit) = ac.tracker.pick(&pick, &mut ac.engine) {
+             let time = self.last_time;
