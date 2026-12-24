@@ -1,34 +1,44 @@
-# v1.2.9
+# v1.3.0
 
-Status: released. Created 2026-12-24T10:34:24+05:30.
-Reference: op7: saved pacman -Q (pacq-129.txt).
+Status: released. Created 2026-12-24T11:53:08+05:30.
+Reference: op7: saved pacman -Q (pacq-130.txt).
 
 ## What changed
 
 **New**
 
-- **Your own short forms.** Set "omw" to become "On my way" in Settings > System > Keyboard > Short forms and hidden words. Backspace right after gives the short form back. Never in password fields.
-- **Hide a suggestion.** Hold it above the keys and tap "Never show": it isn't offered, corrected to or swiped again. Settings can bring it back. A word the keyboard learned from you can be forgotten the same way.
+- **How many watts the phone takes,** at the top of the Battery page: idle, on average and now. Below that by state, with the screen on, off or asleep, and day by day. It is measured at the battery, without the time on the cable, and says so when there isn't enough data yet.
+- **A green sign while an app uses the microphone or a camera,** after the clock, also over fullscreen apps and on the lock screen. Tap it in the bar to see which app.
+- **Say "feedback".** Say it to the voice button on the home screen, and Claude Code opens with your words, ready to send as feedback. In an app the words are typed as always, and a button offers it. Claude Code must be your default agent and signed in; otherwise the words are kept on the phone.
+- **Sleep now:** a tile for quick settings (add it with Edit) and an entry in the menu of the held power key. The phone sleeps until you wake it. Alarms wake it. Calls and texts should too, but we haven't tried that with this button. Chat messages wait until it next wakes: it does so by itself for a moment, at least every 75 minutes. If it can't sleep, it says why. It is there on the OnePlus 7. On the OnePlus 7T it is off, because a sleep can still end in a restart there; Settings > Power & Battery > Sleep now button switches it on.
 
 **Fixed**
 
-- History and Battery show entries from the first hours under the browser's name, without the web app's address. The numbers stay the same.
+- The phone never goes to sleep any more without a clock that wakes it again.
+- What Wi-Fi, mobile data, Bluetooth and sound take from the battery counts again. It was nearly always zero.
+- OnePlus 7T: what the phone takes while awake and idle was counted far too low. New time is counted right.
 
-**After the update, restart the phone once.** Until then the old keyboard keeps running.
+**Changed**
+
+- Where Sleep now is on, it takes the place of Suspend in the menu of the held power key, because Suspend skips the phone's own checks.
+
+**After the update, restart the phone once.**
 
 If you come from v1.0 or older: the notes of v1.1.0 say how to start the new kernel, r21. Without those steps a restart can still damage files.
 
 **Tested less**
 
-Each change got one look on a OnePlus 7.
+Each change got one look on a OnePlus 7. On the OnePlus 7T nobody has tried them yet.
 
 **Known problems**
 
+- If you say "feedback" and lock the phone while voice input is still listening, Claude Code can open behind the lock. Nothing shows on the lock screen. The next update keeps the words instead.
 - Some apps, for example Files, have no Stop button on the Apps page.
 - **At the start of a call the earpiece can stay silent.** Switch the loudspeaker on once, then off.
 - The other person may hear an echo of themselves.
 - An alarm rings only while the phone is on. If it is switched off, a one-time alarm still rings when the phone starts up to 15 minutes late; a daily one is skipped until the next day.
 - With the slider on silent, a timer or an alarm makes no sound, and the screen stays dark.
+- OnePlus 7T: a sleep, by Sleep now or Suspend, can end in a restart. What was saved stays.
 - The phone doesn't go to sleep by itself yet; only the screen turns off. Plan on charging every day.
 - The phone can restart by itself now and then.
 - Don't run Android apps (Waydroid) for now.
@@ -45,30 +55,46 @@ Each change got one look on a OnePlus 7.
 - Emergency calls have never been tested. **Don't rely on this phone for them.**
 - Not there yet: Bluetooth calls, fingerprint, MMS and group texts.
 
-### Battery stats (omamobile-battery-stats 0.5.4)
+### Battery stats (omamobile-battery-stats 0.6.0)
 
-- Rows from before 0.4.1 could still show the address of a web app's window in the lists of the Battery and History pages. They count as the browser now, and an old login over SSH shows as "sshd", without addresses. Every number stays.
+- `omamobile-battery power`: how many watts the phone takes, as the battery's gauge measured it: idle (screen off), on average since the last charge, now, and with the screen on, off or asleep; also by day, and the best and worst idle hour. For the Battery page. Time on the cable doesn't count, and where too little was measured it says so instead of a number.
+- What sleep takes is measured now, with the gauge's counter.
+- Wi-Fi, mobile data, Bluetooth and sound count again: the parts stayed at zero when the recorder had started before them, which was nearly always.
+- OnePlus 7T: "awake, doing nothing" counts what the phone really takes (210 mA), not the 8 mA of the maker's table. Only new time counts so. The data says for each part whether its number is measured, estimated or the maker's.
 
-### Settings (omamobile-settings 0.2.0-50)
+### OnePlus 7 (omamobile-device-guacamoleb 0.3.0)
 
-- Short forms: what a short form stands for no longer gets a capital by itself (with keyboard 1.43.1-25).
-- Settings > System > Keyboard > Short forms and hidden words: add, change and delete your own short forms, and let a word you hid be suggested again. The row needs keyboard 1.43.1-24.
+- Sleep now, in quick settings and the menu of the held power key (with omamobile-shell 0.2.185-1.47).
+- Sleep when the screen is off is no longer switched on by itself on a new installation. A phone that has it on keeps it.
 
-### Keyboard (squeekboard-omamobile 1.43.1-25)
+### Both phones (omamobile-device-sm8150-oneplus 0.4.1)
 
-- A tap just after the "Never show" question went away no longer types the suggestion that took its place.
-- An app can ask for no automatic capital; Settings does so where you write what a short form stands for (with omamobile-settings 0.2.0-50).
-- Your own short forms: "omw" and a space becomes "On my way", if you set it so in Settings > System > Keyboard > Short forms and hidden words. Backspace right after gives the short form back. In a mail address box the keyboard offers it above the keys and waits for your tap. Never in password fields.
-- Hold a suggestion and tap "Never show": it is not offered, put in by autocorrect or swiped again. Settings shows the list and can bring a word back.
-- A word the keyboard learned from you can be forgotten: hold it above the keys and tap "Forget".
-- Both lists stay on the phone. "Forget what was learned" leaves them alone.
+- The phone never goes to sleep without a wake clock of 75 minutes at most. If that can't be set, it stays awake.
+- While it charges through the cable, the phone stays awake.
 
-## Package versions since v1.2.8
+### Settings (omamobile-settings 0.2.0-53)
 
-- omamobile-battery-stats 0.5.3-1 -> 0.5.4-1  (CI https://github.com/paranoidsp/omamobile-battery-stats/actions/runs/51497578051 src=para)
-- omamobile-settings 0.2.0-48 -> 0.2.0-50  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51507218377 src=parano)
-- omamobile-settings-app 0.2.0-48 -> 0.2.0-50  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51507218377 src=parano)
-- squeekboard-omamobile 1.43.1-23 -> 1.43.1-25  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51503025581 src=parano)
+- New: Settings > Power & Battery > Sleep now button. It shows or hides the tile and the power menu entry. Off on the OnePlus 7T, where a sleep can still end in a restart.
+- What's new has the things to try in v1.2.9 and v1.3.0.
+- Sleep when the screen is off says in plain words what wakes the phone and what keeps it awake.
+
+### Phone shell (omamobile-shell 0.2.185-1.49)
+
+- Battery page: how many watts the phone takes. On top: idle, on average since the last charge, and now. Below: with the screen on, off or asleep, and for how long; a line over the days, where a tap shows that day and the release it ran; how long a full battery would last at the idle draw; the best and the worst idle hour. All of it measured at the battery, time on the cable left out; it says so when there isn't enough yet. It needs omamobile-battery-stats 0.6.
+- A green sign after the clock while an app uses the microphone or a camera, also over a fullscreen app and on the lock screen. A tap in the bar says which app.
+- Say "feedback" to the voice button on the home screen and Claude Code opens with your words and the feedback skill. In an app the words are typed as always, and a button offers it.
+- Sleep now, a quick settings tile (add it with Edit) and in the menu of the held power key. It locks the phone and lets it sleep until you wake it; if it can't, it says why. There on the OnePlus 7; on the 7T it is off until you switch it on in Settings > Power & Battery (omamobile-settings 0.2.0-53). Where it is on, it takes the place of Suspend, which skips the phone's own checks.
+- With sleep switched on, a download or an alarm within two minutes keeps the phone awake.
+- An alarm lights the screen of a phone that was asleep.
+
+## Package versions since v1.2.9
+
+- omamobile-battery-stats 0.5.4-1 -> 0.6.0-1  (CI https://github.com/paranoidsp/omamobile-battery-stats/actions/runs/51521712700 src=para)
+- omamobile-device-guacamoleb 0.2.2-1 -> 0.3.0-1  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51521020868 src=parano)
+- omamobile-device-sm8150-oneplus 0.4.0-1 -> 0.4.1-1  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51521020868 src=parano)
+- omamobile-settings 0.2.0-50 -> 0.2.0-53  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51523900580 src=parano)
+- omamobile-settings-app 0.2.0-50 -> 0.2.0-53  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51523900580 src=parano)
+- omamobile-shell 0.2.185-1.45 -> 0.2.185-1.49  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51523900580 src=parano)
 
 ## Kernels
 
