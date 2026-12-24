@@ -1,5 +1,12 @@
 # Changelog: squeekboard-omamobile
 
+## 1.43.1-23
+
+- Slide left from Backspace to delete whole words. The row above the keys shows what will go; slide back to take less, lift to delete.
+- Undo above the keys after Backspace took more than a few letters. It goes away with the next key, or after half a minute.
+- Hold the full stop for ? and slide for ! ' - : and ". In web and mail address fields it offers .com, .org, .in and .net.
+- The button for copied text no longer shows the text, which could be a password. A web address shows its site.
+
 ## 1.43.1-22
 
 - Hold a letter and slide to an accent or another sign. The number or symbol in the corner still comes first: hold and let go. This also works while swiping is on.

@@ -135,8 +135,8 @@ requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "forget-learne
 apply = "live"
 
 ["keyboard.backspace-words"]
-title = "Hold Backspace to delete words"
-summary = "Letters first; after a second and a half whole words."
+title = "Backspace takes whole words"
+summary = "Slide left from it, or hold it for a second and a half. Undo shows above the keys afterwards."
 page = "System"
 section = "Keyboard"
 order = 37
@@ -162,7 +162,7 @@ apply = "live"
 
 ["keyboard.hold-symbols"]
 title = "Hold a letter for a number, symbol or accent"
-summary = "The one in the corner of the key, or slide to another. Not in password fields."
+summary = "The one in the corner of the key, or slide to another. Also on the full stop: ? ! and more. Not in password fields."
 page = "System"
 section = "Keyboard"
 order = 34
@@ -175,7 +175,7 @@ apply = "live"
 
 ["keyboard.copied-text"]
 title = "Offer the copied text"
-summary = "Above the keys, for three minutes after you copied it. Never in password fields or on the lock screen."
+summary = "Above the keys, for three minutes after you copied it. Only a web address shows what it is. Never in password fields or on the lock screen."
 page = "System"
 section = "Keyboard"
 order = 43
