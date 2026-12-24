@@ -221,9 +221,18 @@ index 09fb795..c01820f 100644
      fn a_wrong_key_hit_in_its_middle() {
          let mut e = Engine::new(Lexicon::parse("the 90000\nwinter 900\nletter 900\ngarden 900\n"), None, Personal::load(None));
 diff --git a/src/drawing.rs b/src/drawing.rs
-index 920f307..0779996 100644
+index 920f307..f3627fa 100644
 --- a/src/drawing.rs
 +++ b/src/drawing.rs
+@@ -10,7 +10,7 @@ use crate::layout::c::{ Bounds, EekGtkKeyboard, Point };
+ use crate::submission::c::Submission as CSubmission;
+ 
+ use glib::object::ObjectExt;
+-use glib::translate::FromGlibPtrNone;
++use glib::translate::{ FromGlibPtrNone, ToGlibPtr };
+ use gtk::prelude::WidgetExt;
+ 
+ use std::collections::HashSet;
 @@ -167,7 +167,6 @@ mod c {
                  }
                  return;
@@ -232,6 +241,21 @@ index 920f307..0779996 100644
              let (at, size) = popup_place(offset, &button.size, width, top);
              let popup = Button { size, label: Label::Text(label), outline_name: std::ffi::CString::new("popup").unwrap(), ..button.clone() };
              render_button_at_position(renderer, &cr, at, &popup, keyboard::PressType::Pressed, LockedStyle::Free, false);
+@@ -422,6 +421,14 @@ pub fn redraw_last() {
+     }
+ }
+ 
++/// ... and the short buzz of a key press with it (as the owner set it)
++pub fn buzz_last() {
++    if let Some(w) = LAST.with(|l| l.borrow().as_ref().and_then(|w| w.upgrade())) {
++        let keyboard: *mut gtk::ffi::GtkWidget = w.to_glib_none().0;
++        unsafe { crate::layout::c::eek_gtk_keyboard_emit_feedback(EekGtkKeyboard(keyboard as *const gtk_sys::GtkWidget)); }
++    }
++}
++
+ #[cfg(test)]
+ mod test {
+     use super::*;
 diff --git a/src/layout.h b/src/layout.h
 index a2d682e..ebaa848 100644
 --- a/src/layout.h
@@ -263,7 +287,7 @@ index 63e2b21..6350ae9 100644
          pub extern "C"
          fn squeek_layout_is_swiping(layout: *const Layout) -> glib::ffi::gboolean {
 diff --git a/src/submission.rs b/src/submission.rs
-index 8ab0209..8d8c3fd 100644
+index 8ab0209..1fd5072 100644
 --- a/src/submission.rs
 +++ b/src/submission.rs
 @@ -363,8 +363,6 @@ pub struct Submission {
@@ -306,7 +330,13 @@ index 8ab0209..8d8c3fd 100644
      pub fn apply_choice(&mut self, c: Choices) {
          if c.letter != "." { self.swap_letter(&c.letter, &c.options[c.at], c.field); return; }
          // the full stop itself was never typed
-@@ -1025,16 +1027,14 @@ impl Submission {
+@@ -1020,21 +1022,20 @@ impl Submission {
+         let options = signs_of_the_stop(purpose).iter().map(|s| s.to_string()).collect();
+         self.choices = Some(Choices { letter: ".".into(), field: self.field(), options, at: 0 });
+         crate::drawing::redraw_last();
++        crate::drawing::buzz_last();
+     }
+ 
      /// A letter key went down that types only when the finger lifts (swiping)
      pub fn letter_down(&mut self, key: KeyStateId, letter: &str) {
          self.choices = None;
@@ -325,7 +355,7 @@ index 8ab0209..8d8c3fd 100644
      /// Is what is typed here not for others to see?
      pub fn is_secret_field(&self) -> bool {
          self.imservice.as_ref().map(|im| im.is_active() && is_secret(im.hint(), im.purpose())).unwrap_or(false)
-@@ -1769,7 +1769,6 @@ impl Submission {
+@@ -1769,7 +1770,6 @@ impl Submission {
          let erase = matches!(data, SubmitData::Erase);
          // another key while BackSpace or a letter is down: that one is not held
          self.erasing = None;
@@ -333,7 +363,7 @@ index 8ab0209..8d8c3fd 100644
          self.choices = None;
          self.sliding = None;
          // (the finger slid from BackSpace and lifted a moment ago)
-@@ -1891,16 +1890,11 @@ impl Submission {
+@@ -1891,16 +1891,12 @@ impl Submission {
      fn letter_held(&mut self) {
          match &self.held_letter { Some(h) if h.since.elapsed().as_millis() >= HOLD_MS => {}, _ => return };
          let held = match self.held_letter.take() { Some(h) => h, None => return };
@@ -351,6 +381,7 @@ index 8ab0209..8d8c3fd 100644
 -        }
 +        self.choices = Some(Choices { letter: held.letter, field: held.field, options, at: 0 });
 +        crate::drawing::redraw_last();
++        crate::drawing::buzz_last();
      }
  
      /// `with` takes the place of the letter just typed

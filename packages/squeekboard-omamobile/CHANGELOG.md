@@ -3,6 +3,7 @@
 ## 1.43.1-28 (unreleased)
 
 - After two fingers had touched the keyboard and an app together, a letter could turn into its symbol by itself (o became 9). A held letter now becomes its symbol when you lift the finger, never otherwise.
+- A second short buzz tells you when a held key shows its symbols.
 - Autocorrect leaves about 1,600 more names of people alone, and changes nothing into a rude word.
 
 ## 1.43.1-27
