@@ -1,6 +1,12 @@
 # Changelog: squeekboard-omamobile
 
-## 1.43.1-28 (unreleased)
+## 1.43.1-29 (unreleased)
+
+- The bottom row is the same in every text field: ?123, one key, space, full stop, Enter. The one key is the comma, / where a web address goes, @ where an e-mail address goes. Hold it for the settings. The / between space and full stop is gone.
+- Web addresses, e-mail addresses and the terminal have the same pages of signs and the same signs on held letters as everywhere else.
+- Terminal: Esc, Tab, Ctrl, Alt, |, ~, / and the arrows stay on top. The function keys (>_) are now in the top row behind Shift.
+
+## 1.43.1-28
 
 - Words from the last text no longer stay above the keys on the lock screen or in a password field. They go as soon as you leave the text.
 - Held letters give their signs in the same places as Android's keyboard: @ # $ _ & - + ( ) on the second row, * " ' : ; ! ? on the third. The other signs and accents come when you slide.

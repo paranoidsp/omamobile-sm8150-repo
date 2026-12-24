@@ -1,0 +1,2149 @@
+Web and e-mail addresses and the terminal have the keys of the English keyboard, in the same places
+
+diff --git a/data/keyboards/email/us.yaml b/data/keyboards/email/us.yaml
+index 5b19ec6..3e6b1fb 100644
+--- a/data/keyboards/email/us.yaml
++++ b/data/keyboards/email/us.yaml
+@@ -1,35 +1,55 @@
++# SPDX-License-Identifier: GPL-3.0-or-later
++# Made by tools/gen-fields.py from us.yaml: change that one.
+ ---
+ outlines:
+-    default:       { width: 35.657,  height: 52 }
+-    change-view:   { width: 53.485,  height: 52 }
+-    change-view-2: { width: 62.399,  height: 52 }
+-    large:         { width: 39.222,  height: 52 }
+-    spaceline:     { width: 108.757, height: 52 }
+-    special:       { width: 44.571,  height: 52 }
+-    special-2:     { width: 53.485,  height: 52 }
+-    special-3:     { width: 62.399,  height: 52 }
++    default:       { width: 35.657, height: 52 }
++    change-view:   { width: 53.485, height: 52 }
++    change-view-2: { width: 62.399, height: 52 }
++    large:         { width: 44.571, height: 52 }
++    spaceline:     { width: 142.63, height: 52 }
++    special:       { width: 44.571, height: 52 }
++    special-2:     { width: 53.485, height: 52 }
++    special-3:     { width: 62.399, height: 52 }
++    mic:           { width: 106.971, height: 40 }
++    paste:         { width: 106.971, height: 40 }
++    emoji:         { width: 71.314, height: 40 }
++    hide:          { width: 71.314, height: 40 }
++    spaceline-letters: { width: 160.457, height: 52 }
++    spaceline-symbols: { width: 115.886, height: 52 }
++    pad:           { width: 71.314, height: 52 }
++    pad-low:       { width: 50.938, height: 52 }
+ 
+ views:
+     base:
++        - "Mic Paste Emoji Hide"
+         - "q w e r t y u i o p"
+         - "a s d f g h j k l"
+         - "show_upper z x c v b n m BackSpace"
+-        - "show_numbers preferences space @-large . Return"
++        - "show_numbers comma-at space-letters . Return-letters"
+     upper:
++        - "Mic Paste Emoji Hide"
+         - "Q W E R T Y U I O P"
+         - "A S D F G H J K L"
+         - "show_upper Z X C V B N M BackSpace"
+-        - "show_numbers preferences space @-large . Return"
++        - "show_numbers comma-at space-letters . Return-letters"
+     numbers:
++        - "Mic Paste Emoji Hide"
+         - "1 2 3 4 5 6 7 8 9 0"
+-        - "@ # $ % & - _ + ( )"
+-        - "show_symbols , \" ' : ; ! ? BackSpace"
+-        - "show_letters preferences space @-large . Return"
++        - "@ # $ _ & - + ( ) /"
++        - "show_symbols * \" ' : ; ! ? BackSpace"
++        - "show_letters comma show_numpad space-symbols . Return-letters"
+     symbols:
+-        - "~ ` | · √ π τ ÷ × ¶"
+-        - "© ® £ € ¥ ^ ° * { }"
+-        - "show_numbers_from_symbols \\ / < > = [ ] BackSpace"
+-        - "show_letters preferences space @-large . Return"
++        - "Mic Paste Emoji Hide"
++        - "~ ` | • √ π ÷ × § Δ"
++        - "£ ¢ € ¥ ^ ° = { } \\"
++        - "show_numbers_from_symbols % © ® ™ ✓ [ ] BackSpace"
++        - "show_letters <-large show_numpad space-symbols >-large Return-letters"
++    numpad:
++        - "Mic Paste Emoji Hide"
++        - "+-pad 1-pad 2-pad 3-pad %-pad"
++        - "--pad 4-pad 5-pad 6-pad space-pad"
++        - "*-pad 7-pad 8-pad 9-pad BackSpace-pad"
++        - "show_letters-pad comma-pad show_numbers-pad 0-pad =-pad .-pad Return-pad"
+ 
+ buttons:
+     show_upper:
+@@ -43,30 +63,28 @@ buttons:
+         outline: "special-2"
+         icon: "edit-clear-symbolic"
+         action: "erase"
+-    preferences:
+-        action: "show_prefs"
+-        outline: "special"
+-        icon: "keyboard-mode-symbolic"
+     show_numbers:
+         action:
+             set_view: "numbers"
+-        outline: "change-view-2"
+-        label: "123"
++        outline: "change-view"
++        label: "?123"
+     show_numbers_from_symbols:
+         action:
+             set_view: "numbers"
+         outline: "change-view"
+-        label: "123"
++        label: "?123"
+     show_letters:
+         action:
+             set_view: "base"
+-        outline: "change-view-2"
++        outline: "change-view"
+         label: "ABC"
+     show_symbols:
+         action:
+             set_view: "symbols"
+         outline: "change-view"
+-        label: "*/="
++        label: "=\\<"
++    .:
++        outline: "large"
+     space:
+         outline: "spaceline"
+         text: " "
+@@ -74,8 +92,123 @@ buttons:
+         outline: "special-3"
+         icon: "key-enter"
+         keysym: "Return"
+-    .:
++    # The action row (hypr/phone.lua binds the keysyms)
++    Mic:
++        outline: "mic"
++        keysym: "XF86Dictate"
++        label: "󰍬 Mic"
++    Paste:
++        outline: "paste"
++        keysym: "XF86Paste"
++        label: "󰆒 Paste"
++    Emoji:
++        outline: "emoji"
++        keysym: "XF86EmojiPicker"
++        label: "󰞅 Emoji"
++    Hide:
++        outline: "hide"
++        keysym: "XF86Keyboard"
++        label: "󰌏 Hide"
++    # The comma, held, opens the menu of the settings
++    comma:
+         outline: "large"
+-    "@-large":
++        text: ","
++    space-symbols:
++        outline: "spaceline-symbols"
++        text: " "
++    space-letters:
++        outline: "spaceline-letters"
++        text: " "
++    Return-letters:
++        outline: "special-2"
++        icon: "key-enter"
++        keysym: "Return"
++    show_numpad:
++        action:
++            set_view: "numpad"
+         outline: "large"
+-        text: "@"
+\ No newline at end of file
++        label: "1234"
++    # The number pad
++    1-pad:
++        outline: "pad"
++        text: "1"
++    2-pad:
++        outline: "pad"
++        text: "2"
++    3-pad:
++        outline: "pad"
++        text: "3"
++    4-pad:
++        outline: "pad"
++        text: "4"
++    5-pad:
++        outline: "pad"
++        text: "5"
++    6-pad:
++        outline: "pad"
++        text: "6"
++    7-pad:
++        outline: "pad"
++        text: "7"
++    8-pad:
++        outline: "pad"
++        text: "8"
++    9-pad:
++        outline: "pad"
++        text: "9"
++    0-pad:
++        outline: "pad-low"
++        text: "0"
++    comma-pad:
++        outline: "pad-low"
++        text: ","
++    .-pad:
++        outline: "pad-low"
++        text: "."
++    space-pad:
++        outline: "pad"
++        text: " "
++        label: "space"
++    BackSpace-pad:
++        outline: "pad"
++        icon: "edit-clear-symbolic"
++        action: "erase"
++    Return-pad:
++        outline: "pad-low"
++        icon: "key-enter"
++        keysym: "Return"
++    show_letters-pad:
++        action:
++            set_view: "base"
++        outline: "pad-low"
++        label: "ABC"
++    "<-large":
++        outline: "large"
++        text: "<"
++    ">-large":
++        outline: "large"
++        text: ">"
++    "+-pad":
++        outline: "pad"
++        text: "+"
++    "--pad":
++        outline: "pad"
++        text: "-"
++    "*-pad":
++        outline: "pad"
++        text: "*"
++    "%-pad":
++        outline: "pad"
++        text: "%"
++    "=-pad":
++        outline: "pad-low"
++        text: "="
++    show_numbers-pad:
++        action:
++            set_view: "numbers"
++        outline: "pad-low"
++        label: "!?#"
++    # Held, it opens the menu of the settings, as the comma does
++    comma-at:
++        outline: "large"
++        text: "@"
+diff --git a/data/keyboards/email/us_wide.yaml b/data/keyboards/email/us_wide.yaml
+index 6035d06..c3af70c 100644
+--- a/data/keyboards/email/us_wide.yaml
++++ b/data/keyboards/email/us_wide.yaml
+@@ -1,33 +1,55 @@
++# SPDX-License-Identifier: GPL-3.0-or-later
++# Made by tools/gen-fields.py from us_wide.yaml: change that one.
+ ---
+ outlines:
+     default:       { width: 53.76,  height: 42 }
+     change-view:   { width: 80.64,  height: 42 }
+     change-view-2: { width: 94.08,  height: 42 }
+-    spaceline:     { width: 188.16, height: 42 }
++    large:         { width: 53.76,  height: 42 }
++    spaceline:     { width: 241.92, height: 42 }
+     special:       { width: 53.76,  height: 42 }
+-    special-2:     { width: 94.08,  height: 42 }
++    special-2:     { width: 80.64,  height: 42 }
++    special-3:     { width: 94.08,  height: 42 }
++    mic:           { width: 161.28, height: 32 }
++    paste:         { width: 161.28, height: 32 }
++    emoji:         { width: 107.52, height: 32 }
++    hide:          { width: 107.52, height: 32 }
++    spaceline-letters: { width: 268.8, height: 42 }
++    spaceline-symbols: { width: 215.04, height: 42 }
++    pad:           { width: 107.52, height: 42 }
++    pad-low:       { width: 76.8, height: 42 }
+ 
+ views:
+     base:
++        - "Mic Paste Emoji Hide"
+         - "q w e r t y u i o p"
+         - "a s d f g h j k l"
+         - "show_upper z x c v b n m BackSpace"
+-        - "show_numbers preferences space @ . Return"
++        - "show_numbers comma-at space-letters . Return-letters"
+     upper:
++        - "Mic Paste Emoji Hide"
+         - "Q W E R T Y U I O P"
+         - "A S D F G H J K L"
+         - "show_upper Z X C V B N M BackSpace"
+-        - "show_numbers preferences space @ . Return"
++        - "show_numbers comma-at space-letters . Return-letters"
+     numbers:
++        - "Mic Paste Emoji Hide"
+         - "1 2 3 4 5 6 7 8 9 0"
+-        - "@ # $ % & - _ + ( )"
+-        - "show_symbols , \" ' : ; ! ? BackSpace"
+-        - "show_letters preferences space @ . Return"
++        - "@ # $ _ & - + ( ) /"
++        - "show_symbols * \" ' : ; ! ? BackSpace"
++        - "show_letters comma show_numpad space-symbols . Return-letters"
+     symbols:
+-        - "~ ` | · √ π τ ÷ × ¶"
+-        - "© ® £ € ¥ ^ ° * { }"
+-        - "show_numbers_from_symbols \\ / < > = [ ] BackSpace"
+-        - "show_letters preferences space @ . Return"
++        - "Mic Paste Emoji Hide"
++        - "~ ` | • √ π ÷ × § Δ"
++        - "£ ¢ € ¥ ^ ° = { } \\"
++        - "show_numbers_from_symbols % © ® ™ ✓ [ ] BackSpace"
++        - "show_letters <-large show_numpad space-symbols >-large Return-letters"
++    numpad:
++        - "Mic Paste Emoji Hide"
++        - "+-pad 1-pad 2-pad 3-pad %-pad"
++        - "--pad 4-pad 5-pad 6-pad space-pad"
++        - "*-pad 7-pad 8-pad 9-pad BackSpace-pad"
++        - "show_letters-pad comma-pad show_numbers-pad 0-pad =-pad .-pad Return-pad"
+ 
+ buttons:
+     show_upper:
+@@ -41,34 +63,152 @@ buttons:
+         outline: "special-2"
+         icon: "edit-clear-symbolic"
+         action: "erase"
+-    preferences:
+-        action: "show_prefs"
+-        outline: "special"
+-        icon: "keyboard-mode-symbolic"
+     show_numbers:
+         action:
+             set_view: "numbers"
+-        outline: "change-view-2"
+-        label: "123"
++        outline: "change-view"
++        label: "?123"
+     show_numbers_from_symbols:
+         action:
+             set_view: "numbers"
+         outline: "change-view"
+-        label: "123"
++        label: "?123"
+     show_letters:
+         action:
+             set_view: "base"
+-        outline: "change-view-2"
++        outline: "change-view"
+         label: "ABC"
+     show_symbols:
+         action:
+             set_view: "symbols"
+         outline: "change-view"
+-        label: "*/="
++        label: "=\\<"
++    .:
++        outline: "large"
+     space:
+         outline: "spaceline"
+         text: " "
+     Return:
+-        outline: "special-2"
++        outline: "special-3"
+         icon: "key-enter"
+         keysym: "Return"
++    # The action row (hypr/phone.lua binds the keysyms)
++    Mic:
++        outline: "mic"
++        keysym: "XF86Dictate"
++        label: "󰍬 Mic"
++    Paste:
++        outline: "paste"
++        keysym: "XF86Paste"
++        label: "󰆒 Paste"
++    Emoji:
++        outline: "emoji"
++        keysym: "XF86EmojiPicker"
++        label: "󰞅 Emoji"
++    Hide:
++        outline: "hide"
++        keysym: "XF86Keyboard"
++        label: "󰌏 Hide"
++    # The comma, held, opens the menu of the settings
++    comma:
++        outline: "large"
++        text: ","
++    space-symbols:
++        outline: "spaceline-symbols"
++        text: " "
++    space-letters:
++        outline: "spaceline-letters"
++        text: " "
++    Return-letters:
++        outline: "change-view"
++        icon: "key-enter"
++        keysym: "Return"
++    show_numpad:
++        action:
++            set_view: "numpad"
++        outline: "large"
++        label: "1234"
++    # The number pad
++    1-pad:
++        outline: "pad"
++        text: "1"
++    2-pad:
++        outline: "pad"
++        text: "2"
++    3-pad:
++        outline: "pad"
++        text: "3"
++    4-pad:
++        outline: "pad"
++        text: "4"
++    5-pad:
++        outline: "pad"
++        text: "5"
++    6-pad:
++        outline: "pad"
++        text: "6"
++    7-pad:
++        outline: "pad"
++        text: "7"
++    8-pad:
++        outline: "pad"
++        text: "8"
++    9-pad:
++        outline: "pad"
++        text: "9"
++    0-pad:
++        outline: "pad-low"
++        text: "0"
++    comma-pad:
++        outline: "pad-low"
++        text: ","
++    .-pad:
++        outline: "pad-low"
++        text: "."
++    space-pad:
++        outline: "pad"
++        text: " "
++        label: "space"
++    BackSpace-pad:
++        outline: "pad"
++        icon: "edit-clear-symbolic"
++        action: "erase"
++    Return-pad:
++        outline: "pad-low"
++        icon: "key-enter"
++        keysym: "Return"
++    show_letters-pad:
++        action:
++            set_view: "base"
++        outline: "pad-low"
++        label: "ABC"
++    "<-large":
++        outline: "large"
++        text: "<"
++    ">-large":
++        outline: "large"
++        text: ">"
++    "+-pad":
++        outline: "pad"
++        text: "+"
++    "--pad":
++        outline: "pad"
++        text: "-"
++    "*-pad":
++        outline: "pad"
++        text: "*"
++    "%-pad":
++        outline: "pad"
++        text: "%"
++    "=-pad":
++        outline: "pad-low"
++        text: "="
++    show_numbers-pad:
++        action:
++            set_view: "numbers"
++        outline: "pad-low"
++        label: "!?#"
++    # Held, it opens the menu of the settings, as the comma does
++    comma-at:
++        outline: "large"
++        text: "@"
+diff --git a/data/keyboards/terminal/us.yaml b/data/keyboards/terminal/us.yaml
+index 3463ffd..be6ad15 100644
+--- a/data/keyboards/terminal/us.yaml
++++ b/data/keyboards/terminal/us.yaml
+@@ -1,48 +1,70 @@
+-# Language: Englisch (US)
++# SPDX-License-Identifier: GPL-3.0-or-later
++# Made by tools/gen-fields.py from us.yaml: change that one.
+ ---
+ outlines:
+-    default:       { width: 40.41,   height: 52     }
+-    action:        { width: 67.35,   height: 52     }
+-    change-view:   { width: 60.615,  height: 52     }
+-    change-view-2: { width: 67.35,   height: 52     }
+-    halfwidth:     { width: 20.205,  height: 52     }
+-    large:         { width: 60.615,  height: 52     }
+-    narrow:        { width: 30.307,  height: 52     }
+-    small-row:     { width: 50.512,  height: 27.725 }
+-    spaceline:     { width: 148.17,  height: 52     }
+-    special:       { width: 60.615,  height: 52     }
+-    special-2:     { width: 60.615,  height: 52     }
+-    special-3:     { width: 67.35,   height: 52     }
++    default:             { width: 40.410, height: 52 }
++    change-view:         { width: 60.614, height: 52 }
++    change-view-2:       { width: 70.717, height: 52 }
++    large:               { width: 50.512, height: 52 }
++    spaceline:           { width: 161.642, height: 52 }
++    special:             { width: 50.512, height: 52 }
++    special-2:           { width: 60.614, height: 52 }
++    special-3:           { width: 70.717, height: 52 }
++    mic:                 { width: 121.230, height: 36 }
++    paste:               { width: 121.230, height: 36 }
++    emoji:               { width: 80.820, height: 36 }
++    hide:                { width: 80.820, height: 36 }
++    spaceline-letters:   { width: 181.846, height: 52 }
++    spaceline-symbols:   { width: 131.333, height: 52 }
++    pad:                 { width: 80.820, height: 52 }
++    pad-low:             { width: 57.728, height: 52 }
++    term-key:            { width: 42.094, height: 32 }
++    term-narrow:         { width: 33.675, height: 32 }
++    small-row:           { width: 39.287, height: 32 }
++    action:              { width: 67.350, height: 52 }
++    halfwidth:           { width: 20.205, height: 52 }
+ 
+ views:
+     base:
+-        - "Tab-small Ctrl Alt Shift ↑ ↓ ← →"
++        - "Mic Paste Emoji Hide"
++        - "Esc-small Tab-small Ctrl Alt |-small ~-small /-small ← ↑ ↓ →"
+         - "q w e r t y u i o p"
+         - ".-thin a s d f g h j k l --thin"
+         - "show_upper z x c v b n m BackSpace"
+-        - "show_numbers preferences space show_actions Return"
++        - "show_numbers comma space-letters . Return-letters"
+     upper:
+-        - "Tab-small Ctrl Alt Shift PageUp PageDown Home End"
++        - "Mic Paste Emoji Hide"
++        - "Esc-small Tab-small Ctrl Alt Shift show_actions PageUp PageDown Home End"
+         - "Q W E R T Y U I O P"
+         - "/-thin A S D F G H J K L |-thin"
+         - "show_upper Z X C V B N M BackSpace"
+-        - "show_numbers preferences space show_actions Return"
++        - "show_numbers comma space-letters . Return-letters"
+     numbers:
+-        - "Tab-small Ctrl Alt Shift ↑ ↓ ← →"
++        - "Mic Paste Emoji Hide"
++        - "Esc-small Tab-small Ctrl Alt |-small ~-small /-small ← ↑ ↓ →"
+         - "1 2 3 4 5 6 7 8 9 0"
+-        - "\\ * # $ / & - + ( ) _"
+-        - "show_symbols , \" ' : ; ! ? BackSpace"
+-        - "show_letters preferences space . Return"
++        - "@ # $ _ & - + ( ) /"
++        - "show_symbols * \" ' : ; ! ? BackSpace"
++        - "show_letters comma show_numpad space-symbols . Return-letters"
+     symbols:
+-        - "Tab-small Ctrl Alt Shift ↑ ↓ ← →"
+-        - "~ ` · √ π τ ÷ × ¶ @"
+-        - "\\ © ® £ € ¥ ^ ° { } _"
+-        - "show_numbers_from_symbols % | < > = [ ] BackSpace"
+-        - "show_letters preferences space . Return"
++        - "Mic Paste Emoji Hide"
++        - "Esc-small Tab-small Ctrl Alt |-small ~-small /-small ← ↑ ↓ →"
++        - "~ ` | • √ π ÷ × § Δ"
++        - "£ ¢ € ¥ ^ ° = { } \\"
++        - "show_numbers_from_symbols % © ® ™ ✓ [ ] BackSpace"
++        - "show_letters <-large show_numpad space-symbols >-large Return-letters"
++    numpad:
++        - "Mic Paste Emoji Hide"
++        - "Esc-small Tab-small Ctrl Alt |-small ~-small /-small ← ↑ ↓ →"
++        - "+-pad 1-pad 2-pad 3-pad %-pad"
++        - "--pad 4-pad 5-pad 6-pad space-pad"
++        - "*-pad 7-pad 8-pad 9-pad BackSpace-pad"
++        - "show_letters-pad comma-pad show_numbers-pad 0-pad =-pad .-pad Return-pad"
+     actions:
+-        - "Tab-small Ctrl Alt Shift PageUp PageDown Home End"
+-        - "F1  F2  F3  F4  F5  F6"
+-        - "F7  F8  F9  F10 F11 F12"
++        - "Mic Paste Emoji Hide"
++        - "Esc-small Tab-small Ctrl Alt Shift Ins-small PageUp PageDown Home End"
++        - "F1 F2 F3 F4 F5 F6"
++        - "F7 F8 F9 F10 F11 F12"
+         - "Esc Tab Pause Insert Up Del"
+         - "show_letters_actions Menu Break Left Down Right"
+ 
+@@ -58,40 +80,26 @@ buttons:
+         outline: "special-2"
+         icon: "edit-clear-symbolic"
+         action: "erase"
+-    preferences:
+-        action: "show_prefs"
+-        outline: "special"
+-        icon: "keyboard-mode-symbolic"
+     show_numbers:
+         action:
+             set_view: "numbers"
+-        outline: "change-view-2"
+-        label: "123"
++        outline: "change-view"
++        label: "?123"
+     show_numbers_from_symbols:
+         action:
+             set_view: "numbers"
+         outline: "change-view"
+-        label: "123"
++        label: "?123"
+     show_letters:
+         action:
+             set_view: "base"
+-        outline: "change-view-2"
+-        label: "ABC"
+-    show_letters_actions:
+-        action:
+-            set_view: "base"
+-        outline: "change-view-2"
++        outline: "change-view"
+         label: "ABC"
+     show_symbols:
+         action:
+             set_view: "symbols"
+         outline: "change-view"
+-        label: "τ=\\"
+-    show_actions:
+-        action:
+-            set_view: "actions"
+-        outline: "change-view"
+-        label: ">_"
++        label: "=\\<"
+     .:
+         outline: "large"
+     space:
+@@ -101,134 +109,274 @@ buttons:
+         outline: "special-3"
+         icon: "key-enter"
+         keysym: "Return"
+-    F1:
++    # The action row (hypr/phone.lua binds the keysyms)
++    Mic:
++        outline: "mic"
++        keysym: "XF86Dictate"
++        label: "󰍬 Mic"
++    Paste:
++        outline: "paste"
++        keysym: "XF86Paste"
++        label: "󰆒 Paste"
++    Emoji:
++        outline: "emoji"
++        keysym: "XF86EmojiPicker"
++        label: "󰞅 Emoji"
++    Hide:
++        outline: "hide"
++        keysym: "XF86Keyboard"
++        label: "󰌏 Hide"
++    # The comma, held, opens the menu of the settings
++    comma:
++        outline: "large"
++        text: ","
++    space-symbols:
++        outline: "spaceline-symbols"
++        text: " "
++    space-letters:
++        outline: "spaceline-letters"
++        text: " "
++    Return-letters:
++        outline: "special-2"
++        icon: "key-enter"
++        keysym: "Return"
++    show_numpad:
++        action:
++            set_view: "numpad"
++        outline: "large"
++        label: "1234"
++    # The number pad
++    1-pad:
++        outline: "pad"
++        text: "1"
++    2-pad:
++        outline: "pad"
++        text: "2"
++    3-pad:
++        outline: "pad"
++        text: "3"
++    4-pad:
++        outline: "pad"
++        text: "4"
++    5-pad:
++        outline: "pad"
++        text: "5"
++    6-pad:
++        outline: "pad"
++        text: "6"
++    7-pad:
++        outline: "pad"
++        text: "7"
++    8-pad:
++        outline: "pad"
++        text: "8"
++    9-pad:
++        outline: "pad"
++        text: "9"
++    0-pad:
++        outline: "pad-low"
++        text: "0"
++    comma-pad:
++        outline: "pad-low"
++        text: ","
++    .-pad:
++        outline: "pad-low"
++        text: "."
++    space-pad:
++        outline: "pad"
++        text: " "
++        label: "space"
++    BackSpace-pad:
++        outline: "pad"
++        icon: "edit-clear-symbolic"
++        action: "erase"
++    Return-pad:
++        outline: "pad-low"
++        icon: "key-enter"
++        keysym: "Return"
++    show_letters-pad:
++        action:
++            set_view: "base"
++        outline: "pad-low"
++        label: "ABC"
++    "<-large":
++        outline: "large"
++        text: "<"
++    ">-large":
++        outline: "large"
++        text: ">"
++    "+-pad":
++        outline: "pad"
++        text: "+"
++    "--pad":
++        outline: "pad"
++        text: "-"
++    "*-pad":
++        outline: "pad"
++        text: "*"
++    "%-pad":
++        outline: "pad"
++        text: "%"
++    "=-pad":
++        outline: "pad-low"
++        text: "="
++    show_numbers-pad:
++        action:
++            set_view: "numbers"
++        outline: "pad-low"
++        label: "!?#"
++    # The terminal's own keys
++    "F1":
+         outline: "action"
+         keysym: "F1"
+-    F2:
++    "F2":
+         outline: "action"
+         keysym: "F2"
+-    F3:
++    "F3":
+         outline: "action"
+         keysym: "F3"
+-    F4:
++    "F4":
+         outline: "action"
+         keysym: "F4"
+-    F5:
++    "F5":
+         outline: "action"
+         keysym: "F5"
+-    F6:
++    "F6":
+         outline: "action"
+         keysym: "F6"
+-    F7:
++    "F7":
+         outline: "action"
+         keysym: "F7"
+-    F8:
++    "F8":
+         outline: "action"
+         keysym: "F8"
+-    F9:
++    "F9":
+         outline: "action"
+         keysym: "F9"
+-    F10:
++    "F10":
+         outline: "action"
+         keysym: "F10"
+-    F11:
++    "F11":
+         outline: "action"
+         keysym: "F11"
+-    F12:
++    "F12":
+         outline: "action"
+         keysym: "F12"
+-    Esc:
++    "Esc":
+         outline: "action"
+         keysym: "Escape"
+-    Tab:
++    "Esc-small":
++        outline: "term-key"
++        keysym: "Escape"
++        label: "Esc"
++    "Tab":
+         outline: "action"
+         keysym: "Tab"
+-    Tab-small:
+-        outline: "small-row"
++    "Tab-small":
++        outline: "term-key"
+         keysym: "Tab"
+         label: "Tab"
+-    Del:
++    "Del":
+         outline: "action"
+         keysym: "Delete"
+-    Insert:
++    "Insert":
+         outline: "action"
+         keysym: "Insert"
+-    Menu:
++    "Menu":
+         outline: "action"
+         keysym: "Menu"
+-    Pause:
++    "Pause":
+         outline: "action"
+         keysym: "Pause"
+-    Break:
++    "Break":
+         outline: "action"
+         keysym: "Break"
+-    Home:
++    "Ins-small":
++        outline: "small-row"
++        keysym: "Insert"
++        label: "Ins"
++    "Home":
+         outline: "small-row"
+         keysym: "Home"
+-    End:
++    "End":
+         outline: "small-row"
+         keysym: "End"
+-    PageUp:
++    "PageUp":
+         outline: "small-row"
+         keysym: "Page_Up"
+-        label: "Page ↑"
+-    PageDown:
++        label: "Pg↑"
++    "PageDown":
+         outline: "small-row"
+         keysym: "Page_Down"
+-        label: "Page ↓"
+-    "↑":
+-        outline: "small-row"
+-        keysym: "Up"
+-    "↓":
+-        outline: "small-row"
+-        keysym: "Down"
++        label: "Pg↓"
+     "←":
+-        outline: "small-row"
++        outline: "term-narrow"
+         keysym: "Left"
+-    "→":
+-        outline: "small-row"
+-        keysym: "Right"
+-    Up:
+-        label: "↑"
++    "Left":
++        outline: "action"
++        keysym: "Left"
++        label: "←"
++    "↑":
++        outline: "term-narrow"
++        keysym: "Up"
++    "Up":
+         outline: "action"
+         keysym: "Up"
+-    Left:
+-        label: "←"
+-        outline: "action"
+-        keysym: "Left"
+-    Down:
+-        label: "↓"
++        label: "↑"
++    "↓":
++        outline: "term-narrow"
++        keysym: "Down"
++    "Down":
+         outline: "action"
+         keysym: "Down"
+-    Right:
+-        label: "→"
++        label: "↓"
++    "→":
++        outline: "term-narrow"
++        keysym: "Right"
++    "Right":
+         outline: "action"
+         keysym: "Right"
+-    Ctrl:
++        label: "→"
++    "Ctrl":
++        outline: "term-key"
+         modifier: "Control"
+-        outline: "small-row"
+         label: "Ctrl"
+-    Alt:
++    "Alt":
++        outline: "term-key"
+         modifier: "Alt"
+-        outline: "small-row"
+         label: "Alt"
+-    Shift:
+-        modifier: "Shift"
++    "Shift":
+         outline: "small-row"
++        modifier: "Shift"
+         label: "Shift"
+-    --thin:
++    "--thin":
+         outline: "halfwidth"
+         text: "-"
+-    /-thin:
++    "/-thin":
+         outline: "halfwidth"
+         text: "/"
+     "|-thin":
+         outline: "halfwidth"
+         text: "|"
+-    .-thin:
++    ".-thin":
+         outline: "halfwidth"
+         text: "."
+-    "\\":
+-        outline: "halfwidth"
+-    _:
+-        outline: "halfwidth"
++    "|-small":
++        outline: "term-narrow"
++        text: "|"
++    "~-small":
++        outline: "term-narrow"
++        text: "~"
++    "/-small":
++        outline: "term-narrow"
++        text: "/"
++    show_actions:
++        action:
++            set_view: "actions"
++        outline: "small-row"
++        label: ">_"
++    show_letters_actions:
++        action:
++            set_view: "base"
++        outline: "action"
++        label: "ABC"
+diff --git a/data/keyboards/terminal/us_wide.yaml b/data/keyboards/terminal/us_wide.yaml
+index 2f737ee..6a69b9f 100644
+--- a/data/keyboards/terminal/us_wide.yaml
++++ b/data/keyboards/terminal/us_wide.yaml
+@@ -1,47 +1,70 @@
+-# Language: Englisch (US)
++# SPDX-License-Identifier: GPL-3.0-or-later
++# Made by tools/gen-fields.py from us_wide.yaml: change that one.
+ ---
+ outlines:
+-    default:       { width: 61.824,  height: 42   }
+-    action:        { width: 103.04,  height: 42   }
+-    change-view:   { width: 92.736,  height: 42   }
+-    change-view-2: { width: 103.04,  height: 42   }
+-    halfwidth:     { width: 30.912,  height: 42   }
+-    large:         { width: 92.736,  height: 42   }
+-    small-row:     { width: 68.693,  height: 25.2 }
+-    spaceline:     { width: 267.904, height: 42   }
+-    special:       { width: 61.824,  height: 42   }
+-    special-2:     { width: 92.736,  height: 42   }
+-    special-3:     { width: 103.04,  height: 42   }
++    default:             { width: 61.824, height: 42 }
++    change-view:         { width: 92.736, height: 42 }
++    change-view-2:       { width: 108.192, height: 42 }
++    large:               { width: 61.824, height: 42 }
++    spaceline:           { width: 278.208, height: 42 }
++    special:             { width: 61.824, height: 42 }
++    special-2:           { width: 92.736, height: 42 }
++    special-3:           { width: 108.192, height: 42 }
++    mic:                 { width: 185.472, height: 30 }
++    paste:               { width: 185.472, height: 30 }
++    emoji:               { width: 123.648, height: 30 }
++    hide:                { width: 123.648, height: 30 }
++    spaceline-letters:   { width: 309.120, height: 42 }
++    spaceline-symbols:   { width: 247.296, height: 42 }
++    pad:                 { width: 123.648, height: 42 }
++    pad-low:             { width: 88.320, height: 42 }
++    term-key:            { width: 64.400, height: 26 }
++    term-narrow:         { width: 51.520, height: 26 }
++    small-row:           { width: 60.107, height: 26 }
++    action:              { width: 103.040, height: 42 }
++    halfwidth:           { width: 30.912, height: 42 }
+ 
+ views:
+     base:
+-        - "Esc-small Tab-small Ctrl Alt Shift ↑ ↓ ← →"
++        - "Mic Paste Emoji Hide"
++        - "Esc-small Tab-small Ctrl Alt |-small ~-small /-small ← ↑ ↓ →"
+         - "q w e r t y u i o p"
+         - ".-thin a s d f g h j k l --thin"
+         - "show_upper z x c v b n m BackSpace"
+-        - "show_numbers preferences space show_actions Return"
++        - "show_numbers comma space-letters . Return-letters"
+     upper:
+-        - "Esc-small Tab-small Ctrl Alt Shift PageUp PageDown Home End"
++        - "Mic Paste Emoji Hide"
++        - "Esc-small Tab-small Ctrl Alt Shift show_actions PageUp PageDown Home End"
+         - "Q W E R T Y U I O P"
+         - "/-thin A S D F G H J K L |-thin"
+         - "show_upper Z X C V B N M BackSpace"
+-        - "show_numbers preferences space show_actions Return"
++        - "show_numbers comma space-letters . Return-letters"
+     numbers:
+-        - "Esc-small Tab-small Ctrl Alt Shift ↑ ↓ ← →"
++        - "Mic Paste Emoji Hide"
++        - "Esc-small Tab-small Ctrl Alt |-small ~-small /-small ← ↑ ↓ →"
+         - "1 2 3 4 5 6 7 8 9 0"
+-        - "\\ * # $ / & - + ( ) _"
+-        - "show_symbols , \" ' : ; ! ? BackSpace"
+-        - "show_letters preferences space . Return"
++        - "@ # $ _ & - + ( ) /"
++        - "show_symbols * \" ' : ; ! ? BackSpace"
++        - "show_letters comma show_numpad space-symbols . Return-letters"
+     symbols:
+-        - "Esc-small Tab-small Ctrl Alt Shift ↑ ↓ ← →"
+-        - "~ ` · √ π τ ÷ × ¶ @"
+-        - "\\ © ® £ € ¥ ^ ° { } _"
+-        - "show_numbers % | < > = [ ] BackSpace"
+-        - "show_letters preferences space . Return"
++        - "Mic Paste Emoji Hide"
++        - "Esc-small Tab-small Ctrl Alt |-small ~-small /-small ← ↑ ↓ →"
++        - "~ ` | • √ π ÷ × § Δ"
++        - "£ ¢ € ¥ ^ ° = { } \\"
++        - "show_numbers_from_symbols % © ® ™ ✓ [ ] BackSpace"
++        - "show_letters <-large show_numpad space-symbols >-large Return-letters"
++    numpad:
++        - "Mic Paste Emoji Hide"
++        - "Esc-small Tab-small Ctrl Alt |-small ~-small /-small ← ↑ ↓ →"
++        - "+-pad 1-pad 2-pad 3-pad %-pad"
++        - "--pad 4-pad 5-pad 6-pad space-pad"
++        - "*-pad 7-pad 8-pad 9-pad BackSpace-pad"
++        - "show_letters-pad comma-pad show_numbers-pad 0-pad =-pad .-pad Return-pad"
+     actions:
+-        - "Esc-small Tab-small Ctrl Alt Shift PageUp PageDown Home End"
+-        - "F1  F2  F3  F4  F5  F6"
+-        - "F7  F8  F9  F10 F11 F12"
++        - "Mic Paste Emoji Hide"
++        - "Esc-small Tab-small Ctrl Alt Shift Ins-small PageUp PageDown Home End"
++        - "F1 F2 F3 F4 F5 F6"
++        - "F7 F8 F9 F10 F11 F12"
+         - "Esc Tab Pause Insert Up Del"
+         - "show_letters_actions Menu Break Left Down Right"
+ 
+@@ -57,35 +80,26 @@ buttons:
+         outline: "special-2"
+         icon: "edit-clear-symbolic"
+         action: "erase"
+-    preferences:
+-        action: "show_prefs"
+-        outline: "special"
+-        icon: "keyboard-mode-symbolic"
+     show_numbers:
+         action:
+             set_view: "numbers"
+         outline: "change-view"
+-        label: "123"
++        label: "?123"
++    show_numbers_from_symbols:
++        action:
++            set_view: "numbers"
++        outline: "change-view"
++        label: "?123"
+     show_letters:
+         action:
+             set_view: "base"
+         outline: "change-view"
+         label: "ABC"
+-    show_letters_actions:
+-        action:
+-            set_view: "base"
+-        outline: "change-view-2"
+-        label: "ABC"
+     show_symbols:
+         action:
+             set_view: "symbols"
+         outline: "change-view"
+-        label: "τ=\\"
+-    show_actions:
+-        action:
+-            set_view: "actions"
+-        outline: "change-view"
+-        label: ">_"
++        label: "=\\<"
+     .:
+         outline: "large"
+     space:
+@@ -95,138 +109,274 @@ buttons:
+         outline: "special-3"
+         icon: "key-enter"
+         keysym: "Return"
+-    F1:
++    # The action row (hypr/phone.lua binds the keysyms)
++    Mic:
++        outline: "mic"
++        keysym: "XF86Dictate"
++        label: "󰍬 Mic"
++    Paste:
++        outline: "paste"
++        keysym: "XF86Paste"
++        label: "󰆒 Paste"
++    Emoji:
++        outline: "emoji"
++        keysym: "XF86EmojiPicker"
++        label: "󰞅 Emoji"
++    Hide:
++        outline: "hide"
++        keysym: "XF86Keyboard"
++        label: "󰌏 Hide"
++    # The comma, held, opens the menu of the settings
++    comma:
++        outline: "large"
++        text: ","
++    space-symbols:
++        outline: "spaceline-symbols"
++        text: " "
++    space-letters:
++        outline: "spaceline-letters"
++        text: " "
++    Return-letters:
++        outline: "change-view"
++        icon: "key-enter"
++        keysym: "Return"
++    show_numpad:
++        action:
++            set_view: "numpad"
++        outline: "large"
++        label: "1234"
++    # The number pad
++    1-pad:
++        outline: "pad"
++        text: "1"
++    2-pad:
++        outline: "pad"
++        text: "2"
++    3-pad:
++        outline: "pad"
++        text: "3"
++    4-pad:
++        outline: "pad"
++        text: "4"
++    5-pad:
++        outline: "pad"
++        text: "5"
++    6-pad:
++        outline: "pad"
++        text: "6"
++    7-pad:
++        outline: "pad"
++        text: "7"
++    8-pad:
++        outline: "pad"
++        text: "8"
++    9-pad:
++        outline: "pad"
++        text: "9"
++    0-pad:
++        outline: "pad-low"
++        text: "0"
++    comma-pad:
++        outline: "pad-low"
++        text: ","
++    .-pad:
++        outline: "pad-low"
++        text: "."
++    space-pad:
++        outline: "pad"
++        text: " "
++        label: "space"
++    BackSpace-pad:
++        outline: "pad"
++        icon: "edit-clear-symbolic"
++        action: "erase"
++    Return-pad:
++        outline: "pad-low"
++        icon: "key-enter"
++        keysym: "Return"
++    show_letters-pad:
++        action:
++            set_view: "base"
++        outline: "pad-low"
++        label: "ABC"
++    "<-large":
++        outline: "large"
++        text: "<"
++    ">-large":
++        outline: "large"
++        text: ">"
++    "+-pad":
++        outline: "pad"
++        text: "+"
++    "--pad":
++        outline: "pad"
++        text: "-"
++    "*-pad":
++        outline: "pad"
++        text: "*"
++    "%-pad":
++        outline: "pad"
++        text: "%"
++    "=-pad":
++        outline: "pad-low"
++        text: "="
++    show_numbers-pad:
++        action:
++            set_view: "numbers"
++        outline: "pad-low"
++        label: "!?#"
++    # The terminal's own keys
++    "F1":
+         outline: "action"
+         keysym: "F1"
+-    F2:
++    "F2":
+         outline: "action"
+         keysym: "F2"
+-    F3:
++    "F3":
+         outline: "action"
+         keysym: "F3"
+-    F4:
++    "F4":
+         outline: "action"
+         keysym: "F4"
+-    F5:
++    "F5":
+         outline: "action"
+         keysym: "F5"
+-    F6:
++    "F6":
+         outline: "action"
+         keysym: "F6"
+-    F7:
++    "F7":
+         outline: "action"
+         keysym: "F7"
+-    F8:
++    "F8":
+         outline: "action"
+         keysym: "F8"
+-    F9:
++    "F9":
+         outline: "action"
+         keysym: "F9"
+-    F10:
++    "F10":
+         outline: "action"
+         keysym: "F10"
+-    F11:
++    "F11":
+         outline: "action"
+         keysym: "F11"
+-    F12:
++    "F12":
+         outline: "action"
+         keysym: "F12"
+-    Esc:
++    "Esc":
+         outline: "action"
+         keysym: "Escape"
+-    Esc-small:
+-        outline: "small-row"
++    "Esc-small":
++        outline: "term-key"
+         keysym: "Escape"
+         label: "Esc"
+-    Tab:
++    "Tab":
+         outline: "action"
+         keysym: "Tab"
+-    Tab-small:
+-        outline: "small-row"
++    "Tab-small":
++        outline: "term-key"
+         keysym: "Tab"
+         label: "Tab"
+-    Del:
++    "Del":
+         outline: "action"
+         keysym: "Delete"
+-    Insert:
++    "Insert":
+         outline: "action"
+         keysym: "Insert"
+-    Menu:
++    "Menu":
+         outline: "action"
+         keysym: "Menu"
+-    Pause:
++    "Pause":
+         outline: "action"
+         keysym: "Pause"
+-    Break:
++    "Break":
+         outline: "action"
+         keysym: "Break"
+-    Home:
++    "Ins-small":
++        outline: "small-row"
++        keysym: "Insert"
++        label: "Ins"
++    "Home":
+         outline: "small-row"
+         keysym: "Home"
+-    End:
++    "End":
+         outline: "small-row"
+         keysym: "End"
+-    PageUp:
++    "PageUp":
+         outline: "small-row"
+         keysym: "Page_Up"
+-        label: "Page ↑"
+-    PageDown:
++        label: "Pg↑"
++    "PageDown":
+         outline: "small-row"
+         keysym: "Page_Down"
+-        label: "Page ↓"
+-    "↑":
+-        outline: "small-row"
+-        keysym: "Up"
+-    "↓":
+-        outline: "small-row"
+-        keysym: "Down"
++        label: "Pg↓"
+     "←":
+-        outline: "small-row"
++        outline: "term-narrow"
+         keysym: "Left"
+-    "→":
+-        outline: "small-row"
+-        keysym: "Right"
+-    Up:
+-        label: "↑"
++    "Left":
++        outline: "action"
++        keysym: "Left"
++        label: "←"
++    "↑":
++        outline: "term-narrow"
++        keysym: "Up"
++    "Up":
+         outline: "action"
+         keysym: "Up"
+-    Left:
+-        label: "←"
+-        outline: "action"
+-        keysym: "Left"
+-    Down:
+-        label: "↓"
++        label: "↑"
++    "↓":
++        outline: "term-narrow"
++        keysym: "Down"
++    "Down":
+         outline: "action"
+         keysym: "Down"
+-    Right:
+-        label: "→"
++        label: "↓"
++    "→":
++        outline: "term-narrow"
++        keysym: "Right"
++    "Right":
+         outline: "action"
+         keysym: "Right"
+-    Ctrl:
++        label: "→"
++    "Ctrl":
++        outline: "term-key"
+         modifier: "Control"
+-        outline: "small-row"
+         label: "Ctrl"
+-    Alt:
++    "Alt":
++        outline: "term-key"
+         modifier: "Alt"
+-        outline: "small-row"
+         label: "Alt"
+-    Shift:
+-        modifier: "Shift"
++    "Shift":
+         outline: "small-row"
++        modifier: "Shift"
+         label: "Shift"
+-    --thin:
++    "--thin":
+         outline: "halfwidth"
+         text: "-"
+-    /-thin:
++    "/-thin":
+         outline: "halfwidth"
+         text: "/"
+     "|-thin":
+         outline: "halfwidth"
+         text: "|"
+-    .-thin:
++    ".-thin":
+         outline: "halfwidth"
+         text: "."
+-    "\\":
+-        outline: "halfwidth"
+-    _:
+-        outline: "halfwidth"
++    "|-small":
++        outline: "term-narrow"
++        text: "|"
++    "~-small":
++        outline: "term-narrow"
++        text: "~"
++    "/-small":
++        outline: "term-narrow"
++        text: "/"
++    show_actions:
++        action:
++            set_view: "actions"
++        outline: "small-row"
++        label: ">_"
++    show_letters_actions:
++        action:
++            set_view: "base"
++        outline: "action"
++        label: "ABC"
+diff --git a/data/keyboards/url/us.yaml b/data/keyboards/url/us.yaml
+index dfa5d3d..e4ab006 100644
+--- a/data/keyboards/url/us.yaml
++++ b/data/keyboards/url/us.yaml
+@@ -1,35 +1,55 @@
++# SPDX-License-Identifier: GPL-3.0-or-later
++# Made by tools/gen-fields.py from us.yaml: change that one.
+ ---
+ outlines:
+-    default:       { width: 35.657,  height: 52 }
+-    change-view:   { width: 53.485,  height: 52 }
+-    change-view-2: { width: 62.399,  height: 52 }
+-    large:         { width: 39.222,  height: 52 }
+-    spaceline:     { width: 108.757, height: 52 }
+-    special:       { width: 44.571,  height: 52 }
+-    special-2:     { width: 53.485,  height: 52 }
+-    special-3:     { width: 62.399,  height: 52 }
++    default:       { width: 35.657, height: 52 }
++    change-view:   { width: 53.485, height: 52 }
++    change-view-2: { width: 62.399, height: 52 }
++    large:         { width: 44.571, height: 52 }
++    spaceline:     { width: 142.63, height: 52 }
++    special:       { width: 44.571, height: 52 }
++    special-2:     { width: 53.485, height: 52 }
++    special-3:     { width: 62.399, height: 52 }
++    mic:           { width: 106.971, height: 40 }
++    paste:         { width: 106.971, height: 40 }
++    emoji:         { width: 71.314, height: 40 }
++    hide:          { width: 71.314, height: 40 }
++    spaceline-letters: { width: 160.457, height: 52 }
++    spaceline-symbols: { width: 115.886, height: 52 }
++    pad:           { width: 71.314, height: 52 }
++    pad-low:       { width: 50.938, height: 52 }
+ 
+ views:
+     base:
++        - "Mic Paste Emoji Hide"
+         - "q w e r t y u i o p"
+         - "a s d f g h j k l"
+         - "show_upper z x c v b n m BackSpace"
+-        - "show_numbers preferences space /-large . Return"
++        - "show_numbers comma-slash space-letters . Return-letters"
+     upper:
++        - "Mic Paste Emoji Hide"
+         - "Q W E R T Y U I O P"
+         - "A S D F G H J K L"
+         - "show_upper Z X C V B N M BackSpace"
+-        - "show_numbers preferences space /-large :-large Return"
++        - "show_numbers comma-slash space-letters . Return-letters"
+     numbers:
++        - "Mic Paste Emoji Hide"
+         - "1 2 3 4 5 6 7 8 9 0"
+-        - "@ # $ % & - _ + ( )"
+-        - "show_symbols , \" ' : ; ! ? BackSpace"
+-        - "show_letters preferences space /-large . Return"
++        - "@ # $ _ & - + ( ) /"
++        - "show_symbols * \" ' : ; ! ? BackSpace"
++        - "show_letters comma show_numpad space-symbols . Return-letters"
+     symbols:
+-        - "~ ` | · √ π τ ÷ × ¶"
+-        - "© ® £ € ¥ ^ ° * { }"
+-        - "show_numbers_from_symbols \\ / < > = [ ] BackSpace"
+-        - "show_letters preferences space /-large . Return"
++        - "Mic Paste Emoji Hide"
++        - "~ ` | • √ π ÷ × § Δ"
++        - "£ ¢ € ¥ ^ ° = { } \\"
++        - "show_numbers_from_symbols % © ® ™ ✓ [ ] BackSpace"
++        - "show_letters <-large show_numpad space-symbols >-large Return-letters"
++    numpad:
++        - "Mic Paste Emoji Hide"
++        - "+-pad 1-pad 2-pad 3-pad %-pad"
++        - "--pad 4-pad 5-pad 6-pad space-pad"
++        - "*-pad 7-pad 8-pad 9-pad BackSpace-pad"
++        - "show_letters-pad comma-pad show_numbers-pad 0-pad =-pad .-pad Return-pad"
+ 
+ buttons:
+     show_upper:
+@@ -43,30 +63,28 @@ buttons:
+         outline: "special-2"
+         icon: "edit-clear-symbolic"
+         action: "erase"
+-    preferences:
+-        action: "show_prefs"
+-        outline: "special"
+-        icon: "keyboard-mode-symbolic"
+     show_numbers:
+         action:
+             set_view: "numbers"
+-        outline: "change-view-2"
+-        label: "123"
++        outline: "change-view"
++        label: "?123"
+     show_numbers_from_symbols:
+         action:
+             set_view: "numbers"
+         outline: "change-view"
+-        label: "123"
++        label: "?123"
+     show_letters:
+         action:
+             set_view: "base"
+-        outline: "change-view-2"
++        outline: "change-view"
+         label: "ABC"
+     show_symbols:
+         action:
+             set_view: "symbols"
+         outline: "change-view"
+-        label: "*/="
++        label: "=\\<"
++    .:
++        outline: "large"
+     space:
+         outline: "spaceline"
+         text: " "
+@@ -74,11 +92,123 @@ buttons:
+         outline: "special-3"
+         icon: "key-enter"
+         keysym: "Return"
+-    .:
++    # The action row (hypr/phone.lua binds the keysyms)
++    Mic:
++        outline: "mic"
++        keysym: "XF86Dictate"
++        label: "󰍬 Mic"
++    Paste:
++        outline: "paste"
++        keysym: "XF86Paste"
++        label: "󰆒 Paste"
++    Emoji:
++        outline: "emoji"
++        keysym: "XF86EmojiPicker"
++        label: "󰞅 Emoji"
++    Hide:
++        outline: "hide"
++        keysym: "XF86Keyboard"
++        label: "󰌏 Hide"
++    # The comma, held, opens the menu of the settings
++    comma:
+         outline: "large"
+-    /-large:
++        text: ","
++    space-symbols:
++        outline: "spaceline-symbols"
++        text: " "
++    space-letters:
++        outline: "spaceline-letters"
++        text: " "
++    Return-letters:
++        outline: "special-2"
++        icon: "key-enter"
++        keysym: "Return"
++    show_numpad:
++        action:
++            set_view: "numpad"
++        outline: "large"
++        label: "1234"
++    # The number pad
++    1-pad:
++        outline: "pad"
++        text: "1"
++    2-pad:
++        outline: "pad"
++        text: "2"
++    3-pad:
++        outline: "pad"
++        text: "3"
++    4-pad:
++        outline: "pad"
++        text: "4"
++    5-pad:
++        outline: "pad"
++        text: "5"
++    6-pad:
++        outline: "pad"
++        text: "6"
++    7-pad:
++        outline: "pad"
++        text: "7"
++    8-pad:
++        outline: "pad"
++        text: "8"
++    9-pad:
++        outline: "pad"
++        text: "9"
++    0-pad:
++        outline: "pad-low"
++        text: "0"
++    comma-pad:
++        outline: "pad-low"
++        text: ","
++    .-pad:
++        outline: "pad-low"
++        text: "."
++    space-pad:
++        outline: "pad"
++        text: " "
++        label: "space"
++    BackSpace-pad:
++        outline: "pad"
++        icon: "edit-clear-symbolic"
++        action: "erase"
++    Return-pad:
++        outline: "pad-low"
++        icon: "key-enter"
++        keysym: "Return"
++    show_letters-pad:
++        action:
++            set_view: "base"
++        outline: "pad-low"
++        label: "ABC"
++    "<-large":
++        outline: "large"
++        text: "<"
++    ">-large":
++        outline: "large"
++        text: ">"
++    "+-pad":
++        outline: "pad"
++        text: "+"
++    "--pad":
++        outline: "pad"
++        text: "-"
++    "*-pad":
++        outline: "pad"
++        text: "*"
++    "%-pad":
++        outline: "pad"
++        text: "%"
++    "=-pad":
++        outline: "pad-low"
++        text: "="
++    show_numbers-pad:
++        action:
++            set_view: "numbers"
++        outline: "pad-low"
++        label: "!?#"
++    # Held, it opens the menu of the settings, as the comma does
++    comma-slash:
+         outline: "large"
+         text: "/"
+-    ":-large":
+-        outline: "large"
+-        text: ":"
+\ No newline at end of file
+diff --git a/data/keyboards/url/us_wide.yaml b/data/keyboards/url/us_wide.yaml
+index 40f33e6..92df32e 100644
+--- a/data/keyboards/url/us_wide.yaml
++++ b/data/keyboards/url/us_wide.yaml
+@@ -1,34 +1,55 @@
++# SPDX-License-Identifier: GPL-3.0-or-later
++# Made by tools/gen-fields.py from us_wide.yaml: change that one.
+ ---
+ outlines:
+-    default:       { width: 53.76, height: 42 }
+-    change-view:   { width: 77.52, height: 42 }
+-    change-view-2: { width: 94.08, height: 42 }
+-    large:         { width: 64.76, height: 42 }
+-    spaceline:     { width: 157,   height: 42 }
+-    special:       { width: 64.76, height: 42 }
+-    special-2:     { width: 94.08, height: 42 }
++    default:       { width: 53.76,  height: 42 }
++    change-view:   { width: 80.64,  height: 42 }
++    change-view-2: { width: 94.08,  height: 42 }
++    large:         { width: 53.76,  height: 42 }
++    spaceline:     { width: 241.92, height: 42 }
++    special:       { width: 53.76,  height: 42 }
++    special-2:     { width: 80.64,  height: 42 }
++    special-3:     { width: 94.08,  height: 42 }
++    mic:           { width: 161.28, height: 32 }
++    paste:         { width: 161.28, height: 32 }
++    emoji:         { width: 107.52, height: 32 }
++    hide:          { width: 107.52, height: 32 }
++    spaceline-letters: { width: 268.8, height: 42 }
++    spaceline-symbols: { width: 215.04, height: 42 }
++    pad:           { width: 107.52, height: 42 }
++    pad-low:       { width: 76.8, height: 42 }
+ 
+ views:
+     base:
++        - "Mic Paste Emoji Hide"
+         - "q w e r t y u i o p"
+         - "a s d f g h j k l"
+         - "show_upper z x c v b n m BackSpace"
+-        - "show_numbers preferences space SlashLarge . Return"
++        - "show_numbers comma-slash space-letters . Return-letters"
+     upper:
++        - "Mic Paste Emoji Hide"
+         - "Q W E R T Y U I O P"
+         - "A S D F G H J K L"
+         - "show_upper Z X C V B N M BackSpace"
+-        - "show_numbers preferences space SlashLarge . Return"
++        - "show_numbers comma-slash space-letters . Return-letters"
+     numbers:
++        - "Mic Paste Emoji Hide"
+         - "1 2 3 4 5 6 7 8 9 0"
+-        - "@ # $ % & - _ + ( )"
+-        - "show_symbols , \" ' : ; ! ? BackSpace"
+-        - "show_letters preferences space SlashLarge . Return"
++        - "@ # $ _ & - + ( ) /"
++        - "show_symbols * \" ' : ; ! ? BackSpace"
++        - "show_letters comma show_numpad space-symbols . Return-letters"
+     symbols:
+-        - "~ ` | · √ π τ ÷ × ¶"
+-        - "© ® £ € ¥ ^ ° * { }"
+-        - "show_numbers_from_symbols \\ / < > = [ ] BackSpace"
+-        - "show_letters preferences space SlashLarge . Return"
++        - "Mic Paste Emoji Hide"
++        - "~ ` | • √ π ÷ × § Δ"
++        - "£ ¢ € ¥ ^ ° = { } \\"
++        - "show_numbers_from_symbols % © ® ™ ✓ [ ] BackSpace"
++        - "show_letters <-large show_numpad space-symbols >-large Return-letters"
++    numpad:
++        - "Mic Paste Emoji Hide"
++        - "+-pad 1-pad 2-pad 3-pad %-pad"
++        - "--pad 4-pad 5-pad 6-pad space-pad"
++        - "*-pad 7-pad 8-pad 9-pad BackSpace-pad"
++        - "show_letters-pad comma-pad show_numbers-pad 0-pad =-pad .-pad Return-pad"
+ 
+ buttons:
+     show_upper:
+@@ -42,39 +63,152 @@ buttons:
+         outline: "special-2"
+         icon: "edit-clear-symbolic"
+         action: "erase"
+-    preferences:
+-        action: "show_prefs"
+-        outline: "special"
+-        icon: "keyboard-mode-symbolic"
+     show_numbers:
+         action:
+             set_view: "numbers"
+-        outline: "change-view-2"
+-        label: "123"
++        outline: "change-view"
++        label: "?123"
+     show_numbers_from_symbols:
+         action:
+             set_view: "numbers"
+         outline: "change-view"
+-        label: "123"
++        label: "?123"
+     show_letters:
+         action:
+             set_view: "base"
+-        outline: "change-view-2"
++        outline: "change-view"
+         label: "ABC"
+     show_symbols:
+         action:
+             set_view: "symbols"
+         outline: "change-view"
+-        label: "*/="
++        label: "=\\<"
+     .:
+         outline: "large"
+-    SlashLarge:
+-        outline: "large"
+-        text: "/"
+     space:
+         outline: "spaceline"
+         text: " "
+     Return:
+-        outline: "special-2"
++        outline: "special-3"
+         icon: "key-enter"
+         keysym: "Return"
++    # The action row (hypr/phone.lua binds the keysyms)
++    Mic:
++        outline: "mic"
++        keysym: "XF86Dictate"
++        label: "󰍬 Mic"
++    Paste:
++        outline: "paste"
++        keysym: "XF86Paste"
++        label: "󰆒 Paste"
++    Emoji:
++        outline: "emoji"
++        keysym: "XF86EmojiPicker"
++        label: "󰞅 Emoji"
++    Hide:
++        outline: "hide"
++        keysym: "XF86Keyboard"
++        label: "󰌏 Hide"
++    # The comma, held, opens the menu of the settings
++    comma:
++        outline: "large"
++        text: ","
++    space-symbols:
++        outline: "spaceline-symbols"
++        text: " "
++    space-letters:
++        outline: "spaceline-letters"
++        text: " "
++    Return-letters:
++        outline: "change-view"
++        icon: "key-enter"
++        keysym: "Return"
++    show_numpad:
++        action:
++            set_view: "numpad"
++        outline: "large"
++        label: "1234"
++    # The number pad
++    1-pad:
++        outline: "pad"
++        text: "1"
++    2-pad:
++        outline: "pad"
++        text: "2"
++    3-pad:
++        outline: "pad"
++        text: "3"
++    4-pad:
++        outline: "pad"
++        text: "4"
++    5-pad:
++        outline: "pad"
++        text: "5"
++    6-pad:
++        outline: "pad"
++        text: "6"
++    7-pad:
++        outline: "pad"
++        text: "7"
++    8-pad:
++        outline: "pad"
++        text: "8"
++    9-pad:
++        outline: "pad"
++        text: "9"
++    0-pad:
++        outline: "pad-low"
++        text: "0"
++    comma-pad:
++        outline: "pad-low"
++        text: ","
++    .-pad:
++        outline: "pad-low"
++        text: "."
++    space-pad:
++        outline: "pad"
++        text: " "
++        label: "space"
++    BackSpace-pad:
++        outline: "pad"
++        icon: "edit-clear-symbolic"
++        action: "erase"
++    Return-pad:
++        outline: "pad-low"
++        icon: "key-enter"
++        keysym: "Return"
++    show_letters-pad:
++        action:
++            set_view: "base"
++        outline: "pad-low"
++        label: "ABC"
++    "<-large":
++        outline: "large"
++        text: "<"
++    ">-large":
++        outline: "large"
++        text: ">"
++    "+-pad":
++        outline: "pad"
++        text: "+"
++    "--pad":
++        outline: "pad"
++        text: "-"
++    "*-pad":
++        outline: "pad"
++        text: "*"
++    "%-pad":
++        outline: "pad"
++        text: "%"
++    "=-pad":
++        outline: "pad-low"
++        text: "="
++    show_numbers-pad:
++        action:
++            set_view: "numbers"
++        outline: "pad-low"
++        label: "!?#"
++    # Held, it opens the menu of the settings, as the comma does
++    comma-slash:
++        outline: "large"
++        text: "/"
+diff --git a/src/comma_menu.rs b/src/comma_menu.rs
+index 107bcc7..0413f3a 100644
+--- a/src/comma_menu.rs
++++ b/src/comma_menu.rs
+@@ -21,6 +21,10 @@ use crate::submission::Submission;
+ 
+ const HOLD_MS: u64 = 420;
+ 
++/// The keys of data/keyboards that open it: the comma, and what stands in its
++/// place for a web or an e-mail address
++pub fn opens_menu(key: &[u8]) -> bool { matches!(key, b"comma" | b"comma-pad" | b"comma-slash" | b"comma-at") }
++
+ /// The comma key while it is down
+ pub struct HeldComma {
+     pub key: KeyStateId,
+diff --git a/src/data/loading.rs b/src/data/loading.rs
+index e7faf45..3932119 100644
+--- a/src/data/loading.rs
++++ b/src/data/loading.rs
+@@ -215,10 +215,15 @@ fn load_layout_data(source: DataSource, number_row: bool)
+ /// Where omamobile-shell keeps the keyboards it links into the owner's folder
+ const SHELL_KEYBOARDS: &str = "/usr/share/omamobile/squeekboard/keyboards";
+ 
+-/// The shell's own file for the English keyboard (or a link to it): ours, built
++/// The shell's own file for an English keyboard (or a link to it): ours, built
+ /// in, is the newer one. A file the owner wrote stays the first choice.
+ fn is_the_shells_english(file: &std::path::Path) -> bool {
+-    file.canonicalize().map(|f| ["us.yaml", "us_wide.yaml"].iter().any(|n| f == std::path::Path::new(SHELL_KEYBOARDS).join(n))).unwrap_or(false)
++    file.canonicalize().map(|f| is_replaced(&f)).unwrap_or(false)
++}
++
++fn is_replaced(file: &std::path::Path) -> bool {
++    let name = match file.strip_prefix(SHELL_KEYBOARDS) { Ok(n) => n, Err(_) => return false };
++    ["", "url", "email", "terminal"].iter().any(|d| ["us.yaml", "us_wide.yaml"].iter().any(|n| name == std::path::Path::new(d).join(n)))
+ }
+ 
+ fn load_layout_data_with_fallback(
+@@ -332,6 +337,14 @@ mod tests {
+     }
+ 
+     /// If layout contains a "+", it should reach for what's in front of it too.
++    #[test]
++    fn the_shells_english_is_passed_over() {
++        let shell = |n: &str| std::path::Path::new(SHELL_KEYBOARDS).join(n);
++        for n in ["us.yaml", "us_wide.yaml", "url/us.yaml", "email/us_wide.yaml", "terminal/us.yaml", "terminal/us_wide.yaml"] { assert!(is_replaced(&shell(n)), "{}", n); }
++        for n in ["de.yaml", "terminal/de.yaml", "number/us.yaml", "pin/us.yaml", "us+dvorak.yaml"] { assert!(!is_replaced(&shell(n)), "{}", n); }
++        assert!(!is_replaced(std::path::Path::new("/home/me/.local/share/squeekboard/keyboards/url/us.yaml")), "the owner's own file");
++    }
++
+     #[test]
+     fn test_preferences_order_base() {
+         let sources = iter_layout_sources("nb+aliens", ArrangementKind::Base, ContentPurpose::Normal, None, None);
+diff --git a/src/data/parsing.rs b/src/data/parsing.rs
+index 39683d3..a699d43 100644
+--- a/src/data/parsing.rs
++++ b/src/data/parsing.rs
+@@ -618,13 +618,15 @@ mod tests {
+     /// Key by key as on Android; all rows as wide as the keyboard
+     #[test]
+     fn the_pages_of_the_english_keyboard() {
+-        for name in ["us", "us_wide"] {
++        for (name, sign, top) in [("us", ",", 1), ("us_wide", ",", 1), ("url/us", "/", 1), ("url/us_wide", "/", 1), ("email/us", "@", 1), ("email/us_wide", "@", 1), ("terminal/us", ",", 2), ("terminal/us_wide", ",", 2)] {
+             let l = Layout::from_resource(name).unwrap();
+-            let shown = |view: &str| l.views[view][1..].iter().map(|row| row.split_ascii_whitespace().map(|b| {
++            let shown = |view: &str| l.views[view][top..].iter().map(|row| row.split_ascii_whitespace().map(|b| {
+                 let m = l.buttons.get(b);
+                 m.and_then(|m| m.label.clone().or(m.text.clone()).or(m.icon.clone())).unwrap_or(b.to_string())
+             }).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>();
+             let (back, enter) = ("edit-clear-symbolic", "key-enter");
++            // the bottom row is the same in every field
++            for view in ["base", "upper"] { assert_eq!(shown(view).last().unwrap(), &format!("?123 {}   . {}", sign, enter), "{}", name); }
+             assert_eq!(shown("numbers"), ["1 2 3 4 5 6 7 8 9 0".to_string(), "@ # $ _ & - + ( ) /".into(),
+                 format!("=\\< * \" ' : ; ! ? {}", back), format!("ABC , 1234   . {}", enter)]);
+             assert_eq!(shown("symbols"), ["~ ` | \u{2022} \u{221a} \u{3c0} \u{f7} \u{d7} \u{a7} \u{394}".to_string(), "\u{a3} \u{a2} \u{20ac} \u{a5} ^ \u{b0} = { } \\".into(),
+@@ -636,7 +638,7 @@ mod tests {
+                 }).sum()).collect();
+                 let most = widths.iter().cloned().fold(0.0, f64::max);
+                 // (the letters' second row has nine keys)
+-                assert!(widths.iter().filter(|w| (most - **w).abs() > 0.1).count() <= if view == "base" || view == "upper" { 1 } else { 0 }, "{} {} {:?}", name, view, widths);
++                assert!(widths.iter().filter(|w| (most - **w).abs() > 0.1).count() <= if top == 1 && (view == "base" || view == "upper") { 1 } else { 0 }, "{} {} {:?}", name, view, widths);
+             }
+             l.build(ProblemPanic).0.unwrap();
+         }
+diff --git a/src/drawing.rs b/src/drawing.rs
+index 0779996..d81eeaa 100644
+--- a/src/drawing.rs
++++ b/src/drawing.rs
+@@ -332,7 +332,7 @@ fn render_button_at_position(
+     let hint = match &button.action {
+         Action::Submit { text: Some(t), .. } if corner && hints_wanted() => t.to_str().ok()
+             // (held, the comma opens a menu)
+-            .and_then(|t| if t == "," { Some("\u{2699}\u{fe0e}") } else if t == "." { Some("?") } else { crate::submission::symbol_when_held(t) })
++            .and_then(|t| if t == "," || crate::comma_menu::opens_menu(button.name.to_bytes()) { Some("\u{2699}\u{fe0e}") } else if t == "." { Some("?") } else { crate::submission::symbol_when_held(t) })
+             .and_then(|h| std::ffi::CString::new(h).ok()),
+         _ => None,
+     };
+diff --git a/src/layout.rs b/src/layout.rs
+index 6350ae9..926352c 100644
+--- a/src/layout.rs
++++ b/src/layout.rs
+@@ -1395,6 +1395,7 @@ mod seat {
+     ) {
+         let button = shape.get_button(button_pos).unwrap();
+         let action = button.action.clone();
++        submission.menu_key = crate::comma_menu::opens_menu(button.name.to_bytes());
+         match action {
+             Action::Submit {
+                 text: Some(text),
+diff --git a/src/submission.rs b/src/submission.rs
+index 14fab86..2edc3c0 100644
+--- a/src/submission.rs
++++ b/src/submission.rs
+@@ -385,6 +385,8 @@ pub struct Submission {
+     /// The comma key is down: a tap, or a hold that opens the menu
+     pub comma: Option<crate::comma_menu::HeldComma>,
+     comma_presses: u32,
++    /// The next press is of a key that opens the menu when it is held
++    pub menu_key: bool,
+     /// A letter held long enough: what it can become
+     choices: Option<Choices>,
+     /// The text copied last
+@@ -990,6 +992,7 @@ impl Submission {
+             held_letter: None,
+             comma: None,
+             comma_presses: 0,
++            menu_key: false,
+             choices: None,
+             clip: Default::default(),
+             swaps_letter: false,
+@@ -1772,6 +1775,7 @@ impl Submission {
+         time: Timestamp,
+     ) {
+         crate::comma_menu::hide();
++        let menu = std::mem::take(&mut self.menu_key);
+         // its turn was before this key
+         // another key while the signs of the full stop are open: the one under the finger
+         if self.choices.as_ref().map(|c| c.letter == ".").unwrap_or(false) {
+@@ -1779,7 +1783,7 @@ impl Submission {
+         }
+         self.type_comma(time);
+         if let SubmitData::Text(t) = &data {
+-            let waits = match t.as_bytes() { b"," => !self.is_secret_field(), b"." => self.holds_symbols(), _ => false };
++            let waits = match t.as_bytes() { b"." => self.holds_symbols(), t => (menu || t == b",") && !self.is_secret_field() };
+             if waits && self.modifiers_active.is_empty() {
+                 self.comma_presses = self.comma_presses.wrapping_add(1);
+                 self.comma = Some(crate::comma_menu::HeldComma { key: key_id, text: (*t).clone(), keycodes: keycodes.clone(), field: self.field(), press: self.comma_presses, watched: false, held: false });
+diff --git a/tools/gen-fields.py b/tools/gen-fields.py
+new file mode 100644
+index 0000000..754726f
+--- /dev/null
++++ b/tools/gen-fields.py
+@@ -0,0 +1,63 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: GPL-3.0-or-later
++"""Writes the English keyboards for web addresses, e-mail addresses and terminals from data/keyboards/us.yaml and us_wide.yaml.
++
++The keys are where they are everywhere else. Only the comma's place differs: "/" for a web address, "@" for an e-mail address
++(held, both open the menu as the comma does; the comma is on ?123). A terminal has a row with Esc, Tab, Ctrl, Alt, | ~ / and
++the arrows on top, and what the other keyboards have no room for behind shift. Run it after a change of us.yaml:
++    tools/gen-fields.py          writes the files        tools/gen-fields.py --check      1 if one of them is old
++"""
++import os, re, sys
++D = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data/keyboards")
++HEAD = "# SPDX-License-Identifier: GPL-3.0-or-later\n# Made by tools/gen-fields.py from %s: change that one.\n---\n"
++LOW = '- "show_numbers comma space-letters . Return-letters"'
++
++def body(name): s = open(os.path.join(D, name)).read(); return s[s.index("---\n") + 4:].rstrip("\n") + "\n"
++
++def address(s, key, sign):
++    assert s.count(LOW) == 2
++    return s.replace(LOW, LOW.replace("comma", key)) + '    # Held, it opens the menu of the settings, as the comma does\n    %s:\n        outline: "large"\n        text: "%s"\n' % (key, sign)
++
++def terminal(s, wide):
++    ratio, row, bar = (1.15, 26, 30) if wide else (404.1 / 356.57, 32, 36)
++    head, rest = s.split("views:\n"); views, buttons = rest.split("buttons:\n")
++    def scale(m):
++        name, w, h = m[1], float(m[2]) * ratio, bar if m[1] in ("mic", "paste", "emoji", "hide") else m[3]
++        return "    %-20s { width: %.3f, height: %s }" % (name + ":", w, h)
++    head = re.sub(r"(?m)^    ([\w-]+):\s*\{ width: ([\d.]+),\s*height: (\d+) \}", scale, head).rstrip("\n") + "\n"
++    full = 10 * float(re.search(r"default:\s*\{ width: ([\d.]+)", head)[1])
++    size = lambda name, share, h: "    %-20s { width: %.3f, height: %s }\n" % (name + ":", full * share, h)
++    key = 42 if wide else 52
++    head += (size("term-key", 5 / 48, row) + size("term-narrow", 1 / 12, row) + size("small-row", (1 - 20 / 48) / 6, row) + size("action", 1 / 6, key) + size("halfwidth", 1 / 20, key))
++    extra = '        - "Esc-small Tab-small Ctrl Alt |-small ~-small /-small ← ↑ ↓ →"\n'
++    more = '        - "Esc-small Tab-small Ctrl Alt Shift show_actions PageUp PageDown Home End"\n'
++    out = ""
++    for part in re.split(r"(?m)^(?=    \w+:\n)", views.rstrip("\n") + "\n"):
++        if not part: continue
++        lines = part.splitlines(True); out += "".join(lines[:2]) + (more if lines[0].strip() == "upper:" else extra) + "".join(lines[2:])
++    out = out.replace('"a s d f g h j k l"', '".-thin a s d f g h j k l --thin"').replace('"A S D F G H J K L"', '"/-thin A S D F G H J K L |-thin"')
++    out += ('    actions:\n        - "Mic Paste Emoji Hide"\n' + more.replace("show_actions", "Ins-small") + '        - "F1 F2 F3 F4 F5 F6"\n        - "F7 F8 F9 F10 F11 F12"\n'
++            '        - "Esc Tab Pause Insert Up Del"\n        - "show_letters_actions Menu Break Left Down Right"\n\n')
++    def b(name, outline, **more):
++        q = lambda v: '"%s"' % v.replace("\\", "\\\\")
++        return "    %s:\n        outline: \"%s\"\n" % (q(name), outline) + "".join("        %s: %s\n" % (k, q(v)) for k, v in more.items())
++    keys = "    # The terminal's own keys\n" + "".join(b("F%d" % i, "action", keysym="F%d" % i) for i in range(1, 13))
++    keys += b("Esc", "action", keysym="Escape") + b("Esc-small", "term-key", keysym="Escape", label="Esc") + b("Tab", "action", keysym="Tab") + b("Tab-small", "term-key", keysym="Tab", label="Tab")
++    keys += b("Del", "action", keysym="Delete") + "".join(b(k, "action", keysym=k) for k in ("Insert", "Menu", "Pause", "Break"))
++    keys += b("Ins-small", "small-row", keysym="Insert", label="Ins") + b("Home", "small-row", keysym="Home") + b("End", "small-row", keysym="End")
++    keys += b("PageUp", "small-row", keysym="Page_Up", label="Pg↑") + b("PageDown", "small-row", keysym="Page_Down", label="Pg↓")
++    for sign, sym in (("←", "Left"), ("↑", "Up"), ("↓", "Down"), ("→", "Right")): keys += b(sign, "term-narrow", keysym=sym) + b(sym, "action", keysym=sym, label=sign)
++    keys += b("Ctrl", "term-key", modifier="Control", label="Ctrl") + b("Alt", "term-key", modifier="Alt", label="Alt") + b("Shift", "small-row", modifier="Shift", label="Shift")
++    keys += "".join(b(c + "-thin", "halfwidth", text=c) for c in "-/|.") + "".join(b(c + "-small", "term-narrow", text=c) for c in "|~/")
++    view = '    %s:\n        action:\n            set_view: "%s"\n        outline: "%s"\n        label: "%s"\n'
++    keys += view % ("show_actions", "actions", "small-row", ">_") + view % ("show_letters_actions", "base", "action", "ABC")
++    return head + "\nviews:\n" + out + "buttons:\n" + buttons + keys
++
++old = 0
++for w in ("", "_wide"):
++    s = body("us%s.yaml" % w)
++    for field, text in (("url", address(s, "comma-slash", "/")), ("email", address(s, "comma-at", "@")), ("terminal", terminal(s, bool(w)))):
++        f = os.path.join(D, field, "us%s.yaml" % w); text = HEAD % ("us%s.yaml" % w) + text
++        if "--check" in sys.argv: old |= open(f).read() != text
++        else: open(f, "w").write(text)
++sys.exit(old)
