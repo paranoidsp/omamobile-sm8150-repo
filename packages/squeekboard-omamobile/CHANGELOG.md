@@ -1,8 +1,8 @@
 # Changelog: squeekboard-omamobile
 
-## 1.43.1-32
+## 1.43.1-33
 
-- "i" becomes "I" more reliably: before Enter, after words like "do" and "than" also before a full stop, and on slow web pages. In the browser it is underlined until the next key. "i.e." stays as it is.
+- In apps, a lone "i" also becomes "I" before Enter, and before a full stop after words like "do" and "than". "i.e." stays as it is. Web pages are as before: there an "i" before Enter or a full stop stays small.
 - Settings > System > Keyboard > Version and changes shows which keyboard is on the phone and what each version changed (with omamobile-settings 0.2.0-59).
 
 ## 1.43.1-31
