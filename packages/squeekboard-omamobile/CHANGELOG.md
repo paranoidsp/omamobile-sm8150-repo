@@ -1,6 +1,11 @@
 # Changelog: squeekboard-omamobile
 
-## 1.43.1-27 (unreleased)
+## 1.43.1-28 (unreleased)
+
+- After two fingers had touched the keyboard and an app together, a letter could turn into its symbol by itself (o became 9). A held letter now becomes its symbol when you lift the finger, never otherwise.
+- Autocorrect leaves about 1,600 more names of people alone, and changes nothing into a rude word.
+
+## 1.43.1-27
 
 - A word above the keys needed two taps, and the key after it was lost, from the moment two fingers had touched the keyboard and an app together until the keyboard was restarted. Every tap now counts where the finger is.
 - A word you swiped or picked above the keys is never changed by the space or full stop after it.

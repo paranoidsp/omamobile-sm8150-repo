@@ -1,0 +1,356 @@
+A finger whose lift got lost turns no letter into its symbol; names of people stay as typed
+
+diff --git a/data/words/extra.txt b/data/words/extra.txt
+index b9302e7..547e308 100644
+--- a/data/words/extra.txt
++++ b/data/words/extra.txt
+@@ -31,3 +31,7 @@ ladka ladki lagta lagti lamba lekin lena liya liye log logon lo maa maaf maafi m
+ naam naya nayi nahi nahin nai namaste namaskar nana nani neeche neend paani pani paas pagal paisa pakka papa papaji pata pati patni pehle pehla phir phirse pyaar pyar pyaara poora pura poori puri raat raha rahe rahi rakho rakhna rasta roz rona
+ saal saab saath sab sabhi sabse sahab sahi samajh samaj samay sapna sar shaadi shadi shabash shaam sham shukriya sirf so sona soja sunna suno suna sun suniye subah tab tabhi tak tayyar tera tere teri theek thik thoda thodi thode tu tujhe tum tumhara tumhare tumhari tumhe tumko
+ udhar umar unka unke unki unko upar uska uske uski usko vaise waise wahan wahi waha wala wale wali waqt yaad yaar yaara yah yaha yahan yahi yeh ye zara zaroor zaroori zindagi zyada
++# chat, names, places and programs that were changed in a review
++bday yass thanx yeet welp tdy broo sumit parth aamir bua behen akka gaon sach padta sakte chakkar shillong dadar quickshell syncthing wireplumber
++# first names, by hand
++aarti abhay abhinav aditi ajit akhil akshay alok aman amar ameya aniket anirudh anuj anusha aparna arnav arvind ashok ashwin ashwini atul avinash ayush bhavana bhavesh bhavna chaitanya chetan darshan deepa devansh dhruv dilip dipika disha farhan girish govind gurpreet harish harpreet hemant hitesh imran isha ishita jayesh kailash kamal kapil kartik ketan lalit latha lokesh mahesh mandar mansi mithun mohit mukul nagesh narendra neeraj nilesh niraj nitin nitish omkar pallavi parul pawan payal piyush poonam prachi prafulla prajwal pramod prashant prateek pratik praveen prerna puneet radhika raghav raghu rajat rajiv ramya ranjit renu richa rishabh ritika ronak rucha ruchi rupa rupali sahil sameer sampath sanjana sanket saurabh savita seema shailesh shalini sharad shilpa shivam shobha shraddha shreyas shubham shweta siddharth siddhesh smita snehal sonal sonali srikanth sudhir sujata sujay sumeet supriya surabhi suraj surbhi sushant sushil sushma swathi tanmay tanvi tejas tushara uday ujjwal umesh vaibhav vandana vani varsha varsh vasant vedant venkat vidhi vijaya vineet vinod vipin viraj vishwas yamini yogesh yuvraj zoya reddy garg nath rai das datta dutt ghose hari madan sood lal
+diff --git a/data/words/people.txt b/data/words/people.txt
+new file mode 100644
+index 0000000..bfdcf25
+--- /dev/null
++++ b/data/words/people.txt
+@@ -0,0 +1,74 @@
++# names of people in India, from Wikidata (CC0): surnames of 3 or more citizens, first names in Indian languages
++aabha aafi aanti aban abdullah abhihita abhilasha abhyudita abir aboni achala achanta acharya adani adharanand adhikari adhora adil adita ador
++adrika advani afiyat afrin afsan agarwal agashe agnihotri agrawal ahalya ahanaf ahil ahila ahilya ahluwalia ahona ahuja aiman aindrila akanksha
++akayed akhtar akib akira akkineni aklima akota akriti akula alankrita alif alka almeida alpona alvares amarnath amba ambani ambedkar ambia
++ambika amena amita amol amritpal amritraj anaf anam anamika anand anandi angshu anisul anjan anjana anjuma ankhi ankita ankur ansari
++antu anupama anuradha anvita aorin aparajita apoorva aporupa apte aqib aradhana archana argena arial aritra arjana arju arora arubita arun
++aruna arunakya arunima arunita arushi arya aryaa asfi asfia asha ashek ashif ashik ashir ashrita aslam atika avani avantika aviraj
++avraal awasthi awtar ayma ayon azad azimir aziz azmi azmir babbar bably bachchan bagga bahidar bahl bahuguna bai bajoria bajpai
++bajwa bakshi balaji balakrishnan bandopadhyay bandyopadhyay banerjee banerji banita bansal barde barik barla baroon barua baruah basak basheer baskey basu
++basumatary batra bawa bayezid bedena bedi behera behl bezawada bhaduri bhagat bhagirathi bhagwant bhagwat bhagwati bhalla bhamidipati bhan bhandari bhanubhakta
++bharadwaj bharati bhardwaj bhargava bharti bhasin bhat bhateja bhatia bhatnagar bhatt bhattacharjee bhattacharya bhattacharyya bhavani bhide bhonsle bhosale bhowmick bhushan
++bibha bidipta bijlani bimala bina bindiya bindra bindu bipal birendra birla bishal bisht biswadep biswal biswaroop biswas bithi biva bokul
++bonna borah borges borhan borkar bosir brierley bristy bubly buddhadeb chadha chadni chahal chakrabarti chakrabarty chakraborty chakravarthi chakravarthy chakravarti chakravarty
++chamily chanchal chandrakar chandran chandrika charu chatterjee chattopadhyay chaturvedi chaudhary chaudhry chaudhuri chauhan chaurasia chavan chawla chetram chhabra chhaya chheda
++chibber chiranjiv chitra chitralekha chitrangada choubey choudhary choudhury chowdhary chowdhry chowdhury coutinho daggubati daksha dalal dasari dasgupta dastur dayal debendranath
++debnath deepali deepika deepti dehlavi deka delira deo deodhar deol desai deshmukh deshpande dev devaki devangi devgan devika devlina devulapalli
++dham dhansiri dhar dharitri dharni dhatri dhawan dhillon dipangshu dipta dixit dolilur doshi drishti dsouza dubey dulu durvesh dutta dwijen
++dwivedi ebadot effath ekabali ekta elora elvi emruj epon esika esu fadnavis fahim faiaz faiha fainza fairoja fairooj fairooja fairoz
++faizana faizullah fakhar faleiro fameesha faraaz fardin farha farhana farhat faria fariha farishta farjana ferdousi fereydun fernandes ferooja feroza ferreira
++firki forid fozia fuhat fulla fulsana gadgil gadhvi gaekwad gaharwar gaikwad galib ganga gangopadhyay ganguli ganguly gaur gaurangi gauri gaurishankar
++gautam gautami gayatri gayika geeta geetanjali geetha ghai ghatak ghattamaneni ghosh ghoshal giri girija gita gitanjali gitika godbole goel goenka
++gogoi gogte gohil gokhale gomango gomes gonsalves gopal goparaju gopinath gorakhpuri goswami goud gounder govindarajan govindrao gowda goyal gracias grewal
++guha guhathakurta gujral gulati gummadi gunjan gurjeet haasan habeebah habib habiba habibur hafi hajra halder hansda haokip hardik haridas haridhan
++harjinder harjit harshaali harshita hasan hasanatul hashmi hassan hazarika hegde hembram henu heya himadhry himel himu himul horini hosnara hossain
++hridi hridoy humayun hussain ibrahim idhika ifa ifroza ifty ila imroz imtu inam inami indira indradeep indrani ipshita iqram irani
++isbat ishra ismaya ismot issar iyengar iyer jabin jadhav jaffrey jagadamba jagmeet jagrati jagriti jagvir jahid jahnavi jain jaiswal jakiul
++jalaj jalal jalaliddin jalota janaki jangid jani jarif jarifa jarin jashim jassa jatin jawahar jawale jaya jayani jayanti jayed jaysankar
++jeba jerin jha jibon jindal jisha joglekar jonaki joshi jubayer jubayra juhi junejo jyoti jyotsna kabila kabir kabita kaiyum kajal
++kak kakati kakkar kala kalpana kalvakuntla kamakshi kamalini kamana kamat kamath kamayani kamble kamini kamiya kamra kamrul kanchan kanchana kanjilal
++kanungo kanwar kapadia kapali kapoor kapur karishma karmarkar karnad karnail kashfia kashyap kataria kaul kaumudi kaur kaushik kaveri kavita kawsar
++kebria kesar ketaki khalek khandekar khanna khanolkar khare kharkongor khatri kher khorshed khotriya khurana kibria kishore kishori kisku kochhar kohli
++kolpona komal komol komola kona konika konit konok konoka kotecha kothari kotwal koyal kripa krishnamoni krishnamurthy krishnan kriti kshama kuhuk
++kulkarni kulsum kumar kumari kumawat kumud kumudini kundu kurian kurup kushwaha labh labonno lahiri laily lajmi lakshmiprasad laky lalima lalita
++lall lamhul lata latif laxman laxmi lekshmi lenka likhon limon luipa lutfor luthra madabhushi madhav madhavan madhavi madhavika madhok madhu
++madhukar madhur madhuri madhurya mahadevan mahajan maham mahamaya mahapatra mahato mahboob mahera maheshwari mahfuja mahfuza mahfuzur mahidul mahin mahmuda mahnoor
++mahtab mahtim mahtir mainak maithili maithri maitreyi maitri majedul majlish majumdar mala malakar malati malhotra malik malika malini malipeddi malladi
++mallick mallik mallika mamata mamta manavi mandakini mandal mandi manik manisha manjari manju manjul manjunath mannan manohar manorama manoshi maran
++marandi marathe marri mascarenhas mashroof mashud mathai mathur mayuan mayuri mazar mazumdar medha meena meenakshi megana meghali meghna mehedi meherun
++mehmet mehra mehrotra mehta menaka mendes mendonca menezes menon minar mishra misme misra mittal mizan moaz modhu mohandas mohanty mohapatra
++mohini mokbul momin mondal monira monomoy monowara monsur monteiro morshed moumita moushumi mozeza mridula mukerji mukherjee mukhopadhyay mukidul munda munem
++munim munindra munjal munni murad murali murmu murshed murthy murty murugesan mushfiq mustary muthu mythri nabab nabamita nabir nabira nafesa
++nagar nagpal nagpure nahar nahida naidu naik naina najifa nalini nambiar namrata nanda nandamuri nandi nandini nandita narasimhan narayan narayanan
++narayanaswamy narayani narlikar narmada nasum natarajan navneet navraj nayak nayar nayem nayema nayma nazmun nazmus naznin neelam neelima neesan negi
++nehru nethaka netu nidhi nidra nigam niha nihita nilakshi nilayan nilima nipon nipun nirav nirdosh nirguna nirmala nirupa nirupama nishi
++nishtha nisu nizamul nodia noronha nuha oberoi odora onni oommen orish orni osru ovik oza pachauri padhye padma pakhi palki
++panchal pande pandey pandya panigrahi panigrahy pankaj pannu panse panwar papon parambrata parameswaran parekh parihar parikh parmar parsha parvana parves
++pasricha pathak pathan pathy patil patkar patnaik patra pattnaik patwardhan pavitra pawar pereira phadnis phogat phukan piash pillai pipasa popat
++poran porikhit potdar prabha prabhakar prabhu pradhan prantik prantor prasanna prasen prashmita prasun pratibha pratima preeti preety prem pritom prity
++priyanka pronoy prosenjit proti protik protiva pujari pulak pullela purab purandare purohit puroo pusapati puspendra pyare qadri quadri qureshi rabeya
++rabina rachana rafiaa rafid rafin rafiqullah rafsa rafsan rafsana rafte raghavan raghuvanshi ragib rahat rahena rahima rahman rahmani raima raina
++rajagopalan rajan rajdev raje rajeev rajender rajendra rajendran rajinder rajkumar rajpal rajpoot rajput raju ramachandra ramachandran ramakrishna ramamurthy raman ramani
++ramaswamy rana ranade randhawa ranganathan ranil ranjan ranu rao rasel rashed rashmi rathod ratish raut raveesha ravina ravinder rawal rawat
++raychaudhury raza razzak rebello rehnuma reveka riaz riba ribon riddhi rifty rigen rimon rinju ripa ripon risha rittika rivaba riya
++rizvy rockeya rodrigues rohini rojoni rokina roky romiz roshan roshani rosonara rubayet rudra rudrani ruhila ruma rumki rupsana rushmi rusho
++ruyel sabha sabharwal sabila sachdev sachi sadasivan sadequr sadichha sadrin safayet safik safiul sagar sagat sagir saha saheb sahel sahid
++sahni sahoo sahu saifan saigal saikia saini sajal sajeda sajjad sajon saldanha saleha salim salvi samad samarendra samrat samudrala sandhu
++sankaran santra sanyal sarabhai saraf sarasvati sardesai sarkar sarma sastry satapathy sathe sathyanarayana satinath sattiraju sawan sawant sawhney saxena sayan
++sayma sayra sazia sehgal sehrawat sejuty selvam selvi senapati sentu sequeira sethi shaaba shabab shabnur shachi shafaq shafiqul shahidullah shahina
++shahparan shahrear shahruz shaikh shailaja shakil shakila shakirul shakirullah shamim shamimul shamsuddin shanta shantaram shanu shaqran sharada sharani sharanya sharifa
++sharjeel sharma shastri shatindra shebu sheelam shekhar shenoy sheorin shete sheth shetty shetye shidul shifat shikha shima shimu shinde shipon
++shirkhan shitom shivali shivangi shivani shivdasani shloka shokla shoma shopna shopnil shormila shovon shradhdha shri shrila shriram shrivastava shubankar shubhdeep
++shuchanda shukla shumi shuvra shuvrata shyamoli siddhant siddheswar siddiqi siddique siddiqui sidhu silon simanto simba simla simran singha singhal singhania
++singla sinha sirkazhi sivan soares sohag sohagi sohan sohana sohin sokhi sokina solaiman solanki somanshu somasree somdip somenath somiya somiyo
++somopon soni sonju sorol soumi soumya soumyadeb souravi sowjanya sreeraj srijit srinivasan sripada sriraj sristy srivastava subaiya subasana subhash subhasish
++subhomoy subnum subrahmanya subrahmanyan subramaniam subramanian subrina sudesh sudeshna sudha sudiksha sufia suhi sujon sukanta sukumaran sumaiya suman sumana sunam
++sunanda sundar sundaram sundaresan suneel sunerah sunkara supurna suraiya suri suvarna swaminathan swapna swapnil swarna swarup syed synthia tafsir tagore
++tahera tahi tahmeedu tahmeedul taiba taif taijul taiz takshil talwar tamang tamim tammat tamu tandon tandrima tanha tanim tanima tanish
++tanjid tanjida tanjum tanjuma tanushree tanusree tanwar tanzila taqwa taraban tarannuma tashrin tasmit tasnia tasnova tata tausifa tayef tazim teli
++tendulkar tepa tewari thackeray thakar thakkar thakker thakur thapar thilak tilak tithy tiwari toha tohsa tomal tomala toppo torum tothapi
++totini tozammel trambak tripathi tripathy tripuraneni trishna trivedi tudu tuhin tunir tusty tutul tyagi udupa uma unnikrishnan upadhyay upadhyaya upasana
++upoma uppalapati uravi urfi urvashi urvija usmani vaghela vaid vaidehi vaidya vaidyanathan vaishali vakil valluri varghese varma vartika vasudevan vasudha
++vasundhara vaswani veena venkataraman venkatesh vennelakanti venugopal verma vibha vijayalekshmi vikalp vimala vindu vipul vira virmani viswanathan vohra vora vyas
++wadhwa wadia wadkar wagh walia waliul warrier wasia yadav yagnik yamin yesu yusuf zafar zahin zaidi zaima zareen ziaul zilani
++zini zubayer zuhayer zulekha zulhas
+diff --git a/eek/eek-gtk-keyboard.c b/eek/eek-gtk-keyboard.c
+index 469f0f3..1c88ff5 100644
+--- a/eek/eek-gtk-keyboard.c
++++ b/eek/eek-gtk-keyboard.c
+@@ -49,6 +49,10 @@
+ /// More than a finger makes in TRAIL_US (240 events a second)
+ #define TRAIL_POINTS 128
+ 
++/// A key held for a symbol while the next one goes down: long after the symbol
++/// showed up (420 ms), that finger is not there any more
++#define FINGER_GONE_US (1000 * 1000)
++
+ typedef struct _EekGtkKeyboardPrivate
+ {
+     EekRenderer *renderer; // owned, nullable
+@@ -62,6 +66,7 @@ typedef struct _EekGtkKeyboardPrivate
+     Layout *keyboard; // unowned reference; it's kept in server-context
+ 
+     GdkEventSequence *sequence; // unowned reference
++    gint64 sequence_since; // when it came down, monotonic, us
+     LfbEvent *event;
+ 
+     gulong kb_signal;
+@@ -422,8 +427,17 @@ handle_touch_event (GtkWidget     *widget,
+        sequence. */
+     if (event->type == GDK_TOUCH_BEGIN) {
+         drop_swipe(self);
++        // A finger that comes down twice has lifted in between, and the
++        // compositor told somebody else. So has, most likely, one that is
++        // "down" for this long while the next finger types.
++        gint64 now = g_get_monotonic_time ();
++        if (priv->sequence && (priv->sequence == event->sequence
++                || now - priv->sequence_since > FINGER_GONE_US)) {
++            squeek_layout_finger_gone (priv->submission);
++        }
+         release(self, event->time);
+         priv->sequence = event->sequence;
++        priv->sequence_since = now;
+         depress(self, event->x, event->y, event->time);
+         return TRUE;
+     }
+diff --git a/src/autocorrect/engine.rs b/src/autocorrect/engine.rs
+index 09fb795..c01820f 100644
+--- a/src/autocorrect/engine.rs
++++ b/src/autocorrect/engine.rs
+@@ -320,7 +320,7 @@ fn distance_taps(t: &[char], costs: &Costs, c: &[char], max: f32, d: &mut [[f32;
+ /// "ok" -> "oi" on the 7T (2026-12-22, regression osk-autocorrect-ok-to-oi).
+ /// Each was checked against data/words/en.txt and en_US.dic.
+ pub const CHAT_WORDS: &[&str] = &[
+-    "ok", "lol", "omg", "btw", "pls", "plz", "thx", "ty", "np", "idk", "imo", "brb", "tbh", "fyi",
++    "ok", "lol", "omg", "btw", "pls", "plz", "thx", "ty", "np", "idk", "imo", "brb", "tbh", "fyi", "stan",
+     "hmm", "hmmm", "hmmmm", "ohh", "ahh", "aww", "umm", "ugh", "yay", "yep", "yup", "nope", "haha", "hahaha", "hehe",
+ ];
+ 
+@@ -329,6 +329,14 @@ pub const CHAT_WORDS: &[&str] = &[
+ /// Indian names collected by hand. Never corrected, never offered.
+ const SEEN: &str = include_str!("../../data/words/seen.txt");
+ const EXTRA: &str = include_str!("../../data/words/extra.txt");
++const PEOPLE: &str = include_str!("../../data/words/people.txt");
++
++/// Nothing is ever changed into one of these; typed, they stay
++fn rude(word: &str) -> bool {
++    const BEGIN: &[&str] = &["fuck", "motherf", "shit", "bullsh", "bitch", "cunt", "whore", "slut", "nigg", "fagg", "wank", "twat", "asshole", "arsehole", "jackass", "dumbass", "cocksuck", "dickhead", "penis", "vagina", "porn", "blowjob", "handjob", "jizz", "dildo", "pussy", "pussies", "titties", "rapist", "bastard"];
++    const WHOLE: &[&str] = &["ass", "asses", "arse", "arses", "cock", "cocks", "dick", "dicks", "cum", "cums", "tit", "tits", "boob", "boobs", "fag", "fags", "piss", "pissed", "pissing", "prick", "pricks", "rape", "raped", "rapes", "raping", "horny", "anal", "anus", "boner", "retard", "retards", "retarded", "spic", "kike", "dyke", "dykes", "goddamn", "crap", "crappy"];
++    WHOLE.contains(&word) || BEGIN.iter().any(|b| word.starts_with(b))
++}
+ const MISSPELT: &str = include_str!("../../data/words/misspelt.txt");
+ 
+ fn words_in(list: &'static str) -> impl Iterator<Item = &'static str> {
+@@ -657,7 +665,7 @@ impl<'a> Context<'a> {
+ impl Engine {
+     pub fn new(mut lex: Lexicon, speller: Option<Box<dyn Speller>>, personal: Personal) -> Engine {
+         lex.add_british();
+-        Engine { lex, speller, personal, own: Default::default(), fix_contractions: true, fix_i: true, never: words_in(SEEN).chain(words_in(EXTRA)).collect(), seen: { let sure: HashSet<_> = words_in(EXTRA).collect(); words_in(SEEN).filter(|w| !sure.contains(w)).collect() },
++        Engine { lex, speller, personal, own: Default::default(), fix_contractions: true, fix_i: true, never: words_in(SEEN).chain(words_in(EXTRA)).chain(words_in(PEOPLE)).collect(), seen: { let sure: HashSet<_> = words_in(EXTRA).chain(words_in(PEOPLE)).collect(); words_in(SEEN).filter(|w| !sure.contains(w)).collect() },
+                  misspelt: MISSPELT.lines().filter(|l| !l.starts_with('#')).filter_map(|l| l.split_once(' ')).collect(), cand_cache: RefCell::new(HashMap::new()), last_search: RefCell::new(None),
+                  pairs: Pairs::default(), habits: Habits::default(), thumb: Default::default(), after_cache: RefCell::new(None), first_letters: Default::default(), weights: Weights::default() }
+     }
+@@ -732,7 +740,7 @@ impl Engine {
+         self.lex.near(&tchars, &costs, max, |e, d| {
+             let m = e.lower.chars().count();
+             // never turn a word into a name ("karvi" -> "Kari")
+-            if m + 2 < n || m > n + 2 || e.written.is_some() || *e.lower == *lower { return; }
++            if m + 2 < n || m > n + 2 || e.written.is_some() || *e.lower == *lower || rude(&e.lower) { return; }
+             near.push((e, d, w.edit * d - w.common * (e.freq as f32 / self.lex.sum).ln()));
+         });
+         // (No hunspell suggestions: they took 100-170 ms a key on a laptop for
+@@ -869,7 +877,7 @@ impl Engine {
+         if contractions::is_first_person(&lower) { return self.first_person(word, ctx); }
+         // known only in another case: "i" -> "I", "monday" -> "Monday"
+         if let Some((rank, e)) = self.lex.get_ranked(&lower) {
+-            if e.written.is_some() && word == lower && rank < CASE_FIX_RANK
++            if e.written.is_some() && word == lower && rank < CASE_FIX_RANK && !CHAT_WORDS.contains(&word)
+                 && !self.personal.contains(&lower) {
+                 return Some(e.display().to_string());
+             }
+@@ -917,6 +925,7 @@ impl Engine {
+                 if j >= lower.len() { continue; }
+                 let (a, b) = (&lower[..i], &lower[j..]);
+                 if (a.len() == 1 && !matches!(a, "a" | "i")) || (b.len() == 1 && !matches!(b, "a" | "i")) { continue; }
++                if rude(a) || rude(b) { continue; }
+                 let ((ra, ea), (rb, eb)) = match (self.lex.get_ranked(a), self.lex.get_ranked(b)) { (Some(a), Some(b)) => (a, b), _ => continue };
+                 if ra.max(rb) >= if seen { 500 } else { COMMON } { continue; }
+                 let share = eb.freq as f32 / self.lex.sum;
+@@ -1095,6 +1104,23 @@ pub mod tests {
+         assert_eq!(after("a rigt is no rigt but a "), None);
+     }
+ 
++    #[test]
++    fn names_stay_and_nothing_turns_rude() {
++        let mut lex = Lexicon::parse(include_str!("../../data/words/en.txt"));
++        lex.add_rarer(include_str!("../../data/words/more.txt"));
++        let e = Engine::new(lex, None, Personal::load(None));
++        let ctx = |w| Context { prev: Some("the".into()), ..Context::bare(w) };
++        for w in "bday yass thanx yeet stan welp tdy broo sumit parth aamir bua behen akka gaon sach padta sakte chakkar shillong dadar quickshell syncthing wireplumber reddy garg mishra chatterjee".split(' ') {
++            assert_eq!(e.correction(w, &ctx(w)), None, "{}", w);
++        }
++        for w in "shti shjt fuxk fcuk bitvh asd dixk cuny shut duck ship".split(' ') {
++            let c = e.correction(w, &ctx(w));
++            assert!(!c.iter().flat_map(|c| c.split(' ')).any(|c| rude(&c.to_lowercase())), "{} -> {:?}", w, c);
++        }
++        for w in ["shit", "fucking", "ass"] { assert_eq!(e.correction(w, &ctx(w)), None); }
++        for w in ["assist", "class", "cocktail", "title", "analysis", "scrape", "grape", "cumin"] { assert!(!rude(w), "{}", w); }
++    }
++
+     #[test]
+     fn a_wrong_key_hit_in_its_middle() {
+         let mut e = Engine::new(Lexicon::parse("the 90000\nwinter 900\nletter 900\ngarden 900\n"), None, Personal::load(None));
+diff --git a/src/drawing.rs b/src/drawing.rs
+index 920f307..0779996 100644
+--- a/src/drawing.rs
++++ b/src/drawing.rs
+@@ -167,7 +167,6 @@ mod c {
+                 }
+                 return;
+             }
+-            let label = submission.symbol_shown().and_then(|s| std::ffi::CString::new(s).ok()).unwrap_or(label);
+             let (at, size) = popup_place(offset, &button.size, width, top);
+             let popup = Button { size, label: Label::Text(label), outline_name: std::ffi::CString::new("popup").unwrap(), ..button.clone() };
+             render_button_at_position(renderer, &cr, at, &popup, keyboard::PressType::Pressed, LockedStyle::Free, false);
+diff --git a/src/layout.h b/src/layout.h
+index a2d682e..ebaa848 100644
+--- a/src/layout.h
++++ b/src/layout.h
+@@ -47,6 +47,7 @@ void squeek_layout_release(struct squeek_layout *layout,
+ void squeek_layout_drop_swipe(struct squeek_layout *layout);
+ /// Is a finger drawing a word?
+ gboolean squeek_layout_is_swiping(struct squeek_layout *layout);
++void squeek_layout_finger_gone(struct submission *submission);
+ /// The theme's accent colour: red, green, blue, 0 to 1
+ void squeek_trail_colour(double rgb[3]);
+ void squeek_layout_release_all_only(struct squeek_layout *layout,
+diff --git a/src/layout.rs b/src/layout.rs
+index 63e2b21..6350ae9 100644
+--- a/src/layout.rs
++++ b/src/layout.rs
+@@ -292,6 +292,13 @@ pub mod c {
+             layout.state.erase = None;
+         }
+ 
++        /// The next finger is down, and the lift of the one before never came
++        #[no_mangle]
++        pub extern "C"
++        fn squeek_layout_finger_gone(submission: CSubmission) {
++            submission.clone_ref().borrow_mut().finger_gone();
++        }
++
+         #[no_mangle]
+         pub extern "C"
+         fn squeek_layout_is_swiping(layout: *const Layout) -> glib::ffi::gboolean {
+diff --git a/src/submission.rs b/src/submission.rs
+index 8ab0209..8d8c3fd 100644
+--- a/src/submission.rs
++++ b/src/submission.rs
+@@ -363,8 +363,6 @@ pub struct Submission {
+     /// The comma key is down: a tap, or a hold that opens the menu
+     pub comma: Option<crate::comma_menu::HeldComma>,
+     comma_presses: u32,
+-    /// For the letter above the finger
+-    symbol_shown: Option<&'static str>,
+     /// A letter held long enough: what it can become
+     choices: Option<Choices>,
+     /// The text copied last
+@@ -888,8 +886,6 @@ struct HeldLetter {
+     field: Option<u32>,
+     since: std::time::Instant,
+     watched: bool,
+-    /// False while swiping is on: the letter comes when the finger lifts
+-    typed: bool,
+ }
+ 
+ const HOLD_MS: u128 = 420;
+@@ -958,7 +954,6 @@ impl Submission {
+             held_letter: None,
+             comma: None,
+             comma_presses: 0,
+-            symbol_shown: None,
+             choices: None,
+             clip: Default::default(),
+             swaps_letter: false,
+@@ -1003,6 +998,13 @@ impl Submission {
+     /// The finger lifts: apply_choice() once the letter itself is typed
+     pub fn take_choice(&mut self) -> Option<Choices> { self.choices.take() }
+ 
++    /// The finger on the key is long gone, only nobody told: its letter stays
++    pub fn finger_gone(&mut self) {
++        self.choices = None;
++        self.held_letter = None;
++        self.erasing = None;
++    }
++
+     pub fn apply_choice(&mut self, c: Choices) {
+         if c.letter != "." { self.swap_letter(&c.letter, &c.options[c.at], c.field); return; }
+         // the full stop itself was never typed
+@@ -1025,16 +1027,14 @@ impl Submission {
+     /// A letter key went down that types only when the finger lifts (swiping)
+     pub fn letter_down(&mut self, key: KeyStateId, letter: &str) {
+         self.choices = None;
+-        self.held_letter = self.held(key, letter).map(|h| HeldLetter { typed: false, ..h });
++        self.held_letter = self.held(key, letter);
+     }
+ 
+     fn held(&self, key: KeyStateId, letter: &str) -> Option<HeldLetter> {
+         if symbol_when_held(letter).is_none() || !self.holds_symbols() { return None; }
+-        Some(HeldLetter { key, letter: letter.to_string(), field: self.imservice.as_ref().map(|im| im.activations()), since: std::time::Instant::now(), watched: false, typed: true })
++        Some(HeldLetter { key, letter: letter.to_string(), field: self.imservice.as_ref().map(|im| im.activations()), since: std::time::Instant::now(), watched: false })
+     }
+ 
+-    pub fn symbol_shown(&self) -> Option<&'static str> { self.symbol_shown }
+-
+     /// Is what is typed here not for others to see?
+     pub fn is_secret_field(&self) -> bool {
+         self.imservice.as_ref().map(|im| im.is_active() && is_secret(im.hint(), im.purpose())).unwrap_or(false)
+@@ -1769,7 +1769,6 @@ impl Submission {
+         let erase = matches!(data, SubmitData::Erase);
+         // another key while BackSpace or a letter is down: that one is not held
+         self.erasing = None;
+-        self.symbol_shown = None;
+         self.choices = None;
+         self.sliding = None;
+         // (the finger slid from BackSpace and lifted a moment ago)
+@@ -1891,16 +1890,11 @@ impl Submission {
+     fn letter_held(&mut self) {
+         match &self.held_letter { Some(h) if h.since.elapsed().as_millis() >= HOLD_MS => {}, _ => return };
+         let held = match self.held_letter.take() { Some(h) => h, None => return };
++        // (what it becomes is decided when the finger lifts, also with one
++        // symbol only: a finger whose lift got lost chooses nothing)
+         let options = choices_when_held(&held.letter);
+-        if options.len() > 1 || !held.typed {
+-            self.choices = Some(Choices { letter: held.letter, field: held.field, options, at: 0 });
+-            crate::drawing::redraw_last();
+-            return;
+-        }
+-        if let Some(symbol) = symbol_when_held(&held.letter) {
+-            if self.swap_letter(&held.letter, symbol, held.field) { self.symbol_shown = Some(symbol); }
+-            crate::drawing::redraw_last();
+-        }
++        self.choices = Some(Choices { letter: held.letter, field: held.field, options, at: 0 });
++        crate::drawing::redraw_last();
+     }
+ 
+     /// `with` takes the place of the letter just typed
