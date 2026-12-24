@@ -2,8 +2,12 @@
 
 ## 1.43.1-28 (unreleased)
 
-- After two fingers had touched the keyboard and an app together, a letter could turn into its symbol by itself (o became 9). A held letter now becomes its symbol when you lift the finger, never otherwise.
-- Autocorrect leaves about 1,600 more names of people alone, and changes nothing into a rude word.
+- Held letters give their signs in the same places as Android's keyboard: @ # $ _ & - + ( ) on the second row, * " ' : ; ! ? on the third. The other signs and accents come when you slide.
+- The pages ?123, =\< and 1234 have their keys where Android has them. A sign held there offers its relatives: $ has the rupee, euro, pound, cent and yen. Let go without sliding and it stays as it is.
+- The globe key is gone from these pages. To change the language, hold the comma and open Settings.
+- One Backspace after an "I" no longer keeps every later "i" in that text box small.
+- After two fingers had touched the keyboard and an app together, a letter could turn into its symbol by itself, or a full stop get lost. Fixed.
+- Autocorrect leaves names of people and programs alone, changes nothing into a rude word, and the bar offers more of what may have been meant.
 
 ## 1.43.1-27
 
