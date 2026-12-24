@@ -1,7 +1,9 @@
 # Changelog: squeekboard-omamobile
 
-## 1.43.1-33
+## 1.43.1-34
 
+- Words with a letter left out are corrected far more often: "becuse", "shoud", "adress".
+- The words offered next look at the last two words, not only one, and fit more often.
 - In apps, a lone "i" also becomes "I" before Enter, and before a full stop after words like "do" and "than". "i.e." stays as it is. Web pages are as before: there an "i" before Enter or a full stop stays small.
 - Settings > System > Keyboard > Version and changes shows which keyboard is on the phone and what each version changed (with omamobile-settings 0.2.0-59).
 
