@@ -1,38 +1,31 @@
-# v1.3.0
+# v1.3.1
 
-Status: released. Created 2026-12-24T11:53:08+05:30.
-Reference: op7: saved pacman -Q (pacq-130.txt).
+Status: released. Created 2026-12-24T13:33:02+05:30.
+Reference: op7: saved pacman -Q (pacq-131.txt).
 
 ## What changed
 
-**New**
-
-- **How many watts the phone takes,** at the top of the Battery page: idle, on average and now. Below that by state, with the screen on, off or asleep, and day by day. It is measured at the battery, without the time on the cable, and says so when there isn't enough data yet.
-- **A green sign while an app uses the microphone or a camera,** after the clock, also over fullscreen apps and on the lock screen. Tap it in the bar to see which app.
-- **Say "feedback".** Say it to the voice button on the home screen, and Claude Code opens with your words, ready to send as feedback. In an app the words are typed as always, and a button offers it. Claude Code must be your default agent and signed in; otherwise the words are kept on the phone.
-- **Sleep now:** a tile for quick settings (add it with Edit) and an entry in the menu of the held power key. The phone sleeps until you wake it. Alarms wake it. Calls and texts should too, but we haven't tried that with this button. Chat messages wait until it next wakes: it does so by itself for a moment, at least every 75 minutes. If it can't sleep, it says why. It is there on the OnePlus 7. On the OnePlus 7T it is off, because a sleep can still end in a restart there; Settings > Power & Battery > Sleep now button switches it on.
-
 **Fixed**
 
-- The phone never goes to sleep any more without a clock that wakes it again.
-- What Wi-Fi, mobile data, Bluetooth and sound take from the battery counts again. It was nearly always zero.
-- OnePlus 7T: what the phone takes while awake and idle was counted far too low. New time is counted right.
+- If you say "feedback" and lock the phone while voice input is still listening, Claude Code no longer opens behind the lock. Your words are kept on the phone, and a notice says so.
+- The Battery page's idle number is now really idle. It was up to about twice too high, because moments of use counted as screen off.
 
-**Changed**
+**New**
 
-- Where Sleep now is on, it takes the place of Suspend in the menu of the held power key, because Suspend skips the phone's own checks.
+- Battery page: below the idle number stands how long a full battery lasts, idle and at your average. Each part in the list says whether its number is measured, our estimate or the maker's figure.
 
-**After the update, restart the phone once.**
+**After the update**
+
+The idle number and the spoken feedback fix work at once. The new lines on the Battery page need the shell to start again; a restart of the phone does that too.
 
 If you come from v1.0 or older: the notes of v1.1.0 say how to start the new kernel, r21. Without those steps a restart can still damage files.
 
 **Tested less**
 
-Each change got one look on a OnePlus 7. On the OnePlus 7T nobody has tried them yet.
+Each change got one look on a OnePlus 7.
 
 **Known problems**
 
-- If you say "feedback" and lock the phone while voice input is still listening, Claude Code can open behind the lock. Nothing shows on the lock screen. The next update keeps the words instead.
 - Some apps, for example Files, have no Stop button on the Apps page.
 - **At the start of a call the earpiece can stay silent.** Switch the loudspeaker on once, then off.
 - The other person may hear an echo of themselves.
@@ -55,46 +48,27 @@ Each change got one look on a OnePlus 7. On the OnePlus 7T nobody has tried them
 - Emergency calls have never been tested. **Don't rely on this phone for them.**
 - Not there yet: Bluetooth calls, fingerprint, MMS and group texts.
 
-### Battery stats (omamobile-battery-stats 0.6.0)
+### Battery stats (omamobile-battery-stats 0.6.1)
 
-- `omamobile-battery power`: how many watts the phone takes, as the battery's gauge measured it: idle (screen off), on average since the last charge, now, and with the screen on, off or asleep; also by day, and the best and worst idle hour. For the Battery page. Time on the cable doesn't count, and where too little was measured it says so instead of a number.
-- What sleep takes is measured now, with the gauge's counter.
-- Wi-Fi, mobile data, Bluetooth and sound count again: the parts stayed at zero when the recorder had started before them, which was nearly always.
-- OnePlus 7T: "awake, doing nothing" counts what the phone really takes (210 mA), not the 8 mA of the maker's table. Only new time counts so. The data says for each part whether its number is measured, estimated or the maker's.
+- The idle number no longer contains time in which the screen went on or off. It came out about twice too high that way. Such time still counts for the average. From rows recorded before this version only the ones with the screen off nearly all the time count as idle.
+- How long a full battery would last is also there for the average.
 
-### OnePlus 7 (omamobile-device-guacamoleb 0.3.0)
+### Settings (omamobile-settings 0.2.0-54)
 
-- Sleep now, in quick settings and the menu of the held power key (with omamobile-shell 0.2.185-1.47).
-- Sleep when the screen is off is no longer switched on by itself on a new installation. A phone that has it on keeps it.
+- What's new has the thing to try in v1.3.1.
 
-### Both phones (omamobile-device-sm8150-oneplus 0.4.1)
+### Phone shell (omamobile-shell 0.2.185-1.50)
 
-- The phone never goes to sleep without a wake clock of 75 minutes at most. If that can't be set, it stays awake.
-- While it charges through the cable, the phone stays awake.
+- Battery page: below the idle number stands how long a full battery lasts, idle and at your average (with battery recorder 0.6.1).
+- Battery page: each part in the list says whether its number is measured, our estimate or the maker's figure.
+- If you say "feedback" and the phone is locked before the words are ready, Claude Code no longer opens behind the lock. The words are kept, and a notice says so.
 
-### Settings (omamobile-settings 0.2.0-53)
+## Package versions since v1.3.0
 
-- New: Settings > Power & Battery > Sleep now button. It shows or hides the tile and the power menu entry. Off on the OnePlus 7T, where a sleep can still end in a restart.
-- What's new has the things to try in v1.2.9 and v1.3.0.
-- Sleep when the screen is off says in plain words what wakes the phone and what keeps it awake.
-
-### Phone shell (omamobile-shell 0.2.185-1.49)
-
-- Battery page: how many watts the phone takes. On top: idle, on average since the last charge, and now. Below: with the screen on, off or asleep, and for how long; a line over the days, where a tap shows that day and the release it ran; how long a full battery would last at the idle draw; the best and the worst idle hour. All of it measured at the battery, time on the cable left out; it says so when there isn't enough yet. It needs omamobile-battery-stats 0.6.
-- A green sign after the clock while an app uses the microphone or a camera, also over a fullscreen app and on the lock screen. A tap in the bar says which app.
-- Say "feedback" to the voice button on the home screen and Claude Code opens with your words and the feedback skill. In an app the words are typed as always, and a button offers it.
-- Sleep now, a quick settings tile (add it with Edit) and in the menu of the held power key. It locks the phone and lets it sleep until you wake it; if it can't, it says why. There on the OnePlus 7; on the 7T it is off until you switch it on in Settings > Power & Battery (omamobile-settings 0.2.0-53). Where it is on, it takes the place of Suspend, which skips the phone's own checks.
-- With sleep switched on, a download or an alarm within two minutes keeps the phone awake.
-- An alarm lights the screen of a phone that was asleep.
-
-## Package versions since v1.2.9
-
-- omamobile-battery-stats 0.5.4-1 -> 0.6.0-1  (CI https://github.com/paranoidsp/omamobile-battery-stats/actions/runs/51521712700 src=para)
-- omamobile-device-guacamoleb 0.2.2-1 -> 0.3.0-1  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51521020868 src=parano)
-- omamobile-device-sm8150-oneplus 0.4.0-1 -> 0.4.1-1  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51521020868 src=parano)
-- omamobile-settings 0.2.0-50 -> 0.2.0-53  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51523900580 src=parano)
-- omamobile-settings-app 0.2.0-50 -> 0.2.0-53  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51523900580 src=parano)
-- omamobile-shell 0.2.185-1.45 -> 0.2.185-1.49  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51523900580 src=parano)
+- omamobile-battery-stats 0.6.0-1 -> 0.6.1-1  (CI https://github.com/paranoidsp/omamobile-battery-stats/actions/runs/51536134599 src=para)
+- omamobile-settings 0.2.0-53 -> 0.2.0-54  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51534804369 src=parano)
+- omamobile-settings-app 0.2.0-53 -> 0.2.0-54  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51534804369 src=parano)
+- omamobile-shell 0.2.185-1.49 -> 0.2.185-1.50  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51534804369 src=parano)
 
 ## Kernels
 
