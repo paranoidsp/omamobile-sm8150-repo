@@ -1,5 +1,9 @@
 # Changelog: squeekboard-omamobile
 
+## 1.43.1-35
+
+- After the phone was turned on its side and back, the keyboard could stay as low as it is on its side, and the height chosen did nothing. It now follows the way the screen is up.
+
 ## 1.43.1-34
 
 - Words with a letter left out are corrected far more often: "becuse", "shoud", "adress".

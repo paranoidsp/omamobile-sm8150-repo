@@ -256,6 +256,7 @@ enforce = "once"   # the menu of a held comma key changes it too
 ["keyboard.key-height"]
 title = "Height of the keys"
 summary = "Also in the menu of a held comma key."
+keywords = "keyboard size bigger larger smaller taller lower row"
 page = "System"
 section = "Keyboard"
 order = 41
