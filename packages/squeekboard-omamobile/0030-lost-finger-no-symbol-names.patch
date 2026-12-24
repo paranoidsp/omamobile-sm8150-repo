@@ -220,19 +220,61 @@ index 09fb795..c01820f 100644
      #[test]
      fn a_wrong_key_hit_in_its_middle() {
          let mut e = Engine::new(Lexicon::parse("the 90000\nwinter 900\nletter 900\ngarden 900\n"), None, Personal::load(None));
+diff --git a/src/comma_menu.rs b/src/comma_menu.rs
+index 94a34e1..107bcc7 100644
+--- a/src/comma_menu.rs
++++ b/src/comma_menu.rs
+@@ -35,6 +35,14 @@ pub struct HeldComma {
+     pub held: bool,
+ }
+ 
++impl HeldComma {
++    /// Its lift got lost, and the row of signs that is open for `letter`
++    /// closes without a choice: the full stop is typed after all
++    pub fn finger_gone(&mut self, letter: Option<&str>) {
++        if letter == Some(".") && self.text.as_bytes() == b"." { self.held = false; }
++    }
++}
++
+ mod c {
+     #[cfg(not(test))]
+     extern "C" {
+@@ -108,3 +116,31 @@ pub fn watch_settings(state: crate::main::EventLoop) {
+     }
+     std::mem::forget(settings);     // for as long as the keyboard runs
+ }
++
++#[cfg(test)]
++mod test {
++    use super::*;
++
++    fn held(text: &str) -> HeldComma {
++        let key = (&crate::layout::ButtonPosition { view: "base".into(), row: 3, position_in_row: 4 }).into();
++        HeldComma { key, text: CString::new(text).unwrap(), keycodes: Vec::new(), field: Some(1), press: 1, watched: true, held: true }
++    }
++
++    #[test]
++    fn a_full_stop_whose_finger_is_gone_is_typed() {
++        let mut stop = held(".");
++        stop.finger_gone(Some("."));
++        assert!(!stop.held);
++    }
++
++    #[test]
++    fn a_finger_gone_types_no_comma_of_an_open_menu() {
++        let mut comma = held(",");
++        comma.finger_gone(None);
++        assert!(comma.held);
++        // another key's choices say nothing of the full stop
++        let mut stop = held(".");
++        stop.finger_gone(Some("e"));
++        assert!(stop.held);
++    }
++}
 diff --git a/src/drawing.rs b/src/drawing.rs
-index 920f307..f3627fa 100644
+index 920f307..0779996 100644
 --- a/src/drawing.rs
 +++ b/src/drawing.rs
-@@ -10,7 +10,7 @@ use crate::layout::c::{ Bounds, EekGtkKeyboard, Point };
- use crate::submission::c::Submission as CSubmission;
- 
- use glib::object::ObjectExt;
--use glib::translate::FromGlibPtrNone;
-+use glib::translate::{ FromGlibPtrNone, ToGlibPtr };
- use gtk::prelude::WidgetExt;
- 
- use std::collections::HashSet;
 @@ -167,7 +167,6 @@ mod c {
                  }
                  return;
@@ -241,21 +283,6 @@ index 920f307..f3627fa 100644
              let (at, size) = popup_place(offset, &button.size, width, top);
              let popup = Button { size, label: Label::Text(label), outline_name: std::ffi::CString::new("popup").unwrap(), ..button.clone() };
              render_button_at_position(renderer, &cr, at, &popup, keyboard::PressType::Pressed, LockedStyle::Free, false);
-@@ -422,6 +421,14 @@ pub fn redraw_last() {
-     }
- }
- 
-+/// ... and the short buzz of a key press with it (as the owner set it)
-+pub fn buzz_last() {
-+    if let Some(w) = LAST.with(|l| l.borrow().as_ref().and_then(|w| w.upgrade())) {
-+        let keyboard: *mut gtk::ffi::GtkWidget = w.to_glib_none().0;
-+        unsafe { crate::layout::c::eek_gtk_keyboard_emit_feedback(EekGtkKeyboard(keyboard as *const gtk_sys::GtkWidget)); }
-+    }
-+}
-+
- #[cfg(test)]
- mod test {
-     use super::*;
 diff --git a/src/layout.h b/src/layout.h
 index a2d682e..ebaa848 100644
 --- a/src/layout.h
@@ -287,7 +314,7 @@ index 63e2b21..6350ae9 100644
          pub extern "C"
          fn squeek_layout_is_swiping(layout: *const Layout) -> glib::ffi::gboolean {
 diff --git a/src/submission.rs b/src/submission.rs
-index 8ab0209..1fd5072 100644
+index 8ab0209..9c29c63 100644
 --- a/src/submission.rs
 +++ b/src/submission.rs
 @@ -363,8 +363,6 @@ pub struct Submission {
@@ -316,13 +343,14 @@ index 8ab0209..1fd5072 100644
              choices: None,
              clip: Default::default(),
              swaps_letter: false,
-@@ -1003,6 +998,13 @@ impl Submission {
+@@ -1003,6 +998,14 @@ impl Submission {
      /// The finger lifts: apply_choice() once the letter itself is typed
      pub fn take_choice(&mut self) -> Option<Choices> { self.choices.take() }
  
 +    /// The finger on the key is long gone, only nobody told: its letter stays
 +    pub fn finger_gone(&mut self) {
-+        self.choices = None;
++        let choices = self.choices.take();
++        if let Some(k) = &mut self.comma { k.finger_gone(choices.as_ref().map(|c| &c.letter[..])); }
 +        self.held_letter = None;
 +        self.erasing = None;
 +    }
@@ -330,13 +358,7 @@ index 8ab0209..1fd5072 100644
      pub fn apply_choice(&mut self, c: Choices) {
          if c.letter != "." { self.swap_letter(&c.letter, &c.options[c.at], c.field); return; }
          // the full stop itself was never typed
-@@ -1020,21 +1022,20 @@ impl Submission {
-         let options = signs_of_the_stop(purpose).iter().map(|s| s.to_string()).collect();
-         self.choices = Some(Choices { letter: ".".into(), field: self.field(), options, at: 0 });
-         crate::drawing::redraw_last();
-+        crate::drawing::buzz_last();
-     }
- 
+@@ -1025,16 +1028,14 @@ impl Submission {
      /// A letter key went down that types only when the finger lifts (swiping)
      pub fn letter_down(&mut self, key: KeyStateId, letter: &str) {
          self.choices = None;
@@ -363,7 +385,7 @@ index 8ab0209..1fd5072 100644
          self.choices = None;
          self.sliding = None;
          // (the finger slid from BackSpace and lifted a moment ago)
-@@ -1891,16 +1891,12 @@ impl Submission {
+@@ -1891,16 +1891,11 @@ impl Submission {
      fn letter_held(&mut self) {
          match &self.held_letter { Some(h) if h.since.elapsed().as_millis() >= HOLD_MS => {}, _ => return };
          let held = match self.held_letter.take() { Some(h) => h, None => return };
@@ -381,7 +403,6 @@ index 8ab0209..1fd5072 100644
 -        }
 +        self.choices = Some(Choices { letter: held.letter, field: held.field, options, at: 0 });
 +        crate::drawing::redraw_last();
-+        crate::drawing::buzz_last();
      }
  
      /// `with` takes the place of the letter just typed
