@@ -1,5 +1,10 @@
 # Changelog: squeekboard-omamobile
 
+## 1.43.1-32
+
+- "i" becomes "I" more reliably: before Enter, after words like "do" and "than" also before a full stop, and on slow web pages. In the browser it is underlined until the next key. "i.e." stays as it is.
+- Settings > System > Keyboard > Version and changes shows which keyboard is on the phone and what each version changed (with omamobile-settings 0.2.0-59).
+
 ## 1.43.1-31
 
 In the terminal:
