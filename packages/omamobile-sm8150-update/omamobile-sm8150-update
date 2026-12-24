@@ -557,15 +557,30 @@ root_born() {
 #  2. else, when the root is a rollback copy (@rollback-<snap>), the newest one older than <snap>, so a
 #     second boot-previous right after the first goes one step further back;
 #  3. else the newest one.
+# Omarchy's migrations install packages, so pacman-* snapshots are also made halfway through an update. Those
+# don't count while that update's own snapshot is there: going back means to before the update.
+update_spans() { # one line per update, from the history: its start and its first result after that (epoch), its name
+  [[ -r $STATE/history ]] || return 0
+  local t rest id verb; local -A from=()
+  while IFS=$'\t' read -r t rest; do
+    read -r id verb _ <<< "$rest"; [[ $id == update-* ]] || continue
+    if [[ $verb == start ]]; then from[$id]=$(ts_epoch "$(snap_ts "$id")")
+    elif [[ -n ${from[$id]:-} ]]; then echo "${from[$id]} $(date -d "$t" +%s) $id"; unset "from[$id]"; fi
+  done < "$STATE/history"
+}
 previous_snapshot() {
+  local a b id spans; spans=$(update_spans)
   local cur limit='' born s ts e after='' afterts='' older='' olderts='' newest='' newestts=''
   cur=$(current_root); born=$(root_born)
   [[ $cur =~ ^@rollback-(.+)$ ]] && limit=$(snap_ts "${BASH_REMATCH[1]}")
   for s in "$SNAP"/update-* "$SNAP"/pacman-*; do
     [[ -d $s ]] || continue
     s=${s##*/}; ts=$(snap_ts "$s") || continue
-    [[ -z $newestts || $ts > $newestts ]] && { newest=$s; newestts=$ts; }
     e=$(ts_epoch "$ts")
+    if [[ $s == pacman-* ]]; then
+      while read -r a b id; do [[ -n $a && -d $SNAP/$id ]] && (( e >= a && e < b )) && continue 2; done <<< "$spans"
+    fi
+    [[ -z $newestts || $ts > $newestts ]] && { newest=$s; newestts=$ts; }
     if (( born > 0 && e >= born )); then
       [[ -z $afterts || $ts > $afterts ]] && { after=$s; afterts=$ts; }
     elif [[ -n $limit && $ts < $limit ]]; then
