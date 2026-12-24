@@ -243,12 +243,11 @@ free_restart() { [[ -z $HOLD ]] || kill "$HOLD" 2>/dev/null; HOLD=''; }
 
 copy_ok() { [[ -f $1 && $(sha256sum < "$1" | cut -d' ' -f1) == "$2" ]]; } # COPY SHA
 
-# keep_boot_b COPY: the phone is encrypted and that copy, from before, has no PIN screen, but boot_b has one. The
-# phone would not start with the copy, so boot_b stays (its modules may be missing in the older system: no Wi-Fi
-# until the next update, but it starts).
-keep_boot_b() {
+# no_pin_copy COPY: the phone is encrypted and that copy isn't known to have the PIN screen. The phone would not start with
+# it, so it is never written.
+no_pin_copy() {
   local src=${OMAMOBILE_UPDATE_ROOT_SOURCE-$(findmnt -nro SOURCE /)}
-  [[ $src == /dev/mapper/* && ! -e $WRITING ]] && ! "$IMGINFO" --unlock "$1" >/dev/null 2>&1 && "$IMGINFO" --unlock "$BOOT_B" >/dev/null 2>&1
+  [[ $src == /dev/mapper/* ]] && ! "$IMGINFO" --unlock "$1" >/dev/null 2>&1
 }
 
 # restore_boot_b COPY SHA: boot_b holds COPY (SHA) again, written only when it does not. 0 = read back and right.
@@ -262,7 +261,12 @@ restore_boot_b() {
     log "boot_b changed and its copy $img is missing or damaged"; return 1
   fi
   [[ $(boot_b_sha "$img") == "$want" ]] && { rm -f -- "$WRITING"; return 0; }
-  if keep_boot_b "$img"; then log "boot_b stays: its copy $img has no PIN screen and this phone is encrypted"; return 0; fi
+  if no_pin_copy "$img"; then
+    # boot_b stays (its modules may be missing in the older system: no Wi-Fi until the next update, but it starts). Only
+    # a whole one that is known to ask for the PIN counts as good; otherwise the phone must not restart
+    log "boot_b stays: its copy $img isn't known to have the PIN screen, and this phone is encrypted"
+    [[ ! -e $WRITING ]] && "$IMGINFO" --unlock "$BOOT_B" >/dev/null 2>&1; return
+  fi
   # From here until the read-back boot_b may be half an image. The marker says so to whoever comes next (a
   # restart can still stop this: a held power key, a crash), and an ordinary shutdown is held off meanwhile.
   mkdir -p "$(dirname "$WRITING")"; printf 'time=%s\nby=omamobile-sm8150-update\nboot_id=%s\n' "$(date -Iseconds)" "$(boot_id)" > "$WRITING"; sync
