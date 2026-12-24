@@ -1,27 +1,20 @@
-# v1.2.8
+# v1.2.9
 
-Status: released. Created 2026-12-24T09:57:50+05:30.
-Reference: op7: saved pacman -Q (pacq-128-plus.txt).
+Status: released. Created 2026-12-24T10:34:24+05:30.
+Reference: op7: saved pacman -Q (pacq-129.txt).
 
 ## What changed
 
 **New**
 
-- **The app follows your finger.** It shrinks as you swipe up from the pill, and slides with the next app beside it as you slide sideways. Let go early and it springs back. A quick flick changes apps at once.
-- **Delete by sliding.** Slide left from Backspace to take away whole words: they show above the keys and go when you let go. Tap Undo there to bring them back.
-- **More signs on the full stop.** Hold it and slide to ! or another sign.
-- **Wake-ups in History:** how often each app woke the phone, by day, week and month.
+- **Your own short forms.** Set "omw" to become "On my way" in Settings > System > Keyboard > Short forms and hidden words. Backspace right after gives the short form back. Never in password fields.
+- **Hide a suggestion.** Hold it above the keys and tap "Never show": it isn't offered, corrected to or swiped again. Settings can bring it back. A word the keyboard learned from you can be forgotten the same way.
 
 **Fixed**
 
-- Going home and back into an app no longer holds everything up for about a third of a second.
-- After Dismiss or Snooze on the lock screen, the alarm's notice no longer stays on top.
-- The button for copied text no longer shows the text, which could be a password. A web address shows its site.
-- A slow, small pull on the pill or the search bar could start voice input and leave the microphone on for up to a minute. Now it goes off again at once.
-- History: an app known under two names, such as Chromium, is one row, and an average per day counts only the days that were recorded. Before, it could be too low.
-- Battery history: one entry that can't be saved no longer blocks the ones after it, and entries held back during a fault are added later.
+- History and Battery show entries from the first hours under the browser's name, without the web app's address. The numbers stay the same.
 
-**After the update, restart the phone once.**
+**After the update, restart the phone once.** Until then the old keyboard keeps running.
 
 If you come from v1.0 or older: the notes of v1.1.0 say how to start the new kernel, r21. Without those steps a restart can still damage files.
 
@@ -31,7 +24,6 @@ Each change got one look on a OnePlus 7.
 
 **Known problems**
 
-- History can show a web app's address in entries from its first hours, recorded before v1.2.7. The notes of v1.2.7 said this never happens; for those old entries that was wrong. They stay in the phone's own file until they are old enough to be removed or you delete the history. The next update no longer shows the address.
 - Some apps, for example Files, have no Stop button on the Apps page.
 - **At the start of a call the earpiece can stay silent.** Switch the loudspeaker on once, then off.
 - The other person may hear an echo of themselves.
@@ -53,38 +45,30 @@ Each change got one look on a OnePlus 7.
 - Emergency calls have never been tested. **Don't rely on this phone for them.**
 - Not there yet: Bluetooth calls, fingerprint, MMS and group texts.
 
-### Battery stats (omamobile-battery-stats 0.5.3)
+### Battery stats (omamobile-battery-stats 0.5.4)
 
-- Settings > Power & Battery > "Send history to your computer": there only when the phone's profile names a computer that fetches the history. Off, nothing leaves the phone. Apps go by name, a web page always counts as the browser.
-- After a fault of the history's database nothing is missing in it any more, also when the phone was restarted meanwhile: what is only in the files is added at the next start. One row that can't be stored no longer holds up the ones after it.
-- Deleting the history always stops the recorder first, also one that is about to start again after a crash.
+- Rows from before 0.4.1 could still show the address of a web app's window in the lists of the Battery and History pages. They count as the browser now, and an old login over SSH shows as "sshd", without addresses. Every number stays.
 
-### Settings (omamobile-settings 0.2.0-48)
+### Settings (omamobile-settings 0.2.0-50)
 
-- After Dismiss or Snooze on the lock screen, the alarm's notice no longer stays on top.
+- Short forms: what a short form stands for no longer gets a capital by itself (with keyboard 1.43.1-25).
+- Settings > System > Keyboard > Short forms and hidden words: add, change and delete your own short forms, and let a word you hid be suggested again. The row needs keyboard 1.43.1-24.
 
-### Phone shell (omamobile-shell 0.2.185-1.45)
+### Keyboard (squeekboard-omamobile 1.43.1-25)
 
-- History: how often each app woke the phone, by day, week and month, with a total of the apps shown.
-- History: an app that is known under two names, such as Chromium, is one row. An average per day counts only the days that were recorded; before, it could be too low.
-- Going home and back into an app no longer holds everything up for about a third of a second.
-- The app follows your finger: it shrinks as you swipe up from the pill, and slides with the next app beside it as you slide sideways. Let go early and it springs back. A quick flick changes apps at once; a slow slide does so past two fifths of the screen, as on Android.
-- A slow, small pull on the pill or the search bar no longer leaves the microphone on: it counted as a hold and started voice input. Moving the finger right after takes it back.
+- A tap just after the "Never show" question went away no longer types the suggestion that took its place.
+- An app can ask for no automatic capital; Settings does so where you write what a short form stands for (with omamobile-settings 0.2.0-50).
+- Your own short forms: "omw" and a space becomes "On my way", if you set it so in Settings > System > Keyboard > Short forms and hidden words. Backspace right after gives the short form back. In a mail address box the keyboard offers it above the keys and waits for your tap. Never in password fields.
+- Hold a suggestion and tap "Never show": it is not offered, put in by autocorrect or swiped again. Settings shows the list and can bring a word back.
+- A word the keyboard learned from you can be forgotten: hold it above the keys and tap "Forget".
+- Both lists stay on the phone. "Forget what was learned" leaves them alone.
 
-### Keyboard (squeekboard-omamobile 1.43.1-23)
+## Package versions since v1.2.8
 
-- Slide left from Backspace to delete whole words. The row above the keys shows what will go; slide back to take less, lift to delete.
-- Undo above the keys after Backspace took more than a few letters. It goes away with the next key, or after half a minute.
-- Hold the full stop for ? and slide for ! ' - : and ". In web and mail address fields it offers .com, .org, .in and .net.
-- The button for copied text no longer shows the text, which could be a password. A web address shows its site.
-
-## Package versions since v1.2.7
-
-- omamobile-battery-stats 0.5.1-1 -> 0.5.3-1  (CI https://github.com/paranoidsp/omamobile-battery-stats/actions/runs/51477057714 src=para)
-- omamobile-settings 0.2.0-47 -> 0.2.0-48  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51459857540 src=parano)
-- omamobile-settings-app 0.2.0-47 -> 0.2.0-48  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51459857540 src=parano)
-- omamobile-shell 0.2.185-1.37 -> 0.2.185-1.45  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51491112904 src=parano)
-- squeekboard-omamobile 1.43.1-22 -> 1.43.1-23  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51490193397 src=parano)
+- omamobile-battery-stats 0.5.3-1 -> 0.5.4-1  (CI https://github.com/paranoidsp/omamobile-battery-stats/actions/runs/51497578051 src=para)
+- omamobile-settings 0.2.0-48 -> 0.2.0-50  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51507218377 src=parano)
+- omamobile-settings-app 0.2.0-48 -> 0.2.0-50  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51507218377 src=parano)
+- squeekboard-omamobile 1.43.1-23 -> 1.43.1-25  (CI https://github.com/paranoidsp/omamobile-sm8150-repo/actions/runs/51503025581 src=parano)
 
 ## Kernels
 
