@@ -1,6 +1,12 @@
 # Changelog: squeekboard-omamobile
 
-## 1.43.1-25 (unreleased)
+## 1.43.1-26 (unreleased)
+
+- The words above the keys and the menu of the comma key could stop reacting to taps until the keyboard was restarted, while the letters went on working. They now react to any finger.
+- While you swipe a word, a line in the theme's colour follows your finger.
+- "i" and "im" typed just before a swiped word become "I" and "I'm".
+
+## 1.43.1-25
 
 - A tap just after the "Never show" question went away no longer types the suggestion that took its place.
 - An app can ask for no automatic capital; Settings does so where you write what a short form stands for (with omamobile-settings 0.2.0-50).
