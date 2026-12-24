@@ -413,6 +413,11 @@ check "previous: a snapshot made after the update counts" "[[ \$(\"\$tool\" prev
 rmdir "$T/snap/pacman-20261222T120000Z" "$T/snap/update-20261222T100000Z"
 check "previous: the halfway one when the update's own is gone" "[[ \$(\"\$tool\" previous) == pacman-20261222T102000Z ]]"
 rmdir "$T/snap/pacman-20261222T102000Z"; echo "$h" > "$S/history"
+# A damaged line (a time that can't be read) must not take the way back with it.
+mkdir "$T/snap/update-20261222T100000Z" "$T/snap/pacman-20261222T102000Z"
+printf '%s\tupdate-20261222T100000Z start external\n%s\tupdate-20261222T100000Z kept\n' 2026-12-22T10:00:09+00:00 damaged >> "$S/history"
+check "previous: a history line with a damaged time" "[[ \$(\"\$tool\" previous 2>/dev/null) == *-20261222T10?000Z ]]" "$("$tool" previous 2>&1)"
+rmdir "$T/snap/update-20261222T100000Z" "$T/snap/pacman-20261222T102000Z"; echo "$h" > "$S/history"
 echo 1 > "$T/snap-rc"; echo @omamobile > "$T/rootpath"; : > "$T/calls"
 check "boot-previous: a failed rollback of / exits 1 and does not reboot" "! \"\$tool\" boot-previous --yes >/dev/null 2>&1 && ! grep -q REBOOT $T/calls"
 teardown
@@ -420,6 +425,15 @@ setup
 echo "a 2" > "$T/pacman-changes"; "$tool" run --syu --no-reboot >/dev/null 2>&1; : > "$T/calls"
 out=$("$tool" boot-previous --yes 2>&1)
 check "boot-previous with an update pending: that update's rollback (boot_b + /)" "grep -q 'snaptool rollback update-' $T/calls && [[ \$(st) == rolled-back ]] && grep -q 'boot-previous (by hand)' $S/history" "$out"
+teardown
+# The update's record has the checksum of its boot_b copy: a copy damaged since must not go over a good boot_b.
+setup
+export OMAMOBILE_UPDATE_ROOT_BORN=0
+echo "a 2" > "$T/pacman-changes"; "$tool" run --syu --no-reboot >/dev/null 2>&1; "$tool" verify >/dev/null 2>&1
+id=$(ls "$S" | grep '^update-'); cp "$T/boot_b" "$T/boot_b.good"; mkdir -p "$T/snap/$id"
+printf DAMAGED | /usr/bin/dd of="$S/$id/boot_b.img" bs=1 seek=100 conv=notrunc status=none; : > "$T/calls"
+out=$("$tool" boot-previous --yes 2>&1)
+check "boot-previous: a damaged copy of boot_b is not written" "cmp -s $T/boot_b $T/boot_b.good && ! grep -qx 'write boot_b' $T/calls" "$out"
 teardown
 setup
 mkdir -p "$T/snap/pacman-20261221T090000Z"
