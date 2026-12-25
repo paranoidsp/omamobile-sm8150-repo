@@ -70,6 +70,14 @@
 #    Settings edits (omamobile-settings 0.2.0-49); keyboard-words says so to it.
 #  - 0027: a tap just after a question closed types nothing; the lowercase
 #    content hint turns the automatic capital off.
+#  - 0035: swipe typing in terminals. A letter waits there until the finger
+#    lifts; leaving the key begins a word. Up and resting still repeats.
+#  - 0036: the compact keyboard, one low row around the dictation key
+#    (src/compact.rs), chosen with the key Mini. Never for passwords.
+#  - 0037: what 1.43.1-35 and -38 brought, written again: 38.1 was made on the
+#    phone from -34, without their sources. Rebase 0035 and 0036 on the real
+#    -38 and drop 0037.
+#  - osk-outside: tells the keyboard that something else writes text.
 #  - 45-squeekboard.toml: the Keyboard settings page entries (omamobile-settings
 #    settings.d + its generic gsettings backend, 0.2.0-9 or later).
 # Source tree with history: ~/locker/src/squeekboard on daresso (not pushed
@@ -79,7 +87,7 @@
 pkgname=squeekboard-omamobile
 _pkgname=squeekboard
 pkgver=1.43.1
-pkgrel=34
+pkgrel=38.1
 pkgdesc='On-screen keyboard for Wayland, with autocorrect and word suggestions (omamobile)'
 arch=(aarch64 x86_64)
 url='https://gitlab.gnome.org/World/Phosh/squeekboard'
@@ -126,6 +134,10 @@ source=("$_pkgname-v$pkgver.tar.gz::https://gitlab.gnome.org/World/Phosh/squeekb
         0032-terminal-row.patch
         0033-lone-i-before-enter.patch
         0034-missing-letters-next-words.patch
+        0035-terminal-swipe.patch
+        0036-compact-dictation.patch
+        0037-35-38-again.patch
+        osk-outside
         45-squeekboard.toml)
 sha256sums=('64c73636f6d8a6ffe9f1094c4084b184db3f60ac4e02bf8bff860060308c61ab'
             '58c6bfce82b94669dfef20e0747b18e3c82cdb0a4105fc04b424255504188da6'
@@ -162,7 +174,11 @@ sha256sums=('64c73636f6d8a6ffe9f1094c4084b184db3f60ac4e02bf8bff860060308c61ab'
             '464fa4588c45c69bfbfcd56c41037fe84d96cb5433aa13e3581cb92ee166a8f3'
             'bf171196c084338e30541605fec9c899c51342fd49ebf5d5e303a77fd2966a25'
             '4f393e4d33fb0ace6917e9b381841c5038a45b3bae576624261c618a46af2ddd'
-            '63db141b5702f03f0cbce858f7becf84b589b24120bb7ffb40d3798e033c0184')
+            '3c178cbfbf22e7c61c6e3ce30adfa33557bab80a00ac24a8eebc88350acca0d8'
+            'e3b6629c1219efcf939a963e0630818c0e5947f600c80a4014e64fc7300b3717'
+            '6530c3230b5c1420315f98798c3e840f94f103169223d86e1d0f8931cee95015'
+            '0875e63d14647daf1013db0e1acecfe4b41cd9f8ba62102145270c5b61e8d404'
+            '849fa028197dc724d99ca03e913624642f0673694c2f7975c55c089e020db875')
 
 prepare() {
   cd "$_pkgname-v$pkgver"
@@ -195,6 +211,7 @@ check() {
 package() {
   meson install -C build --destdir "$pkgdir" --no-rebuild
   install -Dm644 "$srcdir/45-squeekboard.toml" "$pkgdir/usr/share/omamobile/settings.d/45-squeekboard.toml"
+  install -Dm755 "$srcdir/osk-outside" "$pkgdir/usr/bin/osk-outside"
   # says that this keyboard shows sign-in codes; omamobile-shell's service for them waits for it
   install -Dm644 /dev/null "$pkgdir/usr/share/omamobile/keyboard-sms-code"
   # Settings shows the version and what each one changed

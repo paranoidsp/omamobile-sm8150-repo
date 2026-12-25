@@ -1,0 +1,311 @@
+Height after turning, TextFromOutside, key-pressed (made again from 1.43.1-35 and -38)
+
+diff --git a/data/dbus/sm.puri.OSK0.xml b/data/dbus/sm.puri.OSK0.xml
+index cbcd0fb..ac959bc 100644
+--- a/data/dbus/sm.puri.OSK0.xml
++++ b/data/dbus/sm.puri.OSK0.xml
+@@ -19,6 +19,15 @@
+     <method name="SetVisible">
+       <arg type="b" direction="in" name="visible"/>
+     </method>
++    <!--
++        TextFromOutside:
++        @begins: %TRUE before something else writes text into the app, %FALSE after
++
++        squeekboard-omamobile: until a second after the end nothing is corrected.
++    -->
++    <method name="TextFromOutside">
++      <arg type="b" direction="in" name="begins"/>
++    </method>
+     <!--
+         Visible:
+ 
+diff --git a/eek/eek-gtk-keyboard.c b/eek/eek-gtk-keyboard.c
+index 4a22d65..69a175f 100644
+--- a/eek/eek-gtk-keyboard.c
++++ b/eek/eek-gtk-keyboard.c
+@@ -564,7 +564,7 @@ eek_gtk_keyboard_init (EekGtkKeyboard *self)
+     g_autoptr(GError) err = NULL;
+ 
+     if (lfb_init(SQUEEKBOARD_APP_ID, &err)) {
+-        priv->event = lfb_event_new ("button-pressed");
++        priv->event = lfb_event_new ("key-pressed");
+     } else {
+         g_warning ("Failed to init libfeedback: %s", err->message);
+     }
+diff --git a/src/dbus.c b/src/dbus.c
+index 3d48a4b..61a6df4 100644
+--- a/src/dbus.c
++++ b/src/dbus.c
+@@ -24,6 +24,7 @@
+ #include <inttypes.h>
+ #include <stdio.h>
+ #include <gio/gio.h>
++#include <gdk/gdk.h>
+ 
+ void
+ dbus_handler_destroy(DBusHandler *service)
+@@ -64,6 +65,20 @@ handle_set_visible(SmPuriOSK0 *object, GDBusMethodInvocation *invocation,
+     return TRUE;
+ }
+ 
++/// Defined in Rust (outside.rs)
++void squeek_text_from_outside(uint8_t begins);
++
++static gboolean
++handle_text_from_outside(SmPuriOSK0 *object, GDBusMethodInvocation *invocation,
++                         gboolean arg_begins, gpointer user_data) {
++    (void)user_data;
++    squeek_text_from_outside (arg_begins);
++    // answered once what waited is with the compositor
++    gdk_display_flush (gdk_display_get_default ());
++    sm_puri_osk0_complete_text_from_outside (object, invocation);
++    return TRUE;
++}
++
+ DBusHandler *
+ dbus_handler_new (GDBusConnection *connection,
+                       const gchar     *object_path,
+@@ -77,6 +92,8 @@ dbus_handler_new (GDBusConnection *connection,
+     self->dbus_interface = sm_puri_osk0_skeleton_new();
+     g_signal_connect(self->dbus_interface, "handle-set-visible",
+                      G_CALLBACK(handle_set_visible), self);
++    g_signal_connect(self->dbus_interface, "handle-text-from-outside",
++                     G_CALLBACK(handle_text_from_outside), self);
+ 
+     if (self->connection && self->object_path) {
+         GError *error = NULL;
+diff --git a/src/lib.rs b/src/lib.rs
+index cca15e1..1a11cad 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -41,6 +41,7 @@ mod layout;
+ mod locale;
+ mod main;
+ mod outputs;
++mod outside;
+ mod panel;
+ mod popover;
+ mod receiver;
+diff --git a/src/outputs.rs b/src/outputs.rs
+index fa42391..de90ccc 100644
+--- a/src/outputs.rs
++++ b/src/outputs.rs
+@@ -390,6 +390,27 @@ impl OutputState {
+         }
+     }
+ 
++    /// Hyprland does not always tell that the screen was turned. The panel is as
++    /// wide as the screen, so its width (logical, 0: unknown) says which side
++    /// is down now.
++    pub fn turned_to_fit(&self, panel_width: u32) -> OutputState {
++        let mut turned = *self;
++        let (size, geometry) = match (self.get_pixel_size(), &mut turned.geometry) { (Some(s), Some(g)) => (s, g), _ => return turned };
++        if panel_width == 0 || size.width == size.height { return turned; }
++        // (the scale told is the real one rounded up)
++        let fits = |pixels: u32| {
++            let scale = pixels as f64 / panel_width as f64;
++            scale > self.scale as f64 - 1.0 + 0.01 && scale < self.scale as f64 + 0.01
++        };
++        if !fits(size.width) && fits(size.height) {
++            geometry.transform = match Self::transform_size(0, 1, geometry.transform) {
++                Size { width: 0, .. } => c::Transform::Rotated90,
++                _ => c::Transform::Normal,
++            };
++        }
++        turned
++    }
++
+     /// Return resolution adjusted for current transform
+     pub fn get_pixel_size(&self) -> Option<PixelSize> {
+         match self {
+@@ -498,3 +519,24 @@ pub struct Event {
+     pub output: OutputId,
+     pub change: ChangeType,
+ }
++
++#[cfg(test)]
++mod test {
++    use super::*;
++
++    #[test]
++    fn the_width_of_the_panel_says_how_the_screen_lies() {
++        let phone = |transform, scale| OutputState {
++            current_mode: Some(Mode { width: 1080, height: 2400 }),
++            geometry: Some(Geometry { transform, phys_size: Size { width: Some(Millimeter(68)), height: Some(Millimeter(151)) } }),
++            scale,
++        };
++        let wide = |o: OutputState, panel| { let s = o.turned_to_fit(panel).get_pixel_size().unwrap(); s.width > s.height };
++        use super::c::Transform::*;
++        // upright at 2.4 the panel is 450 wide, lying 1000
++        assert!(!wide(phone(Normal, 3), 450) && wide(phone(Normal, 3), 1000));
++        assert!(wide(phone(Rotated90, 3), 1000) && !wide(phone(Rotated90, 3), 450));
++        assert!(!wide(phone(Normal, 2), 540) && wide(phone(Normal, 2), 1200));
++        assert!(!wide(phone(Normal, 3), 0) && wide(phone(Rotated270, 3), 0), "not known yet: as told");
++    }
++}
+diff --git a/src/outside.rs b/src/outside.rs
+new file mode 100644
+index 0000000..98b2630
+--- /dev/null
++++ b/src/outside.rs
+@@ -0,0 +1,53 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++
++//! squeekboard-omamobile: text that something else writes into the app.
++//!
++//! A correction deletes so many letters before the cursor. Voice typing or a
++//! paste that comes in between is what would be deleted. Whoever writes says so
++//! (`osk-outside`, D-Bus TextFromOutside): what waits goes out as typed, and
++//! until a second after the end nothing is changed, only typed.
++
++use std::cell::Cell;
++use std::time::{Duration, Instant};
++
++const SETTLES: Duration = Duration::from_secs(1);
++/// The end may never be told
++const LONGEST: Duration = Duration::from_secs(30);
++
++thread_local! { static UNTIL: Cell<Option<Instant>> = Cell::new(None); }
++
++/// Nothing may be corrected now
++pub fn quiet() -> bool { UNTIL.with(|u| u.get().map(|t| Instant::now() < t).unwrap_or(false)) }
++
++pub fn note(begins: bool) { UNTIL.with(|u| u.set(Some(Instant::now() + if begins { LONGEST } else { SETTLES }))) }
++
++/// Called from dbus.c
++#[no_mangle]
++pub extern "C" fn squeek_text_from_outside(begins: u8) {
++    if let Some(k) = crate::sms_code::keyboard() {
++        if let Ok(mut s) = k.try_borrow_mut() { s.text_from_outside(); }
++    }
++    note(begins != 0);
++    if begins == 0 {
++        // the suggestions come back by themselves
++        glib::timeout_add_local_once(SETTLES + Duration::from_millis(50), || {
++            if let Some(k) = crate::sms_code::keyboard() { if let Ok(mut s) = k.try_borrow_mut() { s.outside_is_over(); } }
++        });
++    }
++}
++
++#[cfg(test)]
++mod test {
++    use super::*;
++
++    #[test]
++    fn quiet_until_a_second_after_the_end() {
++        assert!(!quiet());
++        note(true);
++        assert!(quiet());
++        note(false);
++        assert!(quiet());
++        UNTIL.with(|u| u.set(Some(Instant::now() - Duration::from_millis(1))));
++        assert!(!quiet());
++    }
++}
+diff --git a/src/panel.rs b/src/panel.rs
+index 4691b0c..8ea9082 100644
+--- a/src/panel.rs
++++ b/src/panel.rs
+@@ -66,12 +66,29 @@ pub mod c {
+         glib::idle_add_local(move || {
+             let panel = panel.clone_ref();
+             panel.borrow_mut().set_configured(Size{width, height});
++            super::note_width(width);
+             glib::ControlFlow::Break
+         });
+     }
+ }
+ 
+ 
++thread_local! {
++    static TELL: std::cell::RefCell<Option<crate::main::EventLoop>> = std::cell::RefCell::new(None);
++}
++/// How wide the compositor made the panel, in logical pixels; 0: not yet
++static WIDTH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++
++pub fn panel_width() -> u32 { WIDTH.load(std::sync::atomic::Ordering::Relaxed) }
++
++/// Another width means that the screen was turned: the height follows
++pub fn tell_of_width(state: crate::main::EventLoop) { TELL.with(|t| *t.borrow_mut() = Some(state)); }
++
++fn note_width(width: u32) {
++    if width == 0 || WIDTH.swap(width, std::sync::atomic::Ordering::Relaxed) == width { return; }
++    TELL.with(|t| if let Some(s) = &*t.borrow() { let _ = s.send(crate::state::Event::SettingsChanged); });
++}
++
+ /// Size in pixels that is aware of scaling
+ #[derive(Clone, Copy, PartialEq, Debug)]
+ pub struct PixelSize {
+diff --git a/src/state.rs b/src/state.rs
+index 4824e5e..272d29d 100644
+--- a/src/state.rs
++++ b/src/state.rs
+@@ -389,6 +389,7 @@ Outcome:
+     fn get_preferred_height_and_arrangement(output: &OutputState)
+         -> Option<(PixelSize, ArrangementKind)>
+     {
++        let output = &output.turned_to_fit(crate::panel::panel_width());
+         output.get_pixel_size()
+             .map(|px_size| {
+                 // Assume isotropy.
+diff --git a/src/submission.rs b/src/submission.rs
+index 2407575..b0ec248 100644
+--- a/src/submission.rs
++++ b/src/submission.rs
+@@ -204,7 +204,8 @@ impl AutoCorrect {
+             _ => (false, false),
+         };
+         let sugg = sugg && self.setting("suggestions");
+-        (ac && self.setting("autocorrect"), sugg)
++        // (nothing is changed while something else writes: outside.rs)
++        (ac && self.setting("autocorrect") && !crate::outside::quiet(), sugg)
+     }
+ 
+     /// (capitalise first word, capitalise after a stop) for this text field.
+@@ -232,7 +233,7 @@ impl AutoCorrect {
+     /// A field for sentences
+     fn prose_field(&self, imservice: &IMService) -> bool {
+         use imservice::{ContentHint, ContentPurpose};
+-        imservice.is_active()
++        imservice.is_active() && !crate::outside::quiet()
+             && !imservice.hint().intersects(ContentHint::HIDDEN_TEXT | ContentHint::SENSITIVE_DATA)
+             && matches!(imservice.purpose(), ContentPurpose::Normal | ContentPurpose::Alpha)
+     }
+@@ -1236,6 +1237,19 @@ impl Submission {
+         self.press_modified(key, Modifier::Control, keycodes, time)
+     }
+ 
++    /// Voice typing or a paste is about to write, or has written: what waits
++    /// goes out first, and the word that was followed is no longer known
++    pub fn text_from_outside(&mut self) {
++        self.flush_waiting();
++        self.flush_pending();
++        self.deliver_parked();
++        if let Some(ac) = &mut self.autocorrect { ac.tracker.reset(); }
++        self.autocorrect_update_strip();
++    }
++
++    /// ... and that is a while ago
++    pub fn outside_is_over(&mut self) { self.autocorrect_update_strip(); }
++
+     /// What a finger chose on a key that had typed nothing yet
+     pub fn type_choice(&mut self, key: KeyStateId, choice: &Choices, keycodes: &Vec<KeyCode>, modifier: Option<Modifier>, time: Timestamp) {
+         // (not into a field that came up under the finger)
+@@ -1351,6 +1365,8 @@ impl Submission {
+     fn apply_edit(&mut self, edit: Edit, erase: bool, typed: String, time: Timestamp) -> bool {
+         // a key the tracker swallowed (Space after a word that brought its own)
+         if edit.deleted.is_empty() && edit.insert.is_empty() { return true; }
++        // something else writes into the app: what this would delete may be that
++        if !edit.deleted.is_empty() && !erase && crate::outside::quiet() { return false; }
+         let text = match CString::new(edit.insert.clone()) {
+             Ok(t) => t,
+             Err(_) => return false,
+@@ -1667,6 +1683,7 @@ impl Submission {
+             self.note_sent();
+             if let Some(im) = self.imservice.as_mut() {
+                 let _ = im.commit_string(&text).and_then(|()| im.commit());
++                crate::outside::note(false);
+                 let serial = im.serial();
+                 if let Some(ac) = &mut self.autocorrect {
+                     ac.note_text(serial, None);

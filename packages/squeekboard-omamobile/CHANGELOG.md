@@ -1,5 +1,22 @@
 # Changelog: squeekboard-omamobile
 
+## 1.43.1-38.1
+
+- Swipe typing works in the terminal too, when Swipe to type is on. The next word gets its space by itself, and Backspace right after a swipe takes the whole word back. Tapping, held signs, Esc, Tab, Ctrl and Alt are as before.
+- With swiping on, a letter in the terminal repeats when you slide up from it and rest there for a moment. With swiping off it repeats at once, as before.
+- The key Mini above the letters changes to a small keyboard: one low row with a large Mic key, Backspace, space and Enter, in the terminal also Esc and ^C. The key at its left end brings all keys back. The choice is remembered. Password, PIN and number fields always get the full keyboard.
+- The large Mic key says "Wait" until voice typing really listens, then "Listening". "Voice is off" means that nothing came of the press.
+
+## 1.43.1-38
+
+- Voice typing and pasting tell the keyboard, and it corrects nothing until a second after. Before, a correction made at that moment could take a letter of the text that came in. A paste from a web page's own menu is not covered yet.
+- Pressing a key vibrates on a signal of its own, apart from the rest of the phone.
+- There is no -36 and no -37.
+
+## 1.43.1-35
+
+- After the phone was turned on its side and back, the keyboard could stay as low as it is on its side, and the height chosen did nothing. It now follows the way the screen is up.
+
 ## 1.43.1-34
 
 - Words with a letter left out are corrected far more often: "becuse", "shoud", "adress".

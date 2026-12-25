@@ -1,0 +1,13 @@
+#!/bin/sh
+# osk-outside: tells the on-screen keyboard that something else writes into the app
+# (voice typing, a paste), so that it corrects nothing until a second after.
+#   osk-outside run COMMAND ...     around a command; its exit status is kept
+#   osk-outside begin | end         by hand (voxtype's pre_output_command, post_output_command)
+# Without the keyboard, or with an old one, the text is written all the same.
+tell() { timeout 0.5 busctl --user --auto-start=no call sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0 TextFromOutside b "$1" >/dev/null 2>&1; }
+case ${1:-} in
+  begin) tell true; exit 0 ;;
+  end) tell false; exit 0 ;;
+  run) shift; [ $# -gt 0 ] || exit 2; tell true; "$@"; rc=$?; tell false; exit $rc ;;
+  *) sed -n '2,6s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+esac

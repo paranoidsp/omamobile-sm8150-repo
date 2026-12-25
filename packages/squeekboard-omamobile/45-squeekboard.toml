@@ -201,7 +201,7 @@ apply = "live"
 
 ["keyboard.swipe-typing"]
 title = "Swipe to type"
-summary = "Draw a line from letter to letter instead of tapping. Tapping still works."
+summary = "Draw a line from letter to letter instead of tapping. Tapping still works. Also in the terminal."
 page = "System"
 section = "Keyboard"
 order = 35
@@ -256,6 +256,7 @@ enforce = "once"   # the menu of a held comma key changes it too
 ["keyboard.key-height"]
 title = "Height of the keys"
 summary = "Also in the menu of a held comma key."
+keywords = "keyboard size bigger larger smaller taller lower row"
 page = "System"
 section = "Keyboard"
 order = 41
@@ -284,3 +285,18 @@ set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Sque
 requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "one-handed"]
 apply = "live"
 enforce = "once"   # the menu of a held comma key changes it too
+
+["keyboard.compact"]
+title = "Small keyboard for speaking"
+summary = "One low row with a large Mic key. The key Mini on the keyboard does the same, and its left key brings all keys back. Passwords always get the full keyboard."
+page = "System"
+section = "Keyboard"
+order = 43
+keywords = "compact mini mic voice dictation"
+type = "bool"
+default = false
+get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Squeekboard", "compact"]
+set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "compact", "{value}"]
+requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "compact"]
+apply = "live"
+enforce = "once"   # the keyboard's own keys change it too

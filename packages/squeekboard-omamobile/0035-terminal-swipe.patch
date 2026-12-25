@@ -1,0 +1,372 @@
+Swipe typing in terminals
+
+diff --git a/data/sm.puri.Squeekboard.gschema.xml b/data/sm.puri.Squeekboard.gschema.xml
+index 3c2daef..6f6f318 100644
+--- a/data/sm.puri.Squeekboard.gschema.xml
++++ b/data/sm.puri.Squeekboard.gschema.xml
+@@ -186,8 +186,9 @@
+         squeekboard-omamobile, experimental: slide from letter to letter
+         without lifting the finger. The strip offers other readings; Backspace
+         right after takes the word back. While this is on, a letter is typed
+-        when the finger lifts. English only; never in password, URL, email,
+-        number or terminal fields.
++        when the finger lifts. English only; never in password, URL, email or
++        number fields. In a terminal a letter repeats when the finger slides up
++        and rests there.
+       </description>
+     </key>
+     <key name='suggestions' type='b'>
+diff --git a/src/autocorrect/tracker.rs b/src/autocorrect/tracker.rs
+index 9663d71..b03ae12 100644
+--- a/src/autocorrect/tracker.rs
++++ b/src/autocorrect/tracker.rs
+@@ -366,6 +366,14 @@ impl Tracker {
+         self.private = true;
+     }
+ 
++    /// A key in a terminal: nothing is learned there either, but Backspace
++    /// still takes a swiped word back
++    pub fn terminal_key(&mut self) {
++        let swiped = self.swiped.take();
++        self.private_key();
++        self.swiped = swiped;
++    }
++
+     /// Something of ours went out: a key, a tap on the strip, an edit that waited
+     pub fn note_sent(&mut self, now_ms: u32) { self.last_sent_ms = Some(now_ms); }
+ 
+@@ -1707,6 +1715,37 @@ mod tests {
+         assert_eq!(run(&mut e, 150, true, "hello <  "), "Hello. ", "after a BackSpace");
+     }
+ 
++    #[test]
++    fn swiped_words_in_a_terminal() {
++        let w = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
++        let e = engine();
++        let mut t = Tracker::default();
++        t.new_field();
++        t.set_caps(false, false);
++        // (the application is told that the text is known: a pause keeps the word)
++        t.on_key_time(1000, true);
++        assert_eq!(t.swipe(&w(&["list"]), false, None, None).unwrap().insert, "list", "no capital");
++        t.on_key_time(9000, true);
++        assert_eq!(t.swipe(&w(&["files"]), false, None, None).unwrap().insert, " files", "a space, also after a pause");
++        // Backspace soon after takes the word; much later only a letter
++        t.terminal_key();
++        t.on_key_time(9500, false);
++        assert_eq!(t.erase_swiped().unwrap().deleted, " files");
++        t.on_key_time(10000, true);
++        t.swipe(&w(&["again"]), false, None, None).unwrap();
++        t.terminal_key();
++        t.on_key_time(20000, false);
++        assert!(t.erase_swiped().is_none());
++        // Ctrl+C, Enter: the next word stands alone
++        t.swipe(&w(&["make"]), false, None, None).unwrap();
++        t.terminal_key();
++        t.reset();
++        assert_eq!(t.swipe(&w(&["install"]), false, None, None).unwrap().insert, "install");
++        t.terminal_key();
++        t.on_text("/", &e, false, None);
++        assert!(t.take_learned().is_empty() && t.take_written().is_empty(), "nothing is learned in a terminal");
++    }
++
+     #[test]
+     fn swiped_words() {
+         let mut e = engine();
+diff --git a/src/layout.rs b/src/layout.rs
+index 6443d44..83bb14b 100644
+--- a/src/layout.rs
++++ b/src/layout.rs
+@@ -238,6 +238,7 @@ pub mod c {
+             };
+ 
+             let erase = layout.state.erase.take();
++            let repeated = submission.has_repeated();
+             submission.repeat(None);
+             // (a held letter: it is typed first, then gives way to what was chosen)
+             let choice = submission.take_choice();
+@@ -250,7 +251,9 @@ pub mod c {
+ 
+             if let Some(swipe) = layout.state.swipe.take() {
+                 layout.state.active_buttons.remove(&swipe.button);
+-                if swipe.moving {
++                if repeated {
++                    // (the finger rested above its letter: that was the repeat)
++                } else if swipe.moving {
+                     let action = layout.shape.get_button(&swipe.button).map(|b| b.action.clone());
+                     let shifted = layout.shape.get_button(&swipe.button).and_then(key_letter).map(|l| l.is_uppercase()).unwrap_or(false);
+                     submission.submit_swipe(&swipe.keys, &swipe.path, shifted, time);
+@@ -427,7 +430,7 @@ pub mod c {
+                         layout.state.active_buttons.insert(button.clone(), KeyState { pressed: PressType::Pressed });
+                         let letter = layout.shape.get_button(&button).and_then(key_letter).map(|l| l.to_string());
+                         if let Some(l) = letter { submission.letter_down((&button).into(), &l); }
+-                        layout.state.swipe = Some(Swipe { button, keys, path: vec![start], moving: false, tap });
++                        layout.state.swipe = Some(Swipe { button, keys, path: vec![start], moving: false, tap, rest: start });
+                     },
+                     None => {
+                         submission.note_tap(tap);
+@@ -506,6 +509,14 @@ pub mod c {
+                 return;
+             }
+ 
++            // a finger that leaves a terminal's letter begins a word
++            if layout.state.leaves_for_a_swipe((point.x as f32, point.y as f32)) {
++                submission.swipe_begins();
++                layout.rest_to_repeat(&mut submission);
++                drawing::queue_redraw(ui_keyboard);
++                return;
++            }
++
+             if let Some(waits) = &mut layout.state.waits {
+                 let (dx, up) = (point.x - waits.x, waits.y - point.y);
+                 match waits.slides {
+@@ -518,7 +529,7 @@ pub mod c {
+                         if let Some(at) = at { submission.choose(at); }
+                         drawing::queue_redraw(ui_keyboard);
+                     },
+-                    None => if !waits.repeats && up > REPEATS_UP && up > dx.abs() {
++                    None => if waits.swipe.is_none() && !waits.repeats && up > REPEATS_UP && up > dx.abs() {
+                         let button = waits.button.clone();
+                         let letter = layout.shape.get_button(&button).filter(|b| key_letter(b).is_some()).map(|b| b.action.clone());
+                         if let Some(Action::Submit { text: Some(t), .. }) = letter {
+@@ -541,6 +552,7 @@ pub mod c {
+                     layout.state.active_buttons.remove(&button);
+                     drawing::queue_redraw(ui_keyboard);
+                 }
++                if submission.in_terminal() { layout.rest_to_repeat(&mut submission); }
+                 return;
+             }
+ 
+@@ -936,6 +948,21 @@ impl SpaceSlide {
+ }
+ 
+ impl LayoutState {
++    /// The finger is far enough from a letter that waits to be swiping: the
++    /// letter gives way to the swipe. True if it just did.
++    fn leaves_for_a_swipe(&mut self, p: (f32, f32)) -> bool {
++        let moving = match self.waits.as_mut().and_then(|w| w.swipe.as_mut()) {
++            Some(swipe) => { swipe.drag(p); swipe.moving },
++            None => false,
++        };
++        if !moving { return false; }
++        if let Some(waits) = self.waits.take() {
++            self.active_buttons.remove(&waits.button);
++            self.swipe = waits.swipe;
++        }
++        true
++    }
++
+     fn drop_moving_swipe(&mut self) {
+         if self.swipe.as_ref().map(|s| s.moving).unwrap_or(false) {
+             if let Some(s) = self.swipe.take() { self.active_buttons.remove(&s.button); }
+@@ -953,8 +980,14 @@ struct Swipe {
+     tap: Option<(f32, f32)>,
+     path: Vec<(f32, f32)>,
+     moving: bool,
++    /// Where the finger last came to rest, about
++    rest: (f32, f32),
+ }
+ 
++/// A resting finger trembles; this far, in key widths, it has moved on
++const REST_WITHIN: f32 = 0.25;
++
++
+ /// A key of a terminal that is typed when the finger lifts
+ struct Waits {
+     button: ButtonPosition,
+@@ -965,6 +998,8 @@ struct Waits {
+     repeats: bool,
+     /// Its choices came up under a sliding finger
+     slid: bool,
++    /// The word this letter may begin, while swiping is on
++    swipe: Option<Swipe>,
+ }
+ 
+ /// This far sideways the extra row's choices open, this far up a letter repeats
+@@ -982,6 +1017,20 @@ impl Swipe {
+         self.moving = self.moving || far(self.path[0]) > SWIPE_STARTS;
+         self.path.push(p);
+     }
++
++    /// Has the finger moved on since it was last asked?
++    fn moved_on(&mut self) -> bool {
++        let (x, y) = match self.path.last() { Some(p) => *p, None => return false };
++        let far = ((x - self.rest.0).powi(2) + (y - self.rest.1).powi(2)).sqrt() / self.keys.unit();
++        if far > REST_WITHIN { self.rest = (x, y); }
++        far > REST_WITHIN
++    }
++
++    /// The finger has only gone up from its key so far
++    fn only_up(&self) -> bool {
++        let ((x0, y0), (x, y)) = match (self.path.first(), self.path.last()) { (Some(a), Some(b)) => (*a, *b), _ => return false };
++        y0 - y > (x - x0).abs() && (y0 - y) as f64 > REPEATS_UP
++    }
+ }
+ 
+ /// What a key of a terminal can become: by sliding at once, and when held
+@@ -1306,6 +1355,18 @@ impl Layout {
+         if !matches!(button.action, Action::ApplyModifier(_)) { self.apply_view_transition(&button.action); }
+     }
+ 
++    /// With swiping on in a terminal, up from a letter is the way into a word
++    /// as well: the letter repeats once the finger rests there
++    fn rest_to_repeat(&mut self, submission: &mut Submission) {
++        let swipe = match &mut self.state.swipe { Some(s) if s.moving => s, _ => return };
++        if submission.has_repeated() || !swipe.moved_on() { return; }
++        let letter = if swipe.only_up() { self.shape.get_button(&swipe.button).map(|b| b.action.clone()) } else { None };
++        match letter {
++            Some(Action::Submit { text: Some(t), .. }) => submission.repeat_after_rest(&t),
++            _ => submission.repeat(None),
++        }
++    }
++
+     /// Which of the choices of the held letter is under the finger
+     fn choice_under(&self, point: &c::Point, options: &[String]) -> Option<usize> {
+         let (held, _) = self.state.active_buttons.iter_pressed().next()?;
+@@ -2009,7 +2070,7 @@ mod test {
+         let keys = || crate::swipe::Keys::new(('a'..='z').enumerate().map(|(i, c)| (c, (i % 10) as f32 * 36.0, (i / 10) as f32 * 52.0)).collect::<Vec<_>>()).unwrap();
+         let state = |moving| LayoutState { waits: None, erase: None,
+             current_view: "base".into(), view_latched: LatchedState::Not, active_buttons: ActiveButtons(HashMap::new()),
+-            swipe: Some(Swipe { button: button.clone(), keys: keys(), tap: None, path: vec![(0.0, 0.0)], moving }),
++            swipe: Some(Swipe { button: button.clone(), keys: keys(), tap: None, path: vec![(0.0, 0.0)], moving, rest: (0.0, 0.0) }),
+             space: None,
+         };
+         let mut s = state(true);
+@@ -2020,6 +2081,37 @@ mod test {
+         assert!(s.swipe.is_some(), "a tap is typed when the next finger lands");
+     }
+ 
++    #[test]
++    fn a_letter_of_a_terminal_begins_a_word() {
++        let button = ButtonPosition { view: "base".into(), row: 0, position_in_row: 0 };
++        let keys = || crate::swipe::Keys::new(('a'..='z').enumerate().map(|(i, c)| (c, (i % 10) as f32 * 36.0, (i / 10) as f32 * 52.0)).collect::<Vec<_>>()).unwrap();
++        let state = |swipes: bool| {
++            let swipe = if swipes { Some(Swipe { button: button.clone(), keys: keys(), tap: None, path: vec![(0.0, 0.0)], moving: false, rest: (0.0, 0.0) }) } else { None };
++            LayoutState {
++                waits: Some(Waits { button: button.clone(), x: 0.0, y: 0.0, slides: None, repeats: false, slid: false, swipe }), erase: None,
++                current_view: "base".into(), view_latched: LatchedState::Not, active_buttons: ActiveButtons(HashMap::new()), swipe: None, space: None,
++            }
++        };
++        let mut s = state(true);
++        assert!(!s.leaves_for_a_swipe((10.0, 5.0)) && s.waits.is_some() && s.swipe.is_none(), "a rolling thumb: still a tap");
++        assert!(s.leaves_for_a_swipe((40.0, 5.0)) && s.waits.is_none());
++        let swipe = s.swipe.as_ref().unwrap();
++        assert!(swipe.moving && swipe.path.len() == 3 && !swipe.only_up());
++        assert!(!s.leaves_for_a_swipe((80.0, 5.0)), "once");
++        let mut s = state(true);
++        assert!(s.leaves_for_a_swipe((4.0, -40.0)) && s.swipe.as_ref().unwrap().only_up(), "up: a word, or a repeat when it rests");
++        let up = s.swipe.as_mut().unwrap();
++        assert!(up.moved_on() && !up.moved_on());
++        up.drag((5.0, -44.0));
++        assert!(!up.moved_on(), "a trembling finger rests");
++        up.drag((40.0, -44.0));
++        assert!(up.moved_on() && up.only_up());
++        up.drag((60.0, -44.0));
++        assert!(!up.only_up(), "on to the next letter");
++        let mut s = state(false);
++        assert!(!s.leaves_for_a_swipe((40.0, 5.0)) && s.waits.is_some(), "swiping is off");
++    }
++
+     #[test]
+     fn a_rolling_thumb_on_the_space_bar_does_not_slide() {
+         let mut s = SpaceSlide { button: ButtonPosition { view: "base".into(), row: 3, position_in_row: 2 }, x: 100.0, sliding: false };
+diff --git a/src/submission.rs b/src/submission.rs
+index 4e47377..a6cec69 100644
+--- a/src/submission.rs
++++ b/src/submission.rs
+@@ -188,7 +188,7 @@ impl AutoCorrect {
+         has_key && self.settings.as_ref().map(|s| s.boolean("swipe-typing")).unwrap_or(false)
+             && imservice.is_active()
+             && !imservice.hint().intersects(ContentHint::HIDDEN_TEXT | ContentHint::SENSITIVE_DATA)
+-            && matches!(imservice.purpose(), ContentPurpose::Normal | ContentPurpose::Alpha)
++            && matches!(imservice.purpose(), ContentPurpose::Normal | ContentPurpose::Alpha | ContentPurpose::Terminal)
+     }
+ 
+     /// (autocorrect, suggestions) for this text field
+@@ -388,6 +388,8 @@ pub struct Submission {
+     modifier_tapped: Option<(Modifier, std::time::Instant)>,
+     /// A letter that is typed again and again while its finger stays above it
+     repeats: Option<Repeats>,
++    /// ... and has it, since the finger went down? (it may have ended by itself)
++    repeated: bool,
+     held_letter: Option<HeldLetter>,
+     /// The comma key is down: a tap, or a hold that opens the menu
+     pub comma: Option<crate::comma_menu::HeldComma>,
+@@ -941,6 +943,8 @@ struct Repeats { letter: CString, field: Option<u32>, watched: bool, sent: u32,
+ /// As often as a keyboard with keys: 30 a second
+ const REPEAT_MS: u64 = 33;
+ const REPEAT_LONGEST: std::time::Duration = std::time::Duration::from_secs(5);
++/// How long a finger rests above its letter before it repeats, with swiping on
++const REPEAT_RESTS: std::time::Duration = std::time::Duration::from_millis(350);
+ 
+ /// The lift of a finger can get lost, and nobody is there to end it: a letter
+ /// that moves the cursor in vim ends by itself late, any other (x, u, p) early
+@@ -1056,6 +1060,7 @@ impl Submission {
+             modifiers_field: None,
+             modifier_tapped: None,
+             repeats: None,
++            repeated: false,
+             erasing: None,
+             erased: None,
+             slid: None,
+@@ -1180,18 +1185,35 @@ impl Submission {
+     /// A finger that slid up from a letter stays there. (`letter`: as typed)
+     pub fn repeat(&mut self, letter: Option<&CString>) {
+         self.held_letter = None;
++        self.repeated = false;
+         self.repeats = letter.map(|l| Repeats { letter: l.clone(), field: self.field(), watched: false, sent: 0, since: std::time::Instant::now() });
+     }
+ 
++    /// The same with swiping on: only once the finger has rested above its
++    /// letter. Each move of the finger begins the wait again.
++    pub fn repeat_after_rest(&mut self, letter: &CString) {
++        self.held_letter = None;
++        let since = std::time::Instant::now() + REPEAT_RESTS;
++        let field = self.field();
++        match &mut self.repeats {
++            Some(r) if r.sent == 0 && r.letter == *letter && r.field == field => r.since = since,
++            _ => self.repeats = Some(Repeats { letter: letter.clone(), field, watched: false, sent: 0, since }),
++        }
++    }
++
++    /// Has the letter under the finger repeated already?
++    pub fn has_repeated(&self) -> bool { self.repeated }
++
+     /// Goes on until the finger lifts or the field is another one
+     fn repeat_letter(&mut self) -> bool {
++        if self.repeats.as_ref().map(|r| std::time::Instant::now() < r.since).unwrap_or(false) { return true; }
+         let (letter, field) = match &mut self.repeats {
+             Some(r) if r.sent < most_repeats(r.letter.as_bytes()) && r.since.elapsed() < REPEAT_LONGEST => { r.sent += 1; (r.letter.clone(), r.field) },
+             _ => { self.repeats = None; return false; },
+         };
+         let sent = field.is_some() && field == self.field()
+             && self.imservice.as_mut().map(|im| im.commit_string(&letter).and_then(|()| im.commit()).is_ok()).unwrap_or(false);
+-        if !sent { self.repeats = None; }
++        if sent { self.repeated = true; } else { self.repeats = None; }
+         sent
+     }
+ 
+@@ -1241,7 +1263,10 @@ impl Submission {
+         ac.tracker.two_spaces_stop = ac.prose_field(imservice) && ac.setting("double-space-stop");
+         ac.sync(imservice, Some(time));
+         let (want_ac, want_strip) = ac.wanted(imservice);
+-        if !want_ac && !want_strip && !ac.swipe_wanted(imservice) { ac.tracker.private_key(); }      // a private field: every key is meant
++        // a private field, a terminal: every key is meant
++        let terminal = imservice.purpose() == imservice::ContentPurpose::Terminal;
++        if terminal { ac.tracker.terminal_key(); }
++        else if !want_ac && !want_strip && !ac.swipe_wanted(imservice) { ac.tracker.private_key(); }
+         let want_i = ac.i_wanted(imservice);
+         ac.engine.fix_i = want_i;
+         ac.engine.fix_contractions = ac.setting("contractions");
+@@ -1704,7 +1729,10 @@ impl Submission {
+         let (first, after) = ac.caps_wanted(im);
+         ac.tracker.set_caps(first, after);
+         ac.sync(im, Some(time));
+-        ac.tracker.on_key_time(time.0, im.text_before_cursor().is_some());
++        // (a terminal tells nothing of its text: after a pause the word before
++        // is still a word, and this one gets its space)
++        let terminal = im.purpose() == imservice::ContentPurpose::Terminal;
++        ac.tracker.on_key_time(time.0, terminal || im.text_before_cursor().is_some());
+         ac.engine.fix_i = ac.i_wanted(im);
+         let (prose, want_ac) = (ac.prose_field(im), ac.wanted(im).0);
+         ac.engine.fix_contractions = ac.setting("contractions");
