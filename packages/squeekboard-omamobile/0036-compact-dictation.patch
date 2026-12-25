@@ -1,0 +1,1366 @@
+The compact keyboard: one low row around the dictation key
+
+diff --git a/data/keyboards/compact-terminal/us.yaml b/data/keyboards/compact-terminal/us.yaml
+new file mode 100644
+index 0000000..fd22abd
+--- /dev/null
++++ b/data/keyboards/compact-terminal/us.yaml
+@@ -0,0 +1,46 @@
++# SPDX-License-Identifier: GPL-3.0-or-later
++# squeekboard-omamobile: the compact keyboard, one low row around the dictation key (src/compact.rs)
++---
++outlines:
++    default: { width: 40, height: 56 }
++    change-view: { width: 44, height: 56 }
++    action: { width: 40, height: 56 }
++    mic: { width: 114, height: 56 }
++    special-2: { width: 42, height: 56 }
++    special: { width: 40, height: 56 }
++    special-3: { width: 40, height: 56 }
++
++views:
++    base:
++        - "show_full Esc ctrl-c mic-big BackSpace space Return"
++
++buttons:
++    show_full:
++        action: "show_full"
++        outline: "change-view"
++        label: "󰌌"
++    Esc:
++        outline: "action"
++        keysym: "Escape"
++    # Ctrl and C at once
++    ctrl-c:
++        outline: "action"
++        keysym: "c"
++        label: "^C"
++    # Its label says how far the dictation is (src/compact.rs)
++    mic-big:
++        outline: "mic"
++        keysym: "XF86Dictate"
++        label: "󰍬 Speak"
++    BackSpace:
++        outline: "special-2"
++        icon: "edit-clear-symbolic"
++        action: "erase"
++    space:
++        outline: "special"
++        text: " "
++        label: "␣"
++    Return:
++        outline: "special-3"
++        icon: "key-enter"
++        keysym: "Return"
+diff --git a/data/keyboards/compact/us.yaml b/data/keyboards/compact/us.yaml
+new file mode 100644
+index 0000000..b9d442a
+--- /dev/null
++++ b/data/keyboards/compact/us.yaml
+@@ -0,0 +1,37 @@
++# SPDX-License-Identifier: GPL-3.0-or-later
++# squeekboard-omamobile: the compact keyboard, one low row around the dictation key (src/compact.rs)
++---
++outlines:
++    default: { width: 40, height: 56 }
++    change-view: { width: 48, height: 56 }
++    mic: { width: 168, height: 56 }
++    special-2: { width: 48, height: 56 }
++    special: { width: 48, height: 56 }
++    special-3: { width: 48, height: 56 }
++
++views:
++    base:
++        - "show_full mic-big BackSpace space Return"
++
++buttons:
++    show_full:
++        action: "show_full"
++        outline: "change-view"
++        label: "󰌌"
++    # Its label says how far the dictation is (src/compact.rs)
++    mic-big:
++        outline: "mic"
++        keysym: "XF86Dictate"
++        label: "󰍬 Speak"
++    BackSpace:
++        outline: "special-2"
++        icon: "edit-clear-symbolic"
++        action: "erase"
++    space:
++        outline: "special"
++        text: " "
++        label: "␣"
++    Return:
++        outline: "special-3"
++        icon: "key-enter"
++        keysym: "Return"
+diff --git a/data/keyboards/email/us.yaml b/data/keyboards/email/us.yaml
+index 3e6b1fb..d54ff3b 100644
+--- a/data/keyboards/email/us.yaml
++++ b/data/keyboards/email/us.yaml
+@@ -10,10 +10,10 @@ outlines:
+     special:       { width: 44.571, height: 52 }
+     special-2:     { width: 53.485, height: 52 }
+     special-3:     { width: 62.399, height: 52 }
+-    mic:           { width: 106.971, height: 40 }
+-    paste:         { width: 106.971, height: 40 }
+-    emoji:         { width: 71.314, height: 40 }
+-    hide:          { width: 71.314, height: 40 }
++    mic:           { width: 74.880, height: 40 }
++    paste:         { width: 78.445, height: 40 }
++    emoji:         { width: 74.880, height: 40 }
++    hide:          { width: 64.183, height: 40 }
+     spaceline-letters: { width: 160.457, height: 52 }
+     spaceline-symbols: { width: 115.886, height: 52 }
+     pad:           { width: 71.314, height: 52 }
+@@ -21,31 +21,31 @@ outlines:
+ 
+ views:
+     base:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "q w e r t y u i o p"
+         - "a s d f g h j k l"
+         - "show_upper z x c v b n m BackSpace"
+         - "show_numbers comma-at space-letters . Return-letters"
+     upper:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "Q W E R T Y U I O P"
+         - "A S D F G H J K L"
+         - "show_upper Z X C V B N M BackSpace"
+         - "show_numbers comma-at space-letters . Return-letters"
+     numbers:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "1 2 3 4 5 6 7 8 9 0"
+         - "@ # $ _ & - + ( ) /"
+         - "show_symbols * \" ' : ; ! ? BackSpace"
+         - "show_letters comma show_numpad space-symbols . Return-letters"
+     symbols:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "~ ` | • √ π ÷ × § Δ"
+         - "£ ¢ € ¥ ^ ° = { } \\"
+         - "show_numbers_from_symbols % © ® ™ ✓ [ ] BackSpace"
+         - "show_letters <-large show_numpad space-symbols >-large Return-letters"
+     numpad:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "+-pad 1-pad 2-pad 3-pad %-pad"
+         - "--pad 4-pad 5-pad 6-pad space-pad"
+         - "*-pad 7-pad 8-pad 9-pad BackSpace-pad"
+@@ -105,6 +105,11 @@ buttons:
+         outline: "emoji"
+         keysym: "XF86EmojiPicker"
+         label: "󰞅 Emoji"
++    # One low row around a large Mic key (src/compact.rs)
++    show_compact:
++        action: "show_compact"
++        outline: "hide"
++        label: "󰍬 Mini"
+     Hide:
+         outline: "hide"
+         keysym: "XF86Keyboard"
+diff --git a/data/keyboards/email/us_wide.yaml b/data/keyboards/email/us_wide.yaml
+index c3af70c..a218266 100644
+--- a/data/keyboards/email/us_wide.yaml
++++ b/data/keyboards/email/us_wide.yaml
+@@ -10,10 +10,10 @@ outlines:
+     special:       { width: 53.76,  height: 42 }
+     special-2:     { width: 80.64,  height: 42 }
+     special-3:     { width: 94.08,  height: 42 }
+-    mic:           { width: 161.28, height: 32 }
+-    paste:         { width: 161.28, height: 32 }
+-    emoji:         { width: 107.52, height: 32 }
+-    hide:          { width: 107.52, height: 32 }
++    mic:           { width: 112.896, height: 32 }
++    paste:         { width: 118.272, height: 32 }
++    emoji:         { width: 112.896, height: 32 }
++    hide:          { width: 96.768, height: 32 }
+     spaceline-letters: { width: 268.8, height: 42 }
+     spaceline-symbols: { width: 215.04, height: 42 }
+     pad:           { width: 107.52, height: 42 }
+@@ -21,31 +21,31 @@ outlines:
+ 
+ views:
+     base:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "q w e r t y u i o p"
+         - "a s d f g h j k l"
+         - "show_upper z x c v b n m BackSpace"
+         - "show_numbers comma-at space-letters . Return-letters"
+     upper:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "Q W E R T Y U I O P"
+         - "A S D F G H J K L"
+         - "show_upper Z X C V B N M BackSpace"
+         - "show_numbers comma-at space-letters . Return-letters"
+     numbers:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "1 2 3 4 5 6 7 8 9 0"
+         - "@ # $ _ & - + ( ) /"
+         - "show_symbols * \" ' : ; ! ? BackSpace"
+         - "show_letters comma show_numpad space-symbols . Return-letters"
+     symbols:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "~ ` | • √ π ÷ × § Δ"
+         - "£ ¢ € ¥ ^ ° = { } \\"
+         - "show_numbers_from_symbols % © ® ™ ✓ [ ] BackSpace"
+         - "show_letters <-large show_numpad space-symbols >-large Return-letters"
+     numpad:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "+-pad 1-pad 2-pad 3-pad %-pad"
+         - "--pad 4-pad 5-pad 6-pad space-pad"
+         - "*-pad 7-pad 8-pad 9-pad BackSpace-pad"
+@@ -105,6 +105,11 @@ buttons:
+         outline: "emoji"
+         keysym: "XF86EmojiPicker"
+         label: "󰞅 Emoji"
++    # One low row around a large Mic key (src/compact.rs)
++    show_compact:
++        action: "show_compact"
++        outline: "hide"
++        label: "󰍬 Mini"
+     Hide:
+         outline: "hide"
+         keysym: "XF86Keyboard"
+diff --git a/data/keyboards/terminal/us.yaml b/data/keyboards/terminal/us.yaml
+index 36ce5f4..db3f2b3 100644
+--- a/data/keyboards/terminal/us.yaml
++++ b/data/keyboards/terminal/us.yaml
+@@ -10,10 +10,10 @@ outlines:
+     special:             { width: 50.512, height: 52 }
+     special-2:           { width: 60.614, height: 52 }
+     special-3:           { width: 70.717, height: 52 }
+-    mic:                 { width: 121.230, height: 36 }
+-    paste:               { width: 121.230, height: 36 }
+-    emoji:               { width: 80.820, height: 36 }
+-    hide:                { width: 80.820, height: 36 }
++    mic:                 { width: 84.861, height: 36 }
++    paste:               { width: 88.902, height: 36 }
++    emoji:               { width: 84.861, height: 36 }
++    hide:                { width: 72.738, height: 36 }
+     spaceline-letters:   { width: 181.846, height: 52 }
+     spaceline-symbols:   { width: 131.333, height: 52 }
+     pad:                 { width: 80.820, height: 52 }
+@@ -28,42 +28,42 @@ outlines:
+ 
+ views:
+     base:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "Esc-small Tab-small Ctrl Alt :-small /-small {-small |-small ↑ ↓"
+         - "q w e r t y u i o p"
+         - "quote-thin a s d f g h j k l --thin"
+         - "show_upper z x c v b n m BackSpace"
+         - "show_numbers comma space-letters . Return-letters"
+     upper:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "Esc-small Tab-small Ctrl Alt Shift show_actions PageUp PageDown Home End"
+         - "Q W E R T Y U I O P"
+         - "/-thin A S D F G H J K L |-thin"
+         - "show_upper Z X C V B N M BackSpace"
+         - "show_numbers comma space-letters . Return-letters"
+     numbers:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "Esc-small Tab-small Ctrl Alt :-small /-small {-small |-small ↑ ↓"
+         - "1 2 3 4 5 6 7 8 9 0"
+         - "@ # $ _ & - + ( ) /"
+         - "show_symbols * \" ' : ; ! ? BackSpace"
+         - "show_letters comma show_numpad space-symbols . Return-letters"
+     symbols:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "Esc-small Tab-small Ctrl Alt :-small /-small {-small |-small ↑ ↓"
+         - "~ ` | • √ π ÷ × § Δ"
+         - "£ ¢ € ¥ ^ ° = { } \\"
+         - "show_numbers_from_symbols % © ® ™ ✓ [ ] BackSpace"
+         - "show_letters <-large show_numpad space-symbols >-large Return-letters"
+     numpad:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "Esc-small Tab-small Ctrl Alt :-small /-small {-small |-small ↑ ↓"
+         - "+-pad 1-pad 2-pad 3-pad %-pad"
+         - "--pad 4-pad 5-pad 6-pad space-pad"
+         - "*-pad 7-pad 8-pad 9-pad BackSpace-pad"
+         - "show_letters-pad comma-pad show_numbers-pad 0-pad =-pad .-pad Return-pad"
+     actions:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "Esc-small Tab-small Ctrl Alt Shift Ins-small PageUp PageDown Home End"
+         - "F1 F2 F3 F4 F5 F6"
+         - "F7 F8 F9 F10 F11 F12"
+@@ -124,6 +124,11 @@ buttons:
+         outline: "emoji"
+         keysym: "XF86EmojiPicker"
+         label: "󰞅 Emoji"
++    # One low row around a large Mic key (src/compact.rs)
++    show_compact:
++        action: "show_compact"
++        outline: "hide"
++        label: "󰍬 Mini"
+     Hide:
+         outline: "hide"
+         keysym: "XF86Keyboard"
+diff --git a/data/keyboards/terminal/us_wide.yaml b/data/keyboards/terminal/us_wide.yaml
+index aa57062..4ff65fb 100644
+--- a/data/keyboards/terminal/us_wide.yaml
++++ b/data/keyboards/terminal/us_wide.yaml
+@@ -10,10 +10,10 @@ outlines:
+     special:             { width: 61.824, height: 42 }
+     special-2:           { width: 92.736, height: 42 }
+     special-3:           { width: 108.192, height: 42 }
+-    mic:                 { width: 185.472, height: 30 }
+-    paste:               { width: 185.472, height: 30 }
+-    emoji:               { width: 123.648, height: 30 }
+-    hide:                { width: 123.648, height: 30 }
++    mic:                 { width: 129.830, height: 30 }
++    paste:               { width: 136.013, height: 30 }
++    emoji:               { width: 129.830, height: 30 }
++    hide:                { width: 111.283, height: 30 }
+     spaceline-letters:   { width: 309.120, height: 42 }
+     spaceline-symbols:   { width: 247.296, height: 42 }
+     pad:                 { width: 123.648, height: 42 }
+@@ -28,42 +28,42 @@ outlines:
+ 
+ views:
+     base:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "Esc-small Tab-small Ctrl Alt :-small /-small {-small |-small ↑ ↓"
+         - "q w e r t y u i o p"
+         - "quote-thin a s d f g h j k l --thin"
+         - "show_upper z x c v b n m BackSpace"
+         - "show_numbers comma space-letters . Return-letters"
+     upper:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "Esc-small Tab-small Ctrl Alt Shift show_actions PageUp PageDown Home End"
+         - "Q W E R T Y U I O P"
+         - "/-thin A S D F G H J K L |-thin"
+         - "show_upper Z X C V B N M BackSpace"
+         - "show_numbers comma space-letters . Return-letters"
+     numbers:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "Esc-small Tab-small Ctrl Alt :-small /-small {-small |-small ↑ ↓"
+         - "1 2 3 4 5 6 7 8 9 0"
+         - "@ # $ _ & - + ( ) /"
+         - "show_symbols * \" ' : ; ! ? BackSpace"
+         - "show_letters comma show_numpad space-symbols . Return-letters"
+     symbols:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "Esc-small Tab-small Ctrl Alt :-small /-small {-small |-small ↑ ↓"
+         - "~ ` | • √ π ÷ × § Δ"
+         - "£ ¢ € ¥ ^ ° = { } \\"
+         - "show_numbers_from_symbols % © ® ™ ✓ [ ] BackSpace"
+         - "show_letters <-large show_numpad space-symbols >-large Return-letters"
+     numpad:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "Esc-small Tab-small Ctrl Alt :-small /-small {-small |-small ↑ ↓"
+         - "+-pad 1-pad 2-pad 3-pad %-pad"
+         - "--pad 4-pad 5-pad 6-pad space-pad"
+         - "*-pad 7-pad 8-pad 9-pad BackSpace-pad"
+         - "show_letters-pad comma-pad show_numbers-pad 0-pad =-pad .-pad Return-pad"
+     actions:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "Esc-small Tab-small Ctrl Alt Shift Ins-small PageUp PageDown Home End"
+         - "F1 F2 F3 F4 F5 F6"
+         - "F7 F8 F9 F10 F11 F12"
+@@ -124,6 +124,11 @@ buttons:
+         outline: "emoji"
+         keysym: "XF86EmojiPicker"
+         label: "󰞅 Emoji"
++    # One low row around a large Mic key (src/compact.rs)
++    show_compact:
++        action: "show_compact"
++        outline: "hide"
++        label: "󰍬 Mini"
+     Hide:
+         outline: "hide"
+         keysym: "XF86Keyboard"
+diff --git a/data/keyboards/url/us.yaml b/data/keyboards/url/us.yaml
+index e4ab006..0f35f1f 100644
+--- a/data/keyboards/url/us.yaml
++++ b/data/keyboards/url/us.yaml
+@@ -10,10 +10,10 @@ outlines:
+     special:       { width: 44.571, height: 52 }
+     special-2:     { width: 53.485, height: 52 }
+     special-3:     { width: 62.399, height: 52 }
+-    mic:           { width: 106.971, height: 40 }
+-    paste:         { width: 106.971, height: 40 }
+-    emoji:         { width: 71.314, height: 40 }
+-    hide:          { width: 71.314, height: 40 }
++    mic:           { width: 74.880, height: 40 }
++    paste:         { width: 78.445, height: 40 }
++    emoji:         { width: 74.880, height: 40 }
++    hide:          { width: 64.183, height: 40 }
+     spaceline-letters: { width: 160.457, height: 52 }
+     spaceline-symbols: { width: 115.886, height: 52 }
+     pad:           { width: 71.314, height: 52 }
+@@ -21,31 +21,31 @@ outlines:
+ 
+ views:
+     base:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "q w e r t y u i o p"
+         - "a s d f g h j k l"
+         - "show_upper z x c v b n m BackSpace"
+         - "show_numbers comma-slash space-letters . Return-letters"
+     upper:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "Q W E R T Y U I O P"
+         - "A S D F G H J K L"
+         - "show_upper Z X C V B N M BackSpace"
+         - "show_numbers comma-slash space-letters . Return-letters"
+     numbers:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "1 2 3 4 5 6 7 8 9 0"
+         - "@ # $ _ & - + ( ) /"
+         - "show_symbols * \" ' : ; ! ? BackSpace"
+         - "show_letters comma show_numpad space-symbols . Return-letters"
+     symbols:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "~ ` | • √ π ÷ × § Δ"
+         - "£ ¢ € ¥ ^ ° = { } \\"
+         - "show_numbers_from_symbols % © ® ™ ✓ [ ] BackSpace"
+         - "show_letters <-large show_numpad space-symbols >-large Return-letters"
+     numpad:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "+-pad 1-pad 2-pad 3-pad %-pad"
+         - "--pad 4-pad 5-pad 6-pad space-pad"
+         - "*-pad 7-pad 8-pad 9-pad BackSpace-pad"
+@@ -105,6 +105,11 @@ buttons:
+         outline: "emoji"
+         keysym: "XF86EmojiPicker"
+         label: "󰞅 Emoji"
++    # One low row around a large Mic key (src/compact.rs)
++    show_compact:
++        action: "show_compact"
++        outline: "hide"
++        label: "󰍬 Mini"
+     Hide:
+         outline: "hide"
+         keysym: "XF86Keyboard"
+diff --git a/data/keyboards/url/us_wide.yaml b/data/keyboards/url/us_wide.yaml
+index 92df32e..bf86c2c 100644
+--- a/data/keyboards/url/us_wide.yaml
++++ b/data/keyboards/url/us_wide.yaml
+@@ -10,10 +10,10 @@ outlines:
+     special:       { width: 53.76,  height: 42 }
+     special-2:     { width: 80.64,  height: 42 }
+     special-3:     { width: 94.08,  height: 42 }
+-    mic:           { width: 161.28, height: 32 }
+-    paste:         { width: 161.28, height: 32 }
+-    emoji:         { width: 107.52, height: 32 }
+-    hide:          { width: 107.52, height: 32 }
++    mic:           { width: 112.896, height: 32 }
++    paste:         { width: 118.272, height: 32 }
++    emoji:         { width: 112.896, height: 32 }
++    hide:          { width: 96.768, height: 32 }
+     spaceline-letters: { width: 268.8, height: 42 }
+     spaceline-symbols: { width: 215.04, height: 42 }
+     pad:           { width: 107.52, height: 42 }
+@@ -21,31 +21,31 @@ outlines:
+ 
+ views:
+     base:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "q w e r t y u i o p"
+         - "a s d f g h j k l"
+         - "show_upper z x c v b n m BackSpace"
+         - "show_numbers comma-slash space-letters . Return-letters"
+     upper:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "Q W E R T Y U I O P"
+         - "A S D F G H J K L"
+         - "show_upper Z X C V B N M BackSpace"
+         - "show_numbers comma-slash space-letters . Return-letters"
+     numbers:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "1 2 3 4 5 6 7 8 9 0"
+         - "@ # $ _ & - + ( ) /"
+         - "show_symbols * \" ' : ; ! ? BackSpace"
+         - "show_letters comma show_numpad space-symbols . Return-letters"
+     symbols:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "~ ` | • √ π ÷ × § Δ"
+         - "£ ¢ € ¥ ^ ° = { } \\"
+         - "show_numbers_from_symbols % © ® ™ ✓ [ ] BackSpace"
+         - "show_letters <-large show_numpad space-symbols >-large Return-letters"
+     numpad:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "+-pad 1-pad 2-pad 3-pad %-pad"
+         - "--pad 4-pad 5-pad 6-pad space-pad"
+         - "*-pad 7-pad 8-pad 9-pad BackSpace-pad"
+@@ -105,6 +105,11 @@ buttons:
+         outline: "emoji"
+         keysym: "XF86EmojiPicker"
+         label: "󰞅 Emoji"
++    # One low row around a large Mic key (src/compact.rs)
++    show_compact:
++        action: "show_compact"
++        outline: "hide"
++        label: "󰍬 Mini"
+     Hide:
+         outline: "hide"
+         keysym: "XF86Keyboard"
+diff --git a/data/keyboards/us.yaml b/data/keyboards/us.yaml
+index 51511e3..19d0e9c 100644
+--- a/data/keyboards/us.yaml
++++ b/data/keyboards/us.yaml
+@@ -15,10 +15,10 @@ outlines:
+     special:       { width: 44.571, height: 52 }
+     special-2:     { width: 53.485, height: 52 }
+     special-3:     { width: 62.399, height: 52 }
+-    mic:           { width: 106.971, height: 40 }
+-    paste:         { width: 106.971, height: 40 }
+-    emoji:         { width: 71.314, height: 40 }
+-    hide:          { width: 71.314, height: 40 }
++    mic:           { width: 74.880, height: 40 }
++    paste:         { width: 78.445, height: 40 }
++    emoji:         { width: 74.880, height: 40 }
++    hide:          { width: 64.183, height: 40 }
+     spaceline-letters: { width: 160.457, height: 52 }
+     spaceline-symbols: { width: 115.886, height: 52 }
+     pad:           { width: 71.314, height: 52 }
+@@ -26,31 +26,31 @@ outlines:
+ 
+ views:
+     base:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "q w e r t y u i o p"
+         - "a s d f g h j k l"
+         - "show_upper z x c v b n m BackSpace"
+         - "show_numbers comma space-letters . Return-letters"
+     upper:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "Q W E R T Y U I O P"
+         - "A S D F G H J K L"
+         - "show_upper Z X C V B N M BackSpace"
+         - "show_numbers comma space-letters . Return-letters"
+     numbers:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "1 2 3 4 5 6 7 8 9 0"
+         - "@ # $ _ & - + ( ) /"
+         - "show_symbols * \" ' : ; ! ? BackSpace"
+         - "show_letters comma show_numpad space-symbols . Return-letters"
+     symbols:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "~ ` | • √ π ÷ × § Δ"
+         - "£ ¢ € ¥ ^ ° = { } \\"
+         - "show_numbers_from_symbols % © ® ™ ✓ [ ] BackSpace"
+         - "show_letters <-large show_numpad space-symbols >-large Return-letters"
+     numpad:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "+-pad 1-pad 2-pad 3-pad %-pad"
+         - "--pad 4-pad 5-pad 6-pad space-pad"
+         - "*-pad 7-pad 8-pad 9-pad BackSpace-pad"
+@@ -110,6 +110,11 @@ buttons:
+         outline: "emoji"
+         keysym: "XF86EmojiPicker"
+         label: "󰞅 Emoji"
++    # One low row around a large Mic key (src/compact.rs)
++    show_compact:
++        action: "show_compact"
++        outline: "hide"
++        label: "󰍬 Mini"
+     Hide:
+         outline: "hide"
+         keysym: "XF86Keyboard"
+diff --git a/data/keyboards/us_wide.yaml b/data/keyboards/us_wide.yaml
+index 2176eb0..3fe59b8 100644
+--- a/data/keyboards/us_wide.yaml
++++ b/data/keyboards/us_wide.yaml
+@@ -15,10 +15,10 @@ outlines:
+     special:       { width: 53.76,  height: 42 }
+     special-2:     { width: 80.64,  height: 42 }
+     special-3:     { width: 94.08,  height: 42 }
+-    mic:           { width: 161.28, height: 32 }
+-    paste:         { width: 161.28, height: 32 }
+-    emoji:         { width: 107.52, height: 32 }
+-    hide:          { width: 107.52, height: 32 }
++    mic:           { width: 112.896, height: 32 }
++    paste:         { width: 118.272, height: 32 }
++    emoji:         { width: 112.896, height: 32 }
++    hide:          { width: 96.768, height: 32 }
+     spaceline-letters: { width: 268.8, height: 42 }
+     spaceline-symbols: { width: 215.04, height: 42 }
+     pad:           { width: 107.52, height: 42 }
+@@ -26,31 +26,31 @@ outlines:
+ 
+ views:
+     base:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "q w e r t y u i o p"
+         - "a s d f g h j k l"
+         - "show_upper z x c v b n m BackSpace"
+         - "show_numbers comma space-letters . Return-letters"
+     upper:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "Q W E R T Y U I O P"
+         - "A S D F G H J K L"
+         - "show_upper Z X C V B N M BackSpace"
+         - "show_numbers comma space-letters . Return-letters"
+     numbers:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "1 2 3 4 5 6 7 8 9 0"
+         - "@ # $ _ & - + ( ) /"
+         - "show_symbols * \" ' : ; ! ? BackSpace"
+         - "show_letters comma show_numpad space-symbols . Return-letters"
+     symbols:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "~ ` | • √ π ÷ × § Δ"
+         - "£ ¢ € ¥ ^ ° = { } \\"
+         - "show_numbers_from_symbols % © ® ™ ✓ [ ] BackSpace"
+         - "show_letters <-large show_numpad space-symbols >-large Return-letters"
+     numpad:
+-        - "Mic Paste Emoji Hide"
++        - "Mic show_compact Paste Emoji Hide"
+         - "+-pad 1-pad 2-pad 3-pad %-pad"
+         - "--pad 4-pad 5-pad 6-pad space-pad"
+         - "*-pad 7-pad 8-pad 9-pad BackSpace-pad"
+@@ -110,6 +110,11 @@ buttons:
+         outline: "emoji"
+         keysym: "XF86EmojiPicker"
+         label: "󰞅 Emoji"
++    # One low row around a large Mic key (src/compact.rs)
++    show_compact:
++        action: "show_compact"
++        outline: "hide"
++        label: "󰍬 Mini"
+     Hide:
+         outline: "hide"
+         keysym: "XF86Keyboard"
+diff --git a/data/sm.puri.Squeekboard.gschema.xml b/data/sm.puri.Squeekboard.gschema.xml
+index 6f6f318..774d35c 100644
+--- a/data/sm.puri.Squeekboard.gschema.xml
++++ b/data/sm.puri.Squeekboard.gschema.xml
+@@ -179,6 +179,16 @@
+         the cursor. While this is on, the space is typed when the finger lifts.
+       </description>
+     </key>
++    <key name='compact' type='b'>
++      <default>false</default>
++      <summary>Compact keyboard for dictation</summary>
++      <description>
++        squeekboard-omamobile: one low row with a large Mic key, Backspace,
++        space and Enter, in terminals also Esc and Ctrl+C. The key Mini of the
++        keyboard turns it on, its left key turns it off. Password, PIN and
++        number fields always get the full keyboard.
++      </description>
++    </key>
+     <key name='swipe-typing' type='b'>
+       <default>false</default>
+       <summary>Type words by sliding over the letters</summary>
+diff --git a/src/action.rs b/src/action.rs
+index 5cbd27f..d9fba89 100644
+--- a/src/action.rs
++++ b/src/action.rs
+@@ -50,6 +50,8 @@ pub enum Action {
+     /// Erase a position behind the cursor
+     Erase,
+     ShowPreferences,
++    /// To the compact keyboard, or back to the full one
++    Compact(bool),
+ }
+ 
+ impl Action {
+diff --git a/src/animation.rs b/src/animation.rs
+index eb32a8a..19e161b 100644
+--- a/src/animation.rs
++++ b/src/animation.rs
+@@ -23,6 +23,8 @@ pub struct Contents {
+     pub purpose: ContentPurpose,
+     /// A row of digits above the letters
+     pub number_row: bool,
++    /// One low row for dictation instead of the keyboard
++    pub compact: bool,
+ }
+ 
+ /// The outwardly visible state of visibility
+diff --git a/src/comma_menu.rs b/src/comma_menu.rs
+index 0413f3a..f68e273 100644
+--- a/src/comma_menu.rs
++++ b/src/comma_menu.rs
+@@ -108,7 +108,8 @@ pub fn watch_settings(state: crate::main::EventLoop) {
+     use gio::prelude::SettingsExt;
+     let schema = match gio::SettingsSchemaSource::default().and_then(|s| s.lookup("sm.puri.Squeekboard", true)) { Some(s) => s, None => return };
+     let settings = gio::Settings::new("sm.puri.Squeekboard");
+-    for key in ["key-height", "number-row"] {
++    crate::panel::tell_of_width(state.clone());
++    for key in ["key-height", "number-row", "compact"] {
+         if !schema.has_key(key) { continue; }
+         let state = state.clone();
+         settings.connect_changed(Some(key), move |s, k| {
+diff --git a/src/compact.rs b/src/compact.rs
+new file mode 100644
+index 0000000..e4fda0b
+--- /dev/null
++++ b/src/compact.rs
+@@ -0,0 +1,236 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++
++//! squeekboard-omamobile: the compact keyboard, one low row around a large key
++//! for dictation.
++//!
++//! The key "Mini" of the full keyboard puts it there, the keyboard sign at its
++//! left end takes it away again, and gsettings `compact` remembers it. Never
++//! for passwords, PINs and numbers, and never without a text field that says
++//! what it is: there it is always the full keyboard.
++//!
++//! The dictation key sends the same keysym as the Mic key of the full keyboard
++//! (XF86Dictate), so what starts and stops the dictation is said in one place,
++//! omamobile-shell's hypr/phone.lua. Here it is only shown how far voxtype is,
++//! from its state file. No recording is ever read or started here.
++
++use std::cell::RefCell;
++use std::path::PathBuf;
++use std::time::{Duration, Instant};
++
++use crate::imservice::{ContentHint, ContentPurpose};
++
++/// How tall the row is, in logical pixels
++pub const HEIGHT: u32 = 66;
++
++/// The names of its keys in data/keyboards/compact
++pub const MIC: &[u8] = b"mic-big";
++pub const INTERRUPT: &[u8] = b"ctrl-c";
++
++fn settings() -> Option<gio::Settings> {
++    let schema = gio::SettingsSchemaSource::default()?.lookup("sm.puri.Squeekboard", true)?;
++    if schema.has_key("compact") { Some(gio::Settings::new("sm.puri.Squeekboard")) } else { None }
++}
++
++/// Did the owner choose it? (an older schema has no key)
++pub fn chosen() -> bool {
++    use gio::prelude::SettingsExt;
++    !cfg!(test) && settings().map(|s| s.boolean("compact")).unwrap_or(false)
++}
++
++pub fn choose(compact: bool) {
++    use gio::prelude::SettingsExt;
++    if let Some(s) = settings() { let _ = s.set_boolean("compact", compact); }
++}
++
++/// In this text field?
++pub fn fits(hint: ContentHint, purpose: ContentPurpose) -> bool {
++    use crate::imservice::ContentPurpose::*;
++    !hint.intersects(ContentHint::HIDDEN_TEXT | ContentHint::SENSITIVE_DATA)
++        && matches!(purpose, Normal | Alpha | Name | Url | Email | Terminal)
++}
++
++/// The folder of data/keyboards with its keys
++pub fn keyboard(purpose: ContentPurpose) -> &'static str {
++    if purpose == ContentPurpose::Terminal { "compact-terminal" } else { "compact" }
++}
++
++/// What voxtype says of itself
++#[derive(Clone, Copy, Debug, PartialEq)]
++enum Voxtype {
++    /// It does not run: ordinary, it is started when it is wanted
++    Off,
++    Idle,
++    Recording,
++    Writing,
++}
++
++/// What the dictation key shows
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub enum Mic {
++    Ready,
++    /// Pressed, but nothing listens yet: words said now are lost
++    Starting,
++    Listening,
++    Writing,
++    /// Nothing came of the press
++    NoAnswer,
++}
++
++/// This long after a press voxtype has to listen
++const STARTS_WITHIN: Duration = Duration::from_secs(4);
++/// ... and this long it is said that it did not
++const TELLS_FOR: Duration = Duration::from_secs(5);
++const LOOKS: Duration = Duration::from_millis(100);
++
++impl Mic {
++    fn of(voxtype: Voxtype, pressed: Option<Duration>) -> Mic {
++        match (voxtype, pressed) {
++            (Voxtype::Recording, _) => Mic::Listening,
++            (Voxtype::Writing, _) => Mic::Writing,
++            (_, Some(d)) if d < STARTS_WITHIN => Mic::Starting,
++            (_, Some(d)) if d < STARTS_WITHIN + TELLS_FOR => Mic::NoAnswer,
++            _ => Mic::Ready,
++        }
++    }
++
++    pub fn label(self) -> &'static str {
++        match self {
++            Mic::Ready => "\u{f036c} Speak",
++            Mic::Starting => "Wait \u{2026}",
++            Mic::Listening => "\u{f036c} Listening",
++            Mic::Writing => "Writing \u{2026}",
++            Mic::NoAnswer => "\u{f036d} Voice is off",
++        }
++    }
++}
++
++fn read(state: Option<&str>, alive: bool) -> Voxtype {
++    match state.map(str::trim) {
++        _ if !alive => Voxtype::Off,
++        Some("recording") | Some("streaming") => Voxtype::Recording,
++        Some("transcribing") => Voxtype::Writing,
++        Some(_) => Voxtype::Idle,
++        None => Voxtype::Off,
++    }
++}
++
++fn folder() -> Option<PathBuf> { std::env::var_os("XDG_RUNTIME_DIR").map(|d| PathBuf::from(d).join("voxtype")) }
++
++fn voxtype() -> Voxtype {
++    let folder = match folder() { Some(f) => f, None => return Voxtype::Off };
++    let state = std::fs::read_to_string(folder.join("state")).ok();
++    // (one that was killed leaves its last word behind)
++    let alive = std::fs::read_to_string(folder.join("pid")).ok()
++        .map(|p| p.trim().parse::<u32>().map(|p| std::path::Path::new("/proc").join(p.to_string()).exists()).unwrap_or(true))
++        .unwrap_or(true);
++    read(state.as_deref(), alive)
++}
++
++struct Watch {
++    /// The compact keyboard is the one on screen
++    shown: bool,
++    voxtype: Voxtype,
++    pressed: Option<Instant>,
++    said: Mic,
++    monitor: Option<gio::FileMonitor>,
++    looking: bool,
++}
++
++thread_local! {
++    static WATCH: RefCell<Watch> = RefCell::new(Watch { shown: false, voxtype: Voxtype::Off, pressed: None, said: Mic::Ready, monitor: None, looking: false });
++}
++
++/// What the dictation key says now
++pub fn mic() -> Mic { WATCH.with(|w| w.borrow().said) }
++
++/// This keyboard came on screen, or another one, or none
++pub fn shown(compact: bool) {
++    let changed = WATCH.with(|w| {
++        let mut w = w.borrow_mut();
++        let changed = w.shown != compact;
++        w.shown = compact;
++        if !compact { w.monitor = None; w.pressed = None; }
++        changed
++    });
++    if compact && changed { look(); }
++}
++
++/// The dictation key went down (what it does is done elsewhere)
++pub fn pressed() {
++    WATCH.with(|w| {
++        let mut w = w.borrow_mut();
++        // while it listens or starts the press ends it
++        w.pressed = match w.said { Mic::Ready | Mic::NoAnswer => Some(Instant::now()), _ => None };
++    });
++    look();
++}
++
++/// Reads the state and shows it. Voxtype's file tells of each change; only
++/// between a press and the end of the dictation it is looked at now and then,
++/// as a voxtype that starts makes its folder anew.
++fn look() {
++    use gio::prelude::{FileExt, FileMonitorExt};
++    let now = voxtype();
++    let (redraw, again) = WATCH.with(|w| {
++        let mut w = w.borrow_mut();
++        if !w.shown { w.looking = false; return (false, false); }
++        w.voxtype = now;
++        if matches!(now, Voxtype::Recording | Voxtype::Writing) { w.pressed = None; }
++        if w.pressed.map(|p| p.elapsed() >= STARTS_WITHIN + TELLS_FOR).unwrap_or(false) { w.pressed = None; }
++        let there = folder().map(|f| f.is_dir()).unwrap_or(false);
++        if !there { w.monitor = None; }
++        if there && w.monitor.is_none() {
++            w.monitor = folder().and_then(|f| gio::File::for_path(f.join("state")).monitor_file(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE).ok());
++            if let Some(m) = &w.monitor { m.connect_changed(|_, _, _, _| look_soon()); }
++        }
++        let say = Mic::of(now, w.pressed.map(|p| p.elapsed()));
++        let redraw = say != w.said;
++        w.said = say;
++        let again = (say != Mic::Ready) && !w.looking;
++        if say == Mic::Ready { w.looking = false; }
++        if again { w.looking = true; }
++        (redraw, again)
++    });
++    if redraw { crate::drawing::redraw_last(); }
++    if again { glib::timeout_add_local(LOOKS, || {
++        look();
++        if WATCH.with(|w| w.borrow().looking) { glib::ControlFlow::Continue } else { glib::ControlFlow::Break }
++    }); }
++}
++
++fn look_soon() { glib::idle_add_local_once(look); }
++
++#[cfg(test)]
++mod test {
++    use super::*;
++
++    #[test]
++    fn never_for_a_password() {
++        assert!(fits(ContentHint::NONE, ContentPurpose::Normal) && fits(ContentHint::NONE, ContentPurpose::Terminal));
++        for p in [ContentPurpose::Password, ContentPurpose::Pin, ContentPurpose::Digits, ContentPurpose::Number, ContentPurpose::Phone] {
++            assert!(!fits(ContentHint::NONE, p), "{:?}", p);
++        }
++        assert!(!fits(ContentHint::HIDDEN_TEXT, ContentPurpose::Normal) && !fits(ContentHint::SENSITIVE_DATA, ContentPurpose::Terminal));
++    }
++
++    #[test]
++    fn listening_only_when_voxtype_says_so() {
++        let ms = |n| Some(Duration::from_millis(n));
++        assert_eq!(Mic::of(Voxtype::Off, None), Mic::Ready, "not running is ordinary");
++        assert_eq!(Mic::of(Voxtype::Off, ms(700)), Mic::Starting);
++        assert_eq!(Mic::of(Voxtype::Idle, ms(700)), Mic::Starting);
++        assert_eq!(Mic::of(Voxtype::Recording, ms(900)), Mic::Listening);
++        assert_eq!(Mic::of(Voxtype::Writing, None), Mic::Writing);
++        assert_eq!(Mic::of(Voxtype::Off, ms(4500)), Mic::NoAnswer);
++        assert_eq!(Mic::of(Voxtype::Off, ms(12000)), Mic::Ready);
++    }
++
++    #[test]
++    fn what_the_state_file_says() {
++        assert_eq!(read(Some("recording\n"), true), Voxtype::Recording);
++        assert_eq!(read(Some("streaming"), true), Voxtype::Recording);
++        assert_eq!(read(Some("idle"), true), Voxtype::Idle);
++        assert_eq!(read(None, true), Voxtype::Off);
++        assert_eq!(read(Some("recording"), false), Voxtype::Off, "a dead one listens to nobody");
++    }
++}
+diff --git a/src/data/parsing.rs b/src/data/parsing.rs
+index a699d43..b9ecdd0 100644
+--- a/src/data/parsing.rs
++++ b/src/data/parsing.rs
+@@ -99,6 +99,11 @@ enum Action {
+     SetView(String),
+     #[serde(rename="show_prefs")]
+     ShowPrefs,
++    /// The compact keyboard, one low row, and back
++    #[serde(rename="show_compact")]
++    ShowCompact,
++    #[serde(rename="show_full")]
++    ShowFull,
+     /// Remove last character
+     #[serde(rename="erase")]
+     Erase,
+@@ -418,6 +423,8 @@ fn create_action<H: logging::Handler>(
+             Action::ShowPrefs
+         ) => crate::action::Action::ShowPreferences,
+         SubmitData::Action(Action::Erase) => action::Action::Erase,
++        SubmitData::Action(Action::ShowCompact) => action::Action::Compact(true),
++        SubmitData::Action(Action::ShowFull) => action::Action::Compact(false),
+         SubmitData::Keysym(keysym) => crate::action::Action::Submit {
+             text: None,
+             keys: vec!(crate::action::KeySym(
+diff --git a/src/drawing.rs b/src/drawing.rs
+index 052837c..c0baa4b 100644
+--- a/src/drawing.rs
++++ b/src/drawing.rs
+@@ -324,7 +324,12 @@ fn render_button_at_position(
+         c::eek_renderer_get_scale_factor(renderer)
+     };
+     let bounds = button.get_bounds();
++    // the dictation key of the compact keyboard says how far it is
++    let mic = if button.name.to_bytes() == crate::compact::MIC { Some(crate::compact::mic()) } else { None };
++    let locked = if mic == Some(crate::compact::Mic::Listening) { LockedStyle::Locked } else { locked };
++    let mic = mic.and_then(|m| std::ffi::CString::new(m.label()).ok());
+     let (label_c, icon_name_c) = match &button.label {
++        Label::Text(_) if mic.is_some() => (mic.as_ref().unwrap().as_ptr(), ptr::null()),
+         Label::Text(text) => (text.as_ptr(), ptr::null()),
+         Label::IconName(name) => {
+             let l = unsafe {
+diff --git a/src/layout.rs b/src/layout.rs
+index 83bb14b..f167da9 100644
+--- a/src/layout.rs
++++ b/src/layout.rs
+@@ -417,7 +417,19 @@ pub mod c {
+                     layout.state.active_buttons.insert(button.clone(), KeyState { pressed: PressType::Pressed });
+                     submission.note_tap(tap);
+                     submission.key_waits((&button).into(), options);
+-                    layout.state.waits = Some(Waits { button, x: point.x, y: point.y, slides, repeats: false, slid: false });
++                    // a letter can also be the start of a swiped word
++                    let letter = layout.shape.get_button(&button).and_then(key_letter).is_some();
++                    let swipe = if letter && submission.swipe_wanted() { layout.swipe_keys() } else { None }
++                        .map(|keys| Swipe { button: button.clone(), keys, path: vec![start], moving: false, tap, rest: start });
++                    layout.state.waits = Some(Waits { button, x: point.x, y: point.y, slides, repeats: false, slid: false, swipe });
++                    drawing::queue_redraw(ui_keyboard);
++                    unsafe { eek_gtk_keyboard_emit_feedback(ui_keyboard); }
++                    return;
++                }
++                if layout.shape.get_button(&button).map(|b| b.name.to_bytes() == crate::compact::MIC).unwrap_or(false) { crate::compact::pressed(); }
++                if let Some(keycodes) = layout.shape.get_button(&button).filter(|b| b.name.to_bytes() == crate::compact::INTERRUPT).map(|b| b.keycodes.clone()) {
++                    submission.press_with_control((&button).into(), &keycodes, Timestamp(time));
++                    layout.state.active_buttons.insert(button.clone(), KeyState { pressed: PressType::Pressed });
+                     drawing::queue_redraw(ui_keyboard);
+                     unsafe { eek_gtk_keyboard_emit_feedback(ui_keyboard); }
+                     return;
+@@ -1660,6 +1672,11 @@ mod seat {
+                 // FIXME: key id is unneeded with stateless locks
+                 submission.tap_modifier(button_pos.into(), modifier, time);
+             }
++            // (not from a password field, or with no field: nothing would change
++            // there now, and the next field would come as a surprise)
++            Action::Compact(compact) => if ui.is_some() && (!compact || submission.compact_fits()) {
++                crate::compact::choose(compact);
++            },
+             // only show when UI is present
+             Action::ShowPreferences => if let Some(ui) = &ui {
+                 // only show when layout manager is available
+diff --git a/src/lib.rs b/src/lib.rs
+index d9f9178..cca15e1 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -27,6 +27,7 @@ pub mod actors;
+ mod animation;
+ pub mod autocorrect;
+ mod comma_menu;
++mod compact;
+ mod copied;
+ mod erased;
+ pub mod data;
+diff --git a/src/main.rs b/src/main.rs
+index 8602931..38b22e9 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -91,6 +91,7 @@ mod c {
+         fn eekboard_context_service_set_layout(service: HintManager, name: *const c_char, layout: *const layout::Layout, timestamp: u32);
+         // This should probably only get called from the gtk main loop,
+         // given that dbus handler is using glib.
++        fn squeek_suggestions_show(shown: u32);
+         fn dbus_handler_set_visible(dbus: *const DBusHandler, visible: u8);
+     }
+     
+@@ -185,6 +186,7 @@ mod c {
+         }
+ 
+         if let Some(visible) = msg.dbus_visible_set {
++            if !visible { crate::compact::shown(false); }
+             if dbus_handler != std::ptr::null() {
+                 unsafe { dbus_handler_set_visible(dbus_handler, visible as u8) };
+             }
+@@ -197,9 +199,12 @@ mod c {
+                 overlay_name,
+                 purpose,
+                 number_row,
++                compact,
+             } = description;
+             popover.send(popover::Event::Overlay(overlay_name.clone()));
+-            let layout = loading::load_layout(&name, kind, purpose, &overlay_name, number_row);
++            // (its own folder of keyboards; the owner's choice of another one is not touched)
++            let folder = if compact { Some(crate::compact::keyboard(purpose).to_string()) } else { overlay_name.clone() };
++            let layout = loading::load_layout(&name, kind, purpose, &folder, number_row);
+             let layout = Box::into_raw(Box::new(layout));
+             // CSS can't express "+" in the class
+             let name = overlay_name.unwrap_or(name).replace('+', "_");
+@@ -210,7 +215,9 @@ mod c {
+                 // Take out the pointer to a temp variable so that it outlives the set_layout call.
+                 let name = name.as_ptr();
+                 eekboard_context_service_set_layout(hint_manager, name, layout, 0);
++                squeek_suggestions_show((!compact) as u32);
+             }
++            crate::compact::shown(compact);
+         }
+     }
+     
+diff --git a/src/panel.c b/src/panel.c
+index d3ddd28..4b7774f 100644
+--- a/src/panel.c
++++ b/src/panel.c
+@@ -56,6 +56,7 @@ void submission_hold_suggestion(struct submission *submission, uint32_t index);
+ 
+ static GtkWidget *suggestion_buttons[3];
+ static struct submission *suggestion_submission;
++static GtkWidget *suggestion_box;
+ 
+ static const char SUGGESTIONS_CSS[] =
+     "#squeek-suggestions {"
+@@ -317,6 +318,17 @@ squeek_suggestions_set (const char *left, const char *middle, const char *right,
+     }
+ }
+ 
++/// Called from Rust: not above the compact keyboard
++static gboolean suggestions_shown = TRUE;
++void
++squeek_suggestions_show (uint32_t shown)
++{
++    suggestions_shown = shown != 0;
++    if (suggestion_box) {
++        gtk_widget_set_visible (suggestion_box, suggestions_shown);
++    }
++}
++
+ static GtkWidget *
+ make_suggestions (struct submission *submission, uint32_t height)
+ {
+@@ -525,7 +537,8 @@ make_widget (struct panel_manager *self)
+     uint32_t strip = squeek_suggestions_strip_height ();
+     GtkWidget *vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
+     if (strip > 0) {
+-        gtk_box_pack_start (GTK_BOX(vbox), make_suggestions (self->submission, strip), FALSE, FALSE, 0);
++        suggestion_box = make_suggestions (self->submission, strip);
++        gtk_box_pack_start (GTK_BOX(vbox), suggestion_box, FALSE, FALSE, 0);
+     }
+     gtk_box_pack_start (GTK_BOX(vbox), self->widget, TRUE, TRUE, 0);
+     g_signal_connect_after (vbox, "draw", G_CALLBACK(draw_popup), self->widget);
+@@ -537,6 +550,7 @@ make_widget (struct panel_manager *self)
+     }
+     gtk_container_add (GTK_CONTAINER(self->window), overlay);
+     gtk_widget_show_all (overlay);
++    squeek_suggestions_show (suggestions_shown);
+ }
+ 
+ 
+diff --git a/src/resources.rs b/src/resources.rs
+index e074ecd..0d9bae5 100644
+--- a/src/resources.rs
++++ b/src/resources.rs
+@@ -184,6 +184,8 @@ static KEYBOARDS: &[(&'static str, &'static str)] = &[
+     // Overlays
+     ("emoji/us", include_str!("../data/keyboards/emoji/us.yaml")),
+     ("emoji/us_wide", include_str!("../data/keyboards/emoji/us_wide.yaml")),
++    ("compact/us", include_str!("../data/keyboards/compact/us.yaml")),
++    ("compact-terminal/us", include_str!("../data/keyboards/compact-terminal/us.yaml")),
+ 
+     // Workaround: Fallback to more appropriate layouts than US-English.
+     // TODO: Consider creating layouts for these, if these are supposed to be different.
+diff --git a/src/state.rs b/src/state.rs
+index fa094a4..4824e5e 100644
+--- a/src/state.rs
++++ b/src/state.rs
+@@ -217,6 +217,13 @@ pub struct Application {
+     pub layout_choice: LayoutChoice,
+     /// Manual override of the system layout
+     pub overlay_layout: Option<popover::LayoutId>,
++    /// The keyboard to use if the compact one is chosen: Some for a text field
++    /// it may be used in, and until the keyboard has gone after it
++    pub compact_for: Option<ContentPurpose>,
++    /// The owner's switches that change the keys. Kept here, as the outcome of
++    /// the state before is worked out again to see whether the keys change.
++    pub compact_chosen: bool,
++    pub number_row_chosen: bool,
+ }
+ 
+ impl Application {
+@@ -239,6 +246,9 @@ impl Application {
+                 source: LayoutSource::Xkb,
+             },
+             overlay_layout: None,
++            compact_for: None,
++            compact_chosen: crate::compact::chosen(),
++            number_row_chosen: number_row_wanted(),
+         }
+     }
+ 
+@@ -351,6 +361,18 @@ impl Application {
+             },
+         };
+ 
++        let state = Self {
++            compact_for: match &state.im {
++                InputMethod::Active(im) => if crate::compact::fits(im.hint, im.purpose) { Some(im.purpose) } else { None },
++                // (it stays as it is while it goes away)
++                InputMethod::InactiveSince(_) if state.visibility_override == visibility::State::NotForced => state.compact_for,
++                InputMethod::InactiveSince(_) => None,
++            },
++            compact_chosen: crate::compact::chosen(),
++            number_row_chosen: number_row_wanted(),
++            ..state
++        };
++
+         if state.debug_mode_enabled {
+             println!(
+                 "State is now:
+@@ -511,6 +533,10 @@ fn with_number_row(height: PixelSize, output: Option<&OutputState>) -> PixelSize
+     PixelSize { pixels: strip + cmp::min((keys as f64 * crate::layout::NUMBER_ROW_GROWTH) as u32, cmp::max(most, keys)), ..height }
+ }
+ 
++fn compact_height(full: PixelSize) -> PixelSize {
++    PixelSize { pixels: cmp::min(crate::compact::HEIGHT * full.scale_factor, full.pixels), ..full }
++}
++
+ impl ActorState for Application {
+     type Event = Event;
+     type Outcome = Outcome;
+@@ -535,8 +561,10 @@ impl ActorState for Application {
+                         InputMethod::Active(InputMethodDetails { purpose, .. }) => purpose,
+                         InputMethod::InactiveSince(_) => ContentPurpose::Normal,
+                     };
+-                    let number_row = has_number_row(arrangement, purpose) && number_row_wanted();
+-                    let height = if number_row { with_number_row(height, self.outputs.get(&output)) } else { height };
++                    let compact = self.compact_for.filter(|_| overlay.is_none() && self.compact_chosen);
++                    let purpose = compact.unwrap_or(purpose);
++                    let number_row = compact.is_none() && has_number_row(arrangement, purpose) && self.number_row_chosen;
++                    let height = if compact.is_some() { compact_height(height) } else if number_row { with_number_row(height, self.outputs.get(&output)) } else { height };
+         
+                     // TODO: Instead of setting size to 0 when the output is invalid,
+                     // simply go invisible.
+@@ -549,6 +577,7 @@ impl ActorState for Application {
+                             overlay_name: overlay,
+                             purpose,
+                             number_row,
++                            compact: compact.is_some(),
+                         }
+                     };
+ 
+@@ -696,6 +725,38 @@ pub mod test {
+         }
+     }
+     
++    #[test]
++    fn the_compact_keyboard_changes_keys_and_height() {
++        use crate::event_loop::Outcome as _;
++        let now = Instant::now();
++        let mut outputs = HashMap::new();
++        outputs.insert(fake_output_id(1), OutputState {
++            current_mode: Some(crate::outputs::Mode { width: 1080, height: 2400 }),
++            geometry: Some(crate::outputs::Geometry {
++                transform: crate::outputs::c::Transform::Normal,
++                phys_size: crate::outputs::Size { width: Some(Millimeter(68)), height: Some(Millimeter(151)) },
++            }),
++            scale: 3,
++        });
++        let full = Application {
++            outputs,
++            im: InputMethod::Active(imdetails_new()),
++            physical_keyboard: Presence::Missing,
++            compact_for: Some(ContentPurpose::Normal),
++            ..application_with_fake_output(now)
++        };
++        let compact = Application { compact_chosen: true, ..full.clone() };
++        let height = |s: &Application| match s.get_outcome(now).panel { animation::Outcome::Visible { height, .. } => height.as_scaled_ceiling(), _ => panic!() };
++        assert!(height(&compact) == crate::compact::HEIGHT && height(&full) > 100);
++        let to = |a: &Application, b: &Application| a.get_outcome(now).get_commands_to_reach(&b.get_outcome(now)).layout_selection.map(|l| l.description.compact);
++        assert_eq!((to(&full, &compact), to(&compact, &full), to(&full, &full)), (Some(true), Some(false), None));
++        // on to a password
++        let secret = InputMethodDetails { purpose: ContentPurpose::Password, ..imdetails_new() };
++        let password = Application { compact_chosen: true, ..compact.apply_event(Event::InputMethod(InputMethod::Active(secret)), now) };
++        assert_eq!(password.compact_for, None);
++        assert_eq!(height(&password), height(&full));
++    }
++
+     /// Check against the false showing bug.
+     /// Expectation: it will get hidden and not appear again
+     #[test]
+diff --git a/src/submission.rs b/src/submission.rs
+index a6cec69..2407575 100644
+--- a/src/submission.rs
++++ b/src/submission.rs
+@@ -1217,22 +1217,31 @@ impl Submission {
+         sent
+     }
+ 
++    /// A key together with a modifier, down and up at once; what was tapped
++    /// before stays as it was
++    fn press_modified(&mut self, key: KeyStateId, m: Modifier, keycodes: &Vec<KeyCode>, time: Timestamp) {
++        if keycodes.is_empty() { return; }
++        let (active, locked) = (self.modifiers_active.clone(), self.modifiers_locked.clone());
++        if !self.is_modifier_active(m) { self.modifiers_active.push((key.clone(), m)); }
++        self.update_modifiers();
++        self.press(key.clone(), SubmitData::Keycodes, keycodes, time);
++        self.handle_release(key, time);
++        self.modifiers_active = active;
++        self.modifiers_locked = locked;
++        self.update_modifiers();
++    }
++
++    /// The compact keyboard's ^C
++    pub fn press_with_control(&mut self, key: KeyStateId, keycodes: &Vec<KeyCode>, time: Timestamp) {
++        self.press_modified(key, Modifier::Control, keycodes, time)
++    }
++
+     /// What a finger chose on a key that had typed nothing yet
+     pub fn type_choice(&mut self, key: KeyStateId, choice: &Choices, keycodes: &Vec<KeyCode>, modifier: Option<Modifier>, time: Timestamp) {
+         // (not into a field that came up under the finger)
+         if choice.field.is_none() || choice.field != self.field() { return; }
+         match modifier {
+-            Some(m) => {
+-                if keycodes.is_empty() { return; }
+-                let (active, locked) = (self.modifiers_active.clone(), self.modifiers_locked.clone());
+-                if !self.is_modifier_active(m) { self.modifiers_active.push((key.clone(), m)); }
+-                self.update_modifiers();
+-                self.press(key.clone(), SubmitData::Keycodes, keycodes, time);
+-                self.handle_release(key, time);
+-                self.modifiers_active = active;
+-                self.modifiers_locked = locked;
+-                self.update_modifiers();
+-            },
++            Some(m) => self.press_modified(key, m, keycodes, time),
+             None => if let Ok(sign) = CString::new(choice.chosen()) {
+                 self.press(key.clone(), SubmitData::Text(&sign), &Vec::new(), time);
+                 self.held_letter = None;
+@@ -1242,6 +1251,11 @@ impl Submission {
+     }
+ 
+     /// Is what is typed here not for others to see?
++    /// May the compact keyboard come for this field?
++    pub fn compact_fits(&self) -> bool {
++        self.imservice.as_ref().map(|im| im.is_active() && crate::compact::fits(im.hint(), im.purpose())).unwrap_or(false)
++    }
++
+     pub fn is_secret_field(&self) -> bool {
+         self.imservice.as_ref().map(|im| im.is_active() && is_secret(im.hint(), im.purpose())).unwrap_or(false)
+     }
+diff --git a/tests/meson.build b/tests/meson.build
+index 23d50b2..b91314e 100644
+--- a/tests/meson.build
++++ b/tests/meson.build
+@@ -120,6 +120,7 @@ foreach layout : [
+     
+     # Block: Not languages.
+     'emoji/us', 'emoji/us_wide',
++    'compact/us', 'compact-terminal/us',
+     'number/us', 'number/us_wide',
+     'pin/us', 'pin/us_wide',
+ ]
+diff --git a/tools/gen-fields.py b/tools/gen-fields.py
+index 771543b..16e3815 100644
+--- a/tools/gen-fields.py
++++ b/tools/gen-fields.py
+@@ -39,7 +39,7 @@ def terminal(s, wide):
+         if not part: continue
+         lines = part.splitlines(True); out += "".join(lines[:2]) + (more if lines[0].strip() == "upper:" else extra) + "".join(lines[2:])
+     out = out.replace('"a s d f g h j k l"', '"quote-thin a s d f g h j k l --thin"').replace('"A S D F G H J K L"', '"/-thin A S D F G H J K L |-thin"')
+-    out += ('    actions:\n        - "Mic Paste Emoji Hide"\n' + more.replace("show_actions", "Ins-small") + '        - "F1 F2 F3 F4 F5 F6"\n        - "F7 F8 F9 F10 F11 F12"\n'
++    out += ('    actions:\n        - "Mic show_compact Paste Emoji Hide"\n' + more.replace("show_actions", "Ins-small") + '        - "F1 F2 F3 F4 F5 F6"\n        - "F7 F8 F9 F10 F11 F12"\n'
+             '        - "Esc Tab Pause Insert Up Del"\n        - "show_letters_actions Menu Break Left Down Right"\n\n')
+     def b(name, outline, **more):
+         q = lambda v: '"%s"' % v.replace("\\", "\\\\").replace('"', '\\"')
