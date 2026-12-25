@@ -79,7 +79,7 @@
 pkgname=squeekboard-omamobile
 _pkgname=squeekboard
 pkgver=1.43.1
-pkgrel=37
+pkgrel=38
 pkgdesc='On-screen keyboard for Wayland, with autocorrect and word suggestions (omamobile)'
 arch=(aarch64 x86_64)
 url='https://gitlab.gnome.org/World/Phosh/squeekboard'
@@ -166,7 +166,7 @@ sha256sums=('64c73636f6d8a6ffe9f1094c4084b184db3f60ac4e02bf8bff860060308c61ab'
             'bf171196c084338e30541605fec9c899c51342fd49ebf5d5e303a77fd2966a25'
             '4f393e4d33fb0ace6917e9b381841c5038a45b3bae576624261c618a46af2ddd'
             '8c63d1b2dc1be104e6331799194eb1077734eda5442969583f3dcf0c8d72551b'
-            'd010670e3ba36073580e9e0cc7cf1af08f7f2bef05407a5731e9ad29b754b216'
+            '93281d10d5a97a97de466f0c22538a58b0b73a19bff99ee5716a8112cd6ff28d'
             '0875e63d14647daf1013db0e1acecfe4b41cd9f8ba62102145270c5b61e8d404'
             '62a5c7280a98b730ae7cc6f25d9c7d60d4c2d38e22ac6c30addbcfa465eb03a9')
 

@@ -1,10 +1,10 @@
 # Changelog: squeekboard-omamobile
 
-## 1.43.1-37
+## 1.43.1-38
 
 - Voice typing and pasting tell the keyboard, and it corrects nothing until a second after. Before, a correction made at that moment could take a letter of the text that came in. A paste from a web page's own menu is not covered yet.
 - Pressing a key vibrates on a signal of its own, apart from the rest of the phone.
-- There is no -36.
+- There is no -36 and no -37.
 
 ## 1.43.1-35
 
