@@ -34,4 +34,54 @@ channel; echo "999 omamobile-sm8150.db" > "$t/hide"; health; want 1 "has no data
 channel; echo "999 a-1-1-any.pkg.tar.zst" > "$t/hide"; health; want 1 "still wrong after" "a package that stays missing fails"
 channel; echo tampered > "$t/ch/a-1-1-any.pkg.tar.zst"; health; want 1 "SHA-256 differs" "a changed package fails"
 channel; echo bad > "$t/ch/omamobile-sm8150.db.sig"; health; want 1 "database signature" "a bad database signature fails"
+# Expired key: signed while valid, checked after expiry
+mkdir -m700 "$t/g_exp"
+GNUPGHOME=$t/g_exp gpg -q --batch --pinentry-mode loopback --passphrase '' --faked-system-time 20250101T000000 --quick-gen-key 'exp <e@example.invalid>' ed25519 sign 1d 2>/dev/null
+GNUPGHOME=$t/g_exp gpg -q --batch --armor --export > "$t/exp.asc"
+rm -rf "$t/ch"; mkdir "$t/ch"; : > "$t/hide"; echo package > "$t/ch/a-1-1-any.pkg.tar.zst"
+printf '%%FILENAME%%\na-1-1-any.pkg.tar.zst\n\n%%SHA256SUM%%\n%s\n' "$(sha256sum < "$t/ch/a-1-1-any.pkg.tar.zst" | cut -d' ' -f1)" > "$t/db/a-1-1/desc"
+bsdtar -czf "$t/ch/omamobile-sm8150.db" -C "$t/db" a-1-1
+for f in "$t"/ch/*; do GNUPGHOME=$t/g_exp gpg -q --batch --pinentry-mode loopback --passphrase '' --faked-system-time 20250101T010000 --detach-sign -o "$f.sig" "$f"; done
+set +e; out=$(PATH=$t/bin:$PATH HEALTH_PAUSE=1 HEALTH_WAIT=4 HEALTH_RELEASES=http://x "$here/repo-health" testing "$t/exp.asc" 2>&1); rc=$?; set -e
+want 1 "expired" "an expired key fails"
+# Revoked key: signed before revocation, exported key carries revocation cert
+mkdir -m700 "$t/g_rev"
+GNUPGHOME=$t/g_rev gpg -q --batch --pinentry-mode loopback --passphrase '' --quick-gen-key 'rev <r@example.invalid>' ed25519 sign 1y 2>/dev/null
+rfpr=$(GNUPGHOME=$t/g_rev gpg --batch --list-keys --with-colons 'r@example.invalid' | awk -F: '$1=="fpr"{print $10; exit}')
+rm -rf "$t/ch"; mkdir "$t/ch"; : > "$t/hide"; echo package > "$t/ch/a-1-1-any.pkg.tar.zst"
+printf '%%FILENAME%%\na-1-1-any.pkg.tar.zst\n\n%%SHA256SUM%%\n%s\n' "$(sha256sum < "$t/ch/a-1-1-any.pkg.tar.zst" | cut -d' ' -f1)" > "$t/db/a-1-1/desc"
+bsdtar -czf "$t/ch/omamobile-sm8150.db" -C "$t/db" a-1-1
+for f in "$t"/ch/*; do GNUPGHOME=$t/g_rev gpg -q --batch --pinentry-mode loopback --passphrase '' --detach-sign -o "$f.sig" "$f"; done
+printf 'y\n1\nrevoked in test\n\ny\n' | GNUPGHOME=$t/g_rev gpg --no-tty --pinentry-mode loopback --passphrase '' --command-fd 0 --output "$t/rev.cert" --gen-revoke "$rfpr" >/dev/null 2>&1
+GNUPGHOME=$t/g_rev gpg -q --batch --import "$t/rev.cert"
+GNUPGHOME=$t/g_rev gpg -q --batch --armor --export "$rfpr" > "$t/rev.asc"
+set +e; out=$(PATH=$t/bin:$PATH HEALTH_PAUSE=1 HEALTH_WAIT=4 HEALTH_RELEASES=http://x "$here/repo-health" testing "$t/rev.asc" 2>&1); rc=$?; set -e
+want 1 "revoked" "a revoked key fails"
+# Revoked signing subkey under a valid primary key: rejected by verify()
+mkdir -m700 "$t/g_rsub"
+GNUPGHOME=$t/g_rsub gpg -q --batch --pinentry-mode loopback --passphrase '' --quick-gen-key 'rsub <rs@example.invalid>' ed25519 cert 1y 2>/dev/null
+rsfpr=$(GNUPGHOME=$t/g_rsub gpg --batch --list-keys --with-colons 'rs@example.invalid' | awk -F: '$1=="fpr"{print $10; exit}')
+GNUPGHOME=$t/g_rsub gpg -q --batch --pinentry-mode loopback --passphrase '' --quick-add-key "$rsfpr" ed25519 sign 1y 2>/dev/null
+subfpr=$(GNUPGHOME=$t/g_rsub gpg --batch --list-keys --with-colons "$rsfpr" | awk -F: '$1=="fpr"{n++; if(n==2) print $10}')
+rm -rf "$t/ch"; mkdir "$t/ch"; : > "$t/hide"; echo package > "$t/ch/a-1-1-any.pkg.tar.zst"
+printf '%%FILENAME%%\na-1-1-any.pkg.tar.zst\n\n%%SHA256SUM%%\n%s\n' "$(sha256sum < "$t/ch/a-1-1-any.pkg.tar.zst" | cut -d' ' -f1)" > "$t/db/a-1-1/desc"
+bsdtar -czf "$t/ch/omamobile-sm8150.db" -C "$t/db" a-1-1
+for f in "$t"/ch/*; do GNUPGHOME=$t/g_rsub gpg -q --batch --pinentry-mode loopback --passphrase '' -u "$subfpr!" --detach-sign -o "$f.sig" "$f"; done
+printf 'key 1\nrevkey\ny\n1\nrevoked subkey in test\n\ny\nsave\n' | GNUPGHOME=$t/g_rsub gpg --no-tty --pinentry-mode loopback --passphrase '' --command-fd 0 --edit-key "$rsfpr" >/dev/null 2>&1
+GNUPGHOME=$t/g_rsub gpg -q --batch --armor --export "$rsfpr" > "$t/rsub.asc"
+set +e; out=$(PATH=$t/bin:$PATH HEALTH_PAUSE=1 HEALTH_WAIT=4 HEALTH_RELEASES=http://x "$here/repo-health" testing "$t/rsub.asc" 2>&1); rc=$?; set -e
+want 1 "REVKEYSIG" "a signature from a revoked subkey fails"
+# Expired signing subkey under a valid primary key: rejected by verify()
+mkdir -m700 "$t/g_esub"
+GNUPGHOME=$t/g_esub gpg -q --batch --pinentry-mode loopback --passphrase '' --faked-system-time 20250101T000000 --quick-gen-key 'esub <es@example.invalid>' ed25519 cert 5y 2>/dev/null
+esfpr=$(GNUPGHOME=$t/g_esub gpg --batch --list-keys --with-colons 'es@example.invalid' | awk -F: '$1=="fpr"{print $10; exit}')
+GNUPGHOME=$t/g_esub gpg -q --batch --pinentry-mode loopback --passphrase '' --faked-system-time 20250101T000000 --quick-add-key "$esfpr" ed25519 sign 1d 2>/dev/null
+esubfpr=$(GNUPGHOME=$t/g_esub gpg --batch --list-keys --with-colons "$esfpr" | awk -F: '$1=="fpr"{n++; if(n==2) print $10}')
+rm -rf "$t/ch"; mkdir "$t/ch"; : > "$t/hide"; echo package > "$t/ch/a-1-1-any.pkg.tar.zst"
+printf '%%FILENAME%%\na-1-1-any.pkg.tar.zst\n\n%%SHA256SUM%%\n%s\n' "$(sha256sum < "$t/ch/a-1-1-any.pkg.tar.zst" | cut -d' ' -f1)" > "$t/db/a-1-1/desc"
+bsdtar -czf "$t/ch/omamobile-sm8150.db" -C "$t/db" a-1-1
+for f in "$t"/ch/*; do GNUPGHOME=$t/g_esub gpg -q --batch --pinentry-mode loopback --passphrase '' --faked-system-time 20250101T010000 -u "$esubfpr!" --detach-sign -o "$f.sig" "$f"; done
+GNUPGHOME=$t/g_esub gpg -q --batch --armor --export "$esfpr" > "$t/esub.asc"
+set +e; out=$(PATH=$t/bin:$PATH HEALTH_PAUSE=1 HEALTH_WAIT=4 HEALTH_RELEASES=http://x "$here/repo-health" testing "$t/esub.asc" 2>&1); rc=$?; set -e
+want 1 "KEYEXPIRED" "a signature from an expired subkey fails"
 rm -rf "$t/ch"; health; want 0 "no testing channel yet" "no release yet is a note"

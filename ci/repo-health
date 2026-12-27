@@ -21,9 +21,20 @@ rel=${HEALTH_RELEASES:-https://github.com/paranoidsp/omamobile-sm8150-repo/relea
 base=$rel/download/$ch
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 export GNUPGHOME=$tmp/gnupg; mkdir -m700 "$GNUPGHOME"; gpg -q --batch --import "$key"
+key_state=$(gpg --batch --with-colons --list-keys "$fpr" 2>/dev/null | awk -F: '$1=="pub"{print $2; exit}')
+if [[ $key_state == e ]]; then echo "not ok - repository key $fpr is expired"; exit 1; fi
+if [[ $key_state == r ]]; then echo "not ok - repository key $fpr is revoked"; exit 1; fi
 bad() { echo "not ok - $*"; fail=1; }
-verify() {  # file sig: VALIDSIG must name the repository key
-  grep -Eq "^\[GNUPG:\] VALIDSIG .* $fpr\$" <<<"$(gpg --batch --status-fd 1 --verify "$2" "$1" 2>/dev/null || true)"
+verify() {  # file sig: GOODSIG + VALIDSIG for the repository key; reject expired or revoked keys/signatures
+  local st reason
+  st=$(gpg --batch --status-fd 1 --verify "$2" "$1" 2>/dev/null || true)
+  if reason=$(grep -Eo "^\[GNUPG:\] (EXPKEYSIG|EXPSIG|REVKEYSIG|KEYEXPIRED|KEYREVOKED)\b" <<<"$st" | head -n1); then
+    echo "note: signature rejected (${reason##* })"
+    return 1
+  fi
+  grep -Eq "^\[GNUPG:\] GOODSIG " <<<"$st" \
+    && grep -Eq "^\[GNUPG:\] VALIDSIG .* $fpr\$" <<<"$st" \
+    && ! grep -Eq "^\[GNUPG:\] (BADSIG|ERRSIG)\b" <<<"$st"
 }
 get() { rm -f "$1"; curl -fsSL --retry 2 --retry-all-errors -o "$1" "$base/$2"; }
 
