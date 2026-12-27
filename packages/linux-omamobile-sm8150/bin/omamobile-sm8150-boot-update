@@ -20,6 +20,8 @@
 #    (absent file = no), or `write --force` was typed by a person;
 #  - the image must be this phone's and this package's kernel: the DTB and the kernel
 #    in it are read (boot-image-info), because both phones' images carry the same kernel;
+#  - on an encrypted phone the image must have the PIN screen in its ramdisk (boot-image-info --unlock), a
+#    rollback's too: without it the phone would not start;
 #  - before a write, the whole old boot_b is saved as boot_b.prev (+ sha256), read back
 #    and compared. A boot_b that is broken, or was written and never started, does not
 #    replace a good boot_b.prev (it goes to boot_b.broken / boot_b.unbooted);
@@ -42,7 +44,7 @@ if [[ ${OMA_TESTING:-} == 1 ]]; then
   SHARE=${OMA_SHARE:?}; MODULES=${OMA_MODULES:?}; STAGE_DIR=${OMA_STAGE_DIR:?}; STATE_DIR=${OMA_STATE_DIR:?}
   CONF=${OMA_CONF:?}; COMPAT_FILE=${OMA_COMPAT_FILE:?}; CMDLINE_FILE=${OMA_CMDLINE_FILE:?}; BOOT_DEV=${OMA_BOOT_DEV:?}; FILL=${OMA_FILL:?}
   # tests with made-up images leave OMA_INFO unset (images are then not looked into); a phone always checks
-  INFO=${OMA_INFO:-}; BOOT_ID_FILE=${OMA_BOOT_ID:-/nonexistent}
+  INFO=${OMA_INFO:-}; ROOT_SOURCE=${OMA_ROOT_SOURCE:-/dev/sda1}; BOOT_ID_FILE=${OMA_BOOT_ID:-/nonexistent}
   read -r -a INHIBIT <<<"${OMA_INHIBIT:-}"
 else
   PATH=/usr/bin:/bin
@@ -56,6 +58,7 @@ else
   BOOT_DEV=/dev/disk/by-partlabel/boot_b
   FILL=/usr/lib/omamobile/sm8150/fill-bd-address
   INFO=/usr/lib/omamobile/sm8150/boot-image-info
+  ROOT_SOURCE=$(findmnt -nro SOURCE / || echo /dev/mapper/unknown)   # not known: as if encrypted
   BOOT_ID_FILE=/proc/sys/kernel/random/boot_id
   INHIBIT=(systemd-inhibit --what=shutdown:sleep --mode=block --who=omamobile-sm8150-boot-update --why=boot_b)
 fi
@@ -258,6 +261,7 @@ do_write() { # image-path; $1 is the checked image or the .prev file
   psize=$(size_of "$BOOT_DEV")
   ((size > 0 && size <= psize)) || die "image ($size bytes) does not fit boot_b ($psize bytes)"
   [[ $mode == rollback || -f $MODULES/$RELEASE/modules.dep ]] || die "no modules.dep for $RELEASE (depmod has not run; the kernel would boot without its modules)"
+  check_can_unlock "$src"
   newsha=$(sha_of "$src")
   mkdir -p "$STATE_DIR"
   if [[ $(sha_head "$BOOT_DEV" "$size") == "$newsha" ]]; then
@@ -327,6 +331,15 @@ check_image_is_ours() { # IMG
     || die "$1 holds kernel $(sed -n 's/^release=//p' <<<"$info"), the package says $RELEASE"
 }
 
+# check_can_unlock IMG: an encrypted root needs a start image that asks for the PIN
+encrypted() { [[ $ROOT_SOURCE == /dev/mapper/* ]]; }
+check_can_unlock() {
+  encrypted || return 0
+  if [[ -z $INFO ]] || ! "$INFO" --unlock "$1" >/dev/null 2>&1; then
+    die "this phone is encrypted and $1 has no PIN screen: it would not start. boot_b left alone"
+  fi
+}
+
 # release_in IMG: the kernel release in a boot image, empty when it can't be read
 release_in() { if [[ -n $INFO && -e $1 ]]; then "$INFO" "$1" 2>/dev/null | sed -n 's/^release=//p' || true; fi; }
 
@@ -392,6 +405,10 @@ cmd_status() {
   detect_device
   read_conf
   say "device $CODENAME, package kernel $RELEASE, AUTO_WRITE=$AUTO_WRITE"
+  if encrypted; then
+    if "$INFO" --unlock "$IMG" >/dev/null 2>&1; then say "encrypted: the package image has the PIN screen"
+    else say "encrypted: the package image has NO PIN screen and will not be written"; fi
+  fi
   say "package image $IMG sha256 $(sha_of "$IMG" | cut -c1-12)"
   if [[ -e $BOOT_DEV ]]; then
     local size; size=$(size_of "$IMG")

@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """What a SM8150 boot image (or the boot_b partition) really holds, read from the kernel and DTB in it.
 
-  boot-image-info IMG    prints  release=<kernel release>  and one  compatible=<string>  per root compatible
+  boot-image-info IMG            prints  release=<kernel release>  and one  compatible=<string>  per root compatible
+  boot-image-info --unlock IMG   exit 0 and  unlock=<version>  when its ramdisk can ask for the PIN of an encrypted
+                                 phone, exit 1 when it can't: an encrypted phone would not start with it
 
 A header-v0 image: at page_size a gzip Image, with the phone's DTB straight after it. The release is the
 "Linux version" string of the unpacked Image, the compatibles are the DTB root node's.
@@ -10,6 +12,7 @@ Exit 0 with both printed, 1 (a reason on stderr) when either cannot be read.
 """
 import re
 import struct
+import subprocess
 import sys
 import zlib
 
@@ -41,7 +44,52 @@ def root_compatible(d):
     raise ValueError('the DTB root has no compatible')
 
 
+def ramdisk_files(img):
+    """name -> content of the ramdisk's files (zstd or gzip or plain, cpio newc; more than one archive in a row is fine)"""
+    with open(img, 'rb') as f:
+        head = f.read(64)
+        if head[:8] != b'ANDROID!':
+            raise ValueError('not an Android boot image')
+        size, rsize = struct.unpack_from('<I', head, 8)[0], struct.unpack_from('<I', head, 16)[0]
+        page = struct.unpack_from('<I', head, 36)[0]
+        if not page:
+            raise ValueError('no page size')
+        f.seek(page + (size + page - 1) // page * page)
+        r = f.read(rsize)
+    if len(r) != rsize:
+        raise ValueError('the ramdisk is cut short')
+    if r[:4] == b'\x28\xb5\x2f\xfd':
+        r = subprocess.run(['zstd', '-qdc'], input=r, stdout=subprocess.PIPE, check=True).stdout
+    elif r[:2] == b'\x1f\x8b':
+        r = zlib.decompressobj(31).decompress(r)
+    files, p = {}, 0
+    while r[p:p + 6] == b'070701':
+        v = [int(r[p + 6 + 8 * i:p + 14 + 8 * i], 16) for i in range(13)]
+        name = r[p + 110:p + 109 + v[11]].decode()
+        d = (p + 110 + v[11] + 3) & ~3
+        files[name.removeprefix('./')] = r[d:d + v[6]]
+        p = (d + v[6] + 3) & ~3
+        while name == 'TRAILER!!!' and r[p:p + 1] == b'\0':
+            p += 1
+    return files
+
+
+def unlock(img):
+    try:
+        files = ramdisk_files(img)
+        v = files.get('etc/unlock/version', b'').decode().strip()
+        if not v or 'usr/bin/pinpad' not in files or 'usr/bin/fde-unlock' not in files:
+            raise ValueError('no PIN screen in its ramdisk')
+    except (OSError, ValueError, struct.error, zlib.error, subprocess.SubprocessError) as e:
+        print(f'{img}: {e}', file=sys.stderr)
+        return 1
+    print(f'unlock={v}')
+    return 0
+
+
 def main(a):
+    if len(a) == 2 and a[0] == '--unlock':
+        return unlock(a[1])
     if len(a) != 1:
         print(__doc__, file=sys.stderr)
         return 1
