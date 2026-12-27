@@ -3,6 +3,10 @@
 What changes for someone using the phone, newest first. A version is what `pacman -Q` shows (without the
 final `-1`). Features raise the middle number, fixes the last.
 
+## Next (unreleased)
+
+- "Previous snapshot" really goes back to before the last update. After an update with Omarchy's own changes in it, it went to a copy made halfway through that update, so the new version stayed.
+
 ## 0.7.1 (unreleased)
 
 - On an encrypted phone, going back to an older system no longer puts back a start image that isn't known to ask for the PIN.
