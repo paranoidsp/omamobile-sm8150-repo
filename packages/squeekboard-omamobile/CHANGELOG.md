@@ -1,5 +1,10 @@
 # Changelog: squeekboard-omamobile
 
+## 1.43.1-40
+
+- A letter typed right after Enter gets its capital in web pages and apps built on them. Before, it stayed small unless you waited a moment.
+- More typing slips are mended, and code, commands and British spellings are left alone.
+
 ## 1.43.1-39
 
 - Swipe typing works in the terminal too, when Swipe to type is on. The next word gets its space by itself, and Backspace right after a swipe takes the whole word back. Tapping, held signs, Esc, Tab, Ctrl and Alt are as before.
