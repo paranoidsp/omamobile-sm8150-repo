@@ -71,9 +71,11 @@ if [[ \$o == $T/boot_b ]]; then
 fi
 exec /usr/bin/dd "\$@"
 EOF
+  printf '#!/bin/bash\necho "$1 $2" >> %s/notes\n' "$T" > "$T/restart-note"; chmod +x "$T/restart-note"
   chmod +x "$T"/bin/*
   export PATH=$T/bin:$PATH OMAMOBILE_UPDATE_TEST=1 OMAMOBILE_UPDATE_STATE=$T/snap/omamobile-update \
     OMAMOBILE_UPDATE_SNAPDIR=$T/snap OMAMOBILE_UPDATE_SNAPTOOL=snaptool OMAMOBILE_UPDATE_REBOOT="systemctl reboot" \
+    OMAMOBILE_RESTART_NOTE=$T/restart-note \
     OMAMOBILE_UPDATE_BOOT_B=$T/boot_b OMAMOBILE_UPDATE_WRITING=$T/writing-boot_b OMAMOBILE_UPDATE_INHIBIT= OMAMOBILE_UPDATE_CARDS=$T/cards OMAMOBILE_UPDATE_HEALTHD=$T/healthd \
     OMAMOBILE_UPDATE_IGNORE=$T/ignore OMAMOBILE_UPDATE_IGNORED=$T/ignored.d OMAMOBILE_UPDATE_WAIT_PERCENT=1 OMAMOBILE_UPDATE_QBOOTCTL=qbootctl \
     OMAMOBILE_UPDATE_MODULES=$T/modules OMAMOBILE_UPDATE_CACHE=$T/cache OMAMOBILE_UPDATE_TOP=$T/top OMAMOBILE_UPDATE_DRI=$T/dri OMAMOBILE_UPDATE_PROC=$T/proc
@@ -91,6 +93,7 @@ check "run: snapshot before pacman" "grep -n 'btrfs subvolume snapshot -r /' $T/
 check "run: pacman hook snapshot off" "grep -q '^pacman -U .*OMAMOBILE_SNAPSHOT=off' $T/calls"
 check "run: boot_b copied" "cmp -s $T/boot_b $S/update-*/boot_b.img"
 check "run: rebooted" "grep -q REBOOT $T/calls"
+check "run: the restart is in the phone's record, as asked for" "grep -q '^update ' $T/notes"
 check "run: pending-reboot" "[[ \$(st) == pending-reboot ]]"
 : > "$T/calls"
 out=$("$tool" verify 2>&1); rc=$?
@@ -110,6 +113,7 @@ out=$("$tool" verify 2>&1); rc=$?
 check "broken unit: exit 1" "[[ $rc == 1 ]]" "$out"
 check "broken unit: names only the new one" "grep -q 'FAIL units: newly failed drill-broken.service\$' $S/update-*/health" "$(cat $S/update-*/health)"
 check "broken unit: rollback to the snapshot + reboot" "grep -q 'snaptool rollback update-.* --yes' $T/calls && grep -q REBOOT $T/calls" "$(cat $T/calls)"
+check "a rollback nobody asked for is recorded as the phone's own" "grep -q '^update-rollback ' $T/notes" "$(cat $T/notes 2>/dev/null)"
 check "broken unit: no qbootctl" "! grep -q qbootctl $T/calls"
 check "broken unit: state rolled-back" "[[ \$(st) == rolled-back ]]"
 : > "$T/calls"; echo "old-broken.service loaded failed failed x" > "$T/failed"

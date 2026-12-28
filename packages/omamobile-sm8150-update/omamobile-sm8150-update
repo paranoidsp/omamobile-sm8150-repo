@@ -77,6 +77,12 @@ MAX_ATTEMPTS=3
 # under systemd stdout is already the journal: logger as well would write every line twice
 log() { echo "omamobile-sm8150-update: $*"; [[ -n ${JOURNAL_STREAM:-} ]] || logger -t omamobile-sm8150-update -- "$*" 2>/dev/null || true; }
 die() { log "error: $*"; exit 1; }
+# into the phone's record of who ordered a restart (restart-note, the device package's): the release gate counts the ones
+# nobody asked for (update-rollback). Never stops the restart.
+restart_note() {
+  local n=${OMAMOBILE_RESTART_NOTE:-/usr/lib/omamobile/sm8150-oneplus/restart-note}
+  [[ ! -x $n || $REBOOT == true ]] || "$n" "$1" "$2" || true
+}
 hist() { mkdir -p "$STATE"; printf '%s\t%s\n' "$(date -Iseconds)" "$*" >> "$STATE/history"; }
 getp() { sed -n "s/^$1=//p" "$STATE/pending" 2>/dev/null | tail -n1; }
 setp() {
@@ -321,6 +327,7 @@ rollback() { # boot_b from the copy if it changed, / to the snapshot, reboot
   [[ -n $was ]] && echo "$was" >> "$STATE/retired-roots"
   setp state rolled-back; hist "$id rolled-back to $snap (old root $was kept)"
   log "rolled back to $snap; rebooting"
+  restart_note "${ROLLBACK_WHO:-update-rollback}" "the update did not pass its check"
   $REBOOT
 }
 
@@ -496,7 +503,7 @@ cmd_run() {
   fi
   finish_update "$rc" "$now"; local r=$?
   ((r == 10)) || return "$r"
-  if ((reboot)); then log "$ID installed; rebooting into the health check"; $REBOOT
+  if ((reboot)); then log "$ID installed; rebooting into the health check"; restart_note update "into the check of an update"; $REBOOT
   else log "$ID installed; the health check runs at the next boot"; fi
 }
 
@@ -524,7 +531,7 @@ cmd_commit() {
   ID=$(getp id); D=$STATE/$ID
   finish_update "$rc" 0; local r=$?
   if ((r == 10)); then
-    if ((reboot)); then log "$ID installed; rebooting into the health check"; $REBOOT
+    if ((reboot)); then log "$ID installed; rebooting into the health check"; restart_note update "into the check of an update"; $REBOOT
     else log "$ID installed; restart the phone: it checks itself and keeps the update or rolls it back"; fi
     return 0
   fi
@@ -703,6 +710,7 @@ cmd_boot_previous() {
   if [[ -f $STATE/pending ]] && [[ $(getp state) =~ ^(pending-reboot|checking|upgrading|failed-changed|boot-b-failed)$ ]]; then
     log "boot-previous: update $(getp id) is $(getp state): rolling it back"; hist "$(getp id) boot-previous (by hand)"
     ((reboot)) || REBOOT=true
+    ROLLBACK_WHO=boot-previous
     rollback; return
   fi
   snap=$(previous_snapshot) || die "no snapshot to go back to"
@@ -741,7 +749,7 @@ cmd_boot_previous() {
   setp id "$id"; setp snapshot "$snap"; setp mode boot-previous; setp state rolled-back
   hist "$id boot-previous to $snap (old root $was kept)"
   log "boot-previous: the next boot uses $snap"
-  if ((reboot)); then $REBOOT; else log "not rebooting (--no-reboot)"; fi
+  if ((reboot)); then restart_note boot-previous "going back was asked for"; $REBOOT; else log "not rebooting (--no-reboot)"; fi
 }
 
 cmd_status() {
