@@ -364,6 +364,45 @@ cmd_ours() {
   install_ours "${args[@]}"
 }
 
+# adopt_hand_modules: a kernel's modules put on the phone by hand (a tried kernel) are files no package owns, and
+# pacman refuses the whole update over them. When our kernel package would bring the very same bytes, install it
+# first, on its own, taking those files over. Anything that differs is left alone, and said.
+adopt_hand_modules() {
+  local m=${OMAMOBILE_UPDATE_MODULES:-/usr/lib/modules} cache=${OMAMOBILE_UPDATE_CACHE:-/var/cache/pacman/pkg}
+  local k=linux-omamobile-sm8150 d rel hand=() held new old file tmp f differ=''
+  for d in "$m"/*-sm8150-omamobile-r*/; do
+    [[ -f $d/modules.order ]] || continue
+    $PACMAN -Qqo "${d}modules.order" >/dev/null 2>&1 || { d=${d%/}; hand+=("${d##*/}"); }
+  done
+  ((${#hand[@]})) || return 0
+  mapfile -t held < <(pacman-conf IgnorePkg 2>/dev/null)
+  [[ " ${held[*]} " != *" $k "* ]] || return 0
+  $PACMAN -Sy --noconfirm >/dev/null 2>&1 || return 0
+  new=$($PACMAN -Sl "$OURS" 2>/dev/null | awk -v k="$k" '$2 == k { print $3; exit }')
+  old=$($PACMAN -Q "$k" 2>/dev/null | awk -v k="$k" '$1 == k { print $2; exit }')
+  [[ -n $new && -n $old && $(vercmp "$new" "$old") -gt 0 ]] || return 0
+  # 7.0.0.r22-3 is the package of 7.0.0-sm8150-omamobile-r22
+  rel=${new%-*}; rel=${rel%.r*}-sm8150-omamobile-r${rel##*.r}
+  [[ " ${hand[*]} " == *" $rel "* ]] || return 0
+  $PACMAN -Sw --noconfirm "$OURS/$k" >/dev/null 2>&1 || return 0
+  file=$(compgen -G "$cache/$k-$new-*.pkg.tar.zst" | head -1)
+  [[ -n $file ]] || return 0
+  tmp=$(mktemp -d) || return 0
+  if bsdtar -xf "$file" -C "$tmp" "usr/lib/modules/$rel" 2>/dev/null; then
+    while IFS= read -r -d '' f; do
+      [[ ! -e $m/$rel/$f ]] || cmp -s "$tmp/usr/lib/modules/$rel/$f" "$m/$rel/$f" || { differ=$f; break; }
+    done < <(cd "$tmp/usr/lib/modules/$rel" && find . -type f -print0)
+  else differ="(the package can't be read)"; fi
+  rm -rf -- "${tmp:?}"
+  if [[ -n $differ ]]; then
+    log "modules of $rel put in by hand differ from the package's ($differ): left alone, so the update will refuse $k"
+    return 0
+  fi
+  log "modules of $rel were put in by hand and are the package's own, byte for byte: $k $new takes them over"
+  OMAMOBILE_SNAPSHOT=off $PACMAN -S --noconfirm --overwrite "usr/lib/modules/$rel/*" "$OURS/$k" \
+    || log "could not install $k $new ahead of the update"
+}
+
 begin_update() { # $1 mode, $2 force: baseline, boot_b copy, snapshot; sets ID and D
   local mode=$1 force=$2
   [[ $(id -u) == 0 || -n ${OMAMOBILE_UPDATE_TEST:-} ]] || die "run as root"
@@ -390,6 +429,7 @@ begin_update() { # $1 mode, $2 force: baseline, boot_b copy, snapshot; sets ID a
   $BTRFS subvolume snapshot -r / "$SNAP/$ID" >/dev/null || die "snapshot failed: not updating"
   rm -f -- "$STATE/pending"
   setp id "$ID"; setp snapshot "$ID"; setp boot_b_sha "$bsha"; setp attempts 0; setp mode "$mode"; setp state upgrading
+  [[ $mode == files ]] || adopt_hand_modules
 }
 
 # $1 = the package step's exit code, $2 = 1: roll back now on a failed change (run), 0: at the next boot (commit).

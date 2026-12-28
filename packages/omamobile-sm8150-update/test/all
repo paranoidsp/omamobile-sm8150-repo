@@ -29,7 +29,8 @@ echo "pacman \$* OMAMOBILE_SNAPSHOT=\${OMAMOBILE_SNAPSHOT:-}" >> $T/calls
 # Omarchy's 00-omarchy-update-guard hook refuses every -Syu but its own (first factory deliver, 2026-12-22)
 [[ \$1 != -Syu || \${OMARCHY_ALLOW_DIRECT_PACMAN:-} == 1 ]] || exit 1
 case \$1 in
-  -Q) cat $T/installed ;;
+  -Q) if [[ -n \${2:-} ]]; then grep "^\$2 " $T/installed; else cat $T/installed; fi ;;
+  -Qqo) [[ -f $T/owned ]] ;;
   -Sl) cat $T/sync 2>/dev/null ;;
   -S) exit \$(cat $T/pacman-S-rc 2>/dev/null || echo 0) ;;
   -U|-Syu) [[ -f $T/pacman-changes ]] && cp $T/pacman-changes $T/installed; exit \$(cat $T/pacman-rc 2>/dev/null || echo 0) ;;
@@ -74,7 +75,7 @@ EOF
     OMAMOBILE_UPDATE_SNAPDIR=$T/snap OMAMOBILE_UPDATE_SNAPTOOL=snaptool OMAMOBILE_UPDATE_REBOOT="systemctl reboot" \
     OMAMOBILE_UPDATE_BOOT_B=$T/boot_b OMAMOBILE_UPDATE_WRITING=$T/writing-boot_b OMAMOBILE_UPDATE_INHIBIT= OMAMOBILE_UPDATE_CARDS=$T/cards OMAMOBILE_UPDATE_HEALTHD=$T/healthd \
     OMAMOBILE_UPDATE_IGNORE=$T/ignore OMAMOBILE_UPDATE_IGNORED=$T/ignored.d OMAMOBILE_UPDATE_WAIT_PERCENT=1 OMAMOBILE_UPDATE_QBOOTCTL=qbootctl \
-    OMAMOBILE_UPDATE_TOP=$T/top OMAMOBILE_UPDATE_DRI=$T/dri OMAMOBILE_UPDATE_PROC=$T/proc
+    OMAMOBILE_UPDATE_MODULES=$T/modules OMAMOBILE_UPDATE_CACHE=$T/cache OMAMOBILE_UPDATE_TOP=$T/top OMAMOBILE_UPDATE_DRI=$T/dri OMAMOBILE_UPDATE_PROC=$T/proc
   S=$T/snap/omamobile-update; echo @omamobile > "$T/rootpath"; mkdir -p "$T/top/@omamobile"
 }
 teardown() { rm -r -- "${T:?}"; }
@@ -471,6 +472,39 @@ printf '#!/bin/bash\n[[ $* == "-x Hyprland" ]] && { echo 4242; exit 0; }; exit 1
 echo "a 2" > "$T/pacman-changes"; "$tool" run --syu >/dev/null 2>&1; : > "$T/calls"
 out=$("$tool" verify 2>&1); rc=$?
 check "gpu: render node and Hyprland on it after the update -> kept" "[[ $rc == 0 ]] && grep -q 'ok gpu: Hyprland renders on the GPU' <<<\"\$out\" && ! grep -q snaptool $T/calls" "$out"
+teardown
+
+# a tried kernel's modules, put in by hand: taken over when they are the package's own, else left alone
+hand() { # $1 content of the module on the phone
+  local rel=7.0.0-sm8150-omamobile-r22
+  mkdir -p "$T/modules/$rel/kernel" "$T/cache" "$T/p/usr/lib/modules/$rel/kernel"
+  echo order > "$T/modules/$rel/modules.order"; echo dep > "$T/modules/$rel/modules.dep"; echo "$1" > "$T/modules/$rel/kernel/a.ko"
+  echo order > "$T/p/usr/lib/modules/$rel/modules.order"; echo same > "$T/p/usr/lib/modules/$rel/kernel/a.ko"
+  bsdtar -a -cf "$T/cache/linux-omamobile-sm8150-7.0.0.r22-3-aarch64.pkg.tar.zst" -C "$T/p" usr
+  echo "linux-omamobile-sm8150 7.0.0.r21-2" >> "$T/installed"
+  echo "omamobile-sm8150 linux-omamobile-sm8150 7.0.0.r22-3" > "$T/sync"
+}
+took='^pacman -S --noconfirm --overwrite usr/lib/modules/7.0.0-sm8150-omamobile-r22/\* omamobile-sm8150/linux-omamobile-sm8150'
+setup; hand same
+"$tool" run --syu >/dev/null 2>&1
+check "hand modules, same bytes: the package takes them over, before -Syu" "[[ \$(grep -nE '$took|^pacman -Syu' $T/calls | head -1) == *--overwrite* ]]" "$(cat $T/calls)"
+check "hand modules: that install makes no snapshot of its own" "grep -q -- '--overwrite.*OMAMOBILE_SNAPSHOT=off' $T/calls"
+teardown
+setup; hand other
+out=$("$tool" begin 2>&1)
+check "hand modules that differ: not overwritten, and said" "! grep -q -- --overwrite $T/calls && [[ \$out == *'differ from the package'* ]]" "$out"
+teardown
+setup; hand same; touch "$T/owned"
+"$tool" begin >/dev/null 2>&1
+check "owned modules: nothing is synced or installed" "! grep -qE '^pacman -S(y|w)? ' $T/calls" "$(cat $T/calls)"
+teardown
+setup; hand same; echo linux-omamobile-sm8150 > "$T/held"
+"$tool" begin >/dev/null 2>&1
+check "kernel held in IgnorePkg: left alone" "! grep -q -- --overwrite $T/calls"
+teardown
+setup; hand same; echo "omamobile-sm8150 linux-omamobile-sm8150 7.0.0.r21-2" > "$T/sync"
+"$tool" begin >/dev/null 2>&1
+check "no newer kernel package: left alone" "! grep -q -- --overwrite $T/calls"
 teardown
 
 echo "$pass passed, $fail failed"; ((fail == 0))
