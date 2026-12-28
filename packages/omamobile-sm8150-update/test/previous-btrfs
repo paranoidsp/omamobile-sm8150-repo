@@ -68,5 +68,27 @@ mount_root @omamobile
 out=$(prev --json 2>&1)
 check "home inside the root: the files go back too" "grep -q '\"files_go_back\": true' <<<'$out'" "$out"
 
+# 5. rollback by hand (omamobile-sm8150-snapshot) asks the same, before anything is written. No --yes: it stops at the question.
+disk; cp "$T.info" "$T/info"; chmod +x "$T/info"
+good=update-$(ts '2 days ago'); bad=pacman-$(ts '3 days ago'); snap "$good" 0.7.7-1 7.0.0.r23-3; snap "$bad" 0.7.0-1 7.0.0.r23-3
+mount_root @omamobile home
+snaptool=$here/../../omamobile-sm8150-snapshot/pacman-snapshot
+mkdir -p "$T/bin"; printf '#!/bin/sh\necho 0\n' > "$T/bin/id"
+printf '#!/bin/sh\necho "%s"\n' '${SRC:-/dev/sda17}' > "$T/bin/findmnt"; chmod +x "$T/bin/id" "$T/bin/findmnt"
+sed "s|^SNAP=.*|SNAP=$T/top/@snapshots|" "$snaptool" > "$T/snaptool"
+back() { SRC=${SRC:-/dev/sda17} PATH=$T/bin:$PATH OMAMOBILE_SNAPSHOT_UPDATE="$T/usable" bash "$T/snaptool" rollback "$@" </dev/null 2>&1; }
+printf '#!/bin/sh\nexec env OMAMOBILE_UPDATE_SNAPDIR=%s OMAMOBILE_UPDATE_STATE=%s OMAMOBILE_UPDATE_BOOT_INFO=%s OMAMOBILE_UPDATE_ROOT_SOURCE=/dev/mapper/root %s "$@"\n' \
+  "$T/top/@snapshots" "$T/state" "$T/info" "$tool" > "$T/usable"; chmod +x "$T/usable"
+out=$(SRC=/dev/mapper/root back "$bad"); rc=$?
+check "by hand, encrypted: a snapshot from before the PIN screen is refused, and why" "[[ $rc == 3 ]] && grep -q 'from before the PIN screen' <<<\"\$out\" && grep -q -- --without-pin-screen <<<\"\$out\"" "$out"
+mkdir -p "$T/state/$good"; echo nothing > "$T/state/$good/boot_b.img"
+out=$(SRC=/dev/mapper/root back "$good"); rc=$?
+check "by hand, encrypted: a kept boot_b copy without the PIN screen is refused" "[[ $rc == 3 ]] && grep -q 'no PIN screen' <<<\"\$out\"" "$out"
+echo PIN > "$T/state/$good/boot_b.img"
+out=$(SRC=/dev/mapper/root back "$good"); rc=$?; check "by hand, encrypted: a good one gets to the question" "[[ $rc == 1 ]]" "$out"
+out=$(SRC=/dev/mapper/root back "$bad" --without-pin-screen); rc=$?; check "by hand: --without-pin-screen gets to the question" "[[ $rc == 1 ]]" "$out"
+out=$(back "$bad"); rc=$?; check "by hand, not encrypted: as before" "[[ $rc == 1 ]]" "$out"
+out=$(SRC=/dev/mapper/root OMAMOBILE_SNAPSHOT_CHECKED=1 back "$bad"); rc=$?; check "the updater's own rollbacks are not looked at again" "[[ $rc == 1 ]]" "$out"
+
 rm -f "$T.info"
 echo "previous-btrfs: $pass ok, $fail failed"; ((fail == 0))

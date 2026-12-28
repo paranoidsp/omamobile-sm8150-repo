@@ -28,6 +28,8 @@
 #   omamobile-sm8150-update health    the gate now, against the phone as it is (exit 1 on a FAIL)
 #   omamobile-sm8150-update status [--json]   the pending update and the history
 #   omamobile-sm8150-update previous [--json]  the snapshot boot-previous would go back to (exit 1: none)
+#   omamobile-sm8150-update usable SNAPSHOT    exit 1, with the reason, when going back to it could leave an encrypted phone
+#                                              that does not start
 #   omamobile-sm8150-update boot-previous [--yes] [--no-reboot]
 #        on-phone recovery without the host (R13a; the power menu's "Boot previous snapshot" runs it through
 #        pkexec): / goes back to the newest snapshot taken before the root in use (after one boot-previous,
@@ -311,7 +313,8 @@ rollback() { # boot_b from the copy if it changed, / to the snapshot, reboot
     boot_b_failed "$id"; return 3
   fi
   local was; was=$(root_path)
-  if ! $SNAPTOOL rollback "$snap" --yes; then
+  # (the updater has already chosen: the snapshot tool's own look is for a rollback by hand)
+  if ! OMAMOBILE_SNAPSHOT_CHECKED=1 $SNAPTOOL rollback "$snap" --yes; then
     log "rollback of / to $snap failed: the phone stays on the update"
     setp state rollback-failed; hist "$id rollback-failed $snap"; return 1
   fi
@@ -613,12 +616,22 @@ pkg_in() { # SNAPSHOT NAME: the version of the package in the snapshot
   done
 }
 at_least() { [[ -n $1 ]] && (( $(vercmp "$1" "$2") >= 0 )); }
-usable_snapshot() { # NAME
+why_unusable() { # NAME: nothing when it can be gone back to, else why not, one sentence
   encrypted || return 0
-  at_least "$(pkg_in "$1" omamobile-sm8150-update)" 0.7.1 && at_least "$(pkg_in "$1" linux-omamobile-sm8150)" 7.0.0.r21-3 || return 1
-  local img=$STATE/$1/boot_b.img
-  [[ $1 == update-* && -r $img ]] || return 0
-  "${OMAMOBILE_UPDATE_BOOT_INFO:-/usr/lib/omamobile/sm8150/boot-image-info}" --unlock "$img" >/dev/null 2>&1
+  local v k img=$STATE/$1/boot_b.img
+  v=$(pkg_in "$1" omamobile-sm8150-update); k=$(pkg_in "$1" linux-omamobile-sm8150)
+  if ! at_least "$v" 0.7.1; then echo "$1 has the update tool ${v:-(none)}, from before the PIN screen, so this encrypted phone might not start afterwards."
+  elif ! at_least "$k" 7.0.0.r21-3; then echo "$1 has the kernel package ${k:-(none)}, from before the PIN screen, so this encrypted phone might not start afterwards."
+  elif [[ $1 == update-* && -r $img ]] && ! "${OMAMOBILE_UPDATE_BOOT_INFO:-/usr/lib/omamobile/sm8150/boot-image-info}" --unlock "$img" >/dev/null 2>&1; then
+    echo "The copy of the start partition kept with $1 has no PIN screen, so this encrypted phone might not start with it."
+  fi
+}
+usable_snapshot() { [[ -z $(why_unusable "$1") ]]; }
+# For omamobile-sm8150-snapshot rollback: the same answer (exit 0 usable; 1 with the reason)
+cmd_usable() {
+  local name=${1:?usage: usable SNAPSHOT} why; name=${name##*/}
+  [[ -d $SNAP/$name ]] || { echo "there is no $SNAP/$name"; return 1; }
+  why=$(why_unusable "$name"); [[ -z $why ]] || { echo "$why"; return 1; }
 }
 # /home of its own stays as it is; inside the root it goes back with it (the files of the owner)
 home_goes_back() {
@@ -722,7 +735,7 @@ cmd_boot_previous() {
     fi
   fi
   was=$(root_path)
-  $SNAPTOOL rollback "$snap" --yes || { hist "boot-previous failed $snap"; die "rollback of / to $snap failed"; }
+  OMAMOBILE_SNAPSHOT_CHECKED=1 $SNAPTOOL rollback "$snap" --yes || { hist "boot-previous failed $snap"; die "rollback of / to $snap failed"; }
   [[ -n $was ]] && echo "$was" >> "$STATE/retired-roots"
   rm -f -- "$STATE/pending"
   setp id "$id"; setp snapshot "$snap"; setp mode boot-previous; setp state rolled-back
@@ -762,6 +775,7 @@ case ${1:-} in
     b=$(mktemp); baseline > "$b"; health "$b"; rc=$?; rm -f -- "$b"; exit $rc ;;
   status) shift; cmd_status "$@" ;;
   previous) shift; cmd_previous "$@" ;;
+  usable) shift; cmd_usable "$@" ;;
   boot-previous) shift; cmd_boot_previous "$@" ;;
   *) sed -n '3,/^set -uo/p' "$0" | sed '$d'; exit 2 ;;
 esac

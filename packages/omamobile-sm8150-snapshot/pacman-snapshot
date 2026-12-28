@@ -40,10 +40,21 @@ list)
   ls -1d "$SNAP"/pacman-* 2>/dev/null | sort || true
   ;;
 rollback)
-  name=${2:?usage: rollback <snapshot name from list> [--yes]}; name=${name##*/}
+  name=${2:?usage: rollback <snapshot name from list> [--yes] [--without-pin-screen]}; name=${name##*/}
   [[ $(id -u) == 0 ]] || exec sudo "$0" "$@"
+  yes=0; anyway=0
+  for a in "${@:3}"; do case $a in --yes) yes=1 ;; --without-pin-screen) anyway=1 ;; *) echo "unknown option $a" >&2; exit 2 ;; esac; done
   [[ -d $SNAP/$name ]] || { echo "no $SNAP/$name" >&2; exit 1; }
-  if [[ ${3:-} != --yes ]]; then
+  # On an encrypted phone, not to tools that would write a start image without the PIN screen. Looked at before anything
+  # is written. omamobile-sm8150-update sets OMAMOBILE_SNAPSHOT_CHECKED for its own rollbacks, which it has chosen itself.
+  if (( ! anyway )) && [[ -z ${OMAMOBILE_SNAPSHOT_CHECKED:-} && $(findmnt -nro SOURCE / 2>/dev/null || echo /dev/mapper/unknown) == /dev/mapper/* ]]; then
+    if ! why=$(${OMAMOBILE_SNAPSHOT_UPDATE:-omamobile-sm8150-update} usable "$name" 2>/dev/null); then
+      echo "Not rolled back: ${why:-the update tool can\'t tell whether this encrypted phone would still start afterwards.}" >&2
+      echo "To do it all the same: omamobile-sm8150-snapshot rollback $name --without-pin-screen" >&2
+      exit 3
+    fi
+  fi
+  if (( ! yes )); then
     read -r -p "Make a writable copy of $name the default root for the next boot? [y/N] " a; [[ $a == [yY]* ]] || exit 1
   fi
   dev=$(findmnt -no SOURCE / | sed 's/\[.*//'); top=/run/omamobile-sm8150-top; mkdir -p "$top"

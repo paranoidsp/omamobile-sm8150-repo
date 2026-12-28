@@ -4,6 +4,10 @@ What changes for someone using the phone, newest first. A version is what `pacma
 final `-1`). Features raise the middle number, fixes the last.
 mobile-os `tools/release/cut` copies the entries between two releases into the release notes.
 
+## 0.1.3 (unreleased)
+
+- On an encrypted phone, `rollback` refuses a snapshot from before the PIN screen and says why (`--without-pin-screen` to do it all the same).
+
 ## 0.1.2 (unreleased)
 
 - Going back to the same earlier system a second time gives a fresh copy of it. Before, the phone restarted into the first copy, with whatever had gone wrong in it since.

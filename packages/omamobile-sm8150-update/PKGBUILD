@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: MIT
 # Update the phone, check it after the reboot, keep the update or roll it back on its own.
 pkgname=omamobile-sm8150-update
-pkgver=0.7.6
+pkgver=0.7.7
 pkgrel=1
 pkgdesc="Snapshot, update, reboot, health check, then keep or roll back unattended"
 arch=(any)
 url="https://github.com/paranoidsp/omamobile-sm8150-repo"
 license=(MIT)
-depends=(bash btrfs-progs util-linux pacman systemd omamobile-sm8150-snapshot
+depends=(bash btrfs-progs util-linux pacman systemd 'omamobile-sm8150-snapshot>=0.1.3'
          python curl gnupg libarchive procps-ng omamobile-sm8150-keyring)   # small updates
 optdepends=('qbootctl: mark the slot successful after a kept update'
             'polkit: the power menu row (pkexec)' 'libnotify: notices from omamobile-boot-previous')

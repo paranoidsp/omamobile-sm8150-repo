@@ -3,6 +3,10 @@
 What changes for someone using the phone, newest first. A version is what `pacman -Q` shows (without the
 final `-1`). Features raise the middle number, fixes the last.
 
+## 0.7.7 (unreleased)
+
+- Going back by hand with `omamobile-sm8150-snapshot rollback` on an encrypted phone now refuses the same snapshots as "Previous snapshot".
+
 ## 0.7.6 (unreleased)
 
 - "Previous snapshot" in the power menu offers a snapshot again after an earlier rollback (before, it could say there was none).

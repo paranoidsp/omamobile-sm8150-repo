@@ -65,7 +65,8 @@ is restored first (a kernel that came with the update goes back with its
 modules). An update that is still pending is rolled back the usual way.
 On an encrypted root (`/dev/mapper/*`) a snapshot is only offered when its updater is 0.7.1 and its kernel package r21-3 or newer
 and its kept `boot_b` copy has the PIN screen. Where `/home` is part of the root, `previous --json` says `files_go_back` and the
-notice and the question say so. `test/previous-btrfs` tries all of this on made-up btrfs disks.
+notice and the question say so. `omamobile-sm8150-snapshot rollback` by hand asks the same (`omamobile-sm8150-update usable NAME`) and refuses with exit 3;
+`--without-pin-screen` does it all the same. `test/previous-btrfs` tries all of this on made-up btrfs disks.
 It is recorded like a rollback (`mode=boot-previous`, `state=rolled-back`, a
 baseline), so the next boot's verify only records health. The root it leaves
 goes to `retired-roots`.
