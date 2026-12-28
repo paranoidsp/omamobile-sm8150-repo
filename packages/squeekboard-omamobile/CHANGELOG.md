@@ -3,6 +3,8 @@
 ## 1.43.1-43
 
 - A small "i" before Enter or before a full stop now becomes "I" in web pages and web apps too.
+  Known limit: in such a page, text written into the box by a program that does not say so, in the instant between the "i"
+  and Enter, can cost the last letter of that text. Voice typing and pasting say so and are safe.
 
 ## 1.43.1-42
 
