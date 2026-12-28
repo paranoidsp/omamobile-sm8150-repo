@@ -1,5 +1,9 @@
 # Changelog: squeekboard-omamobile
 
+## 1.43.1-41
+
+- In some apps, with Swipe to type on, a sign from a held letter came only every other time when one followed another. Now every one comes.
+
 ## 1.43.1-40
 
 - A letter typed right after Enter gets its capital in web pages and apps built on them. Before, it stayed small unless you waited a moment.
