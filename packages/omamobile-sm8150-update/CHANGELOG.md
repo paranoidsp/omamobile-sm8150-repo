@@ -3,6 +3,10 @@
 What changes for someone using the phone, newest first. A version is what `pacman -Q` shows (without the
 final `-1`). Features raise the middle number, fixes the last.
 
+## 0.7.5 (unreleased)
+
+- An update no longer stops at kernel files that were put on the phone by hand, when they are exactly the ones the kernel package brings.
+
 ## 0.7.4 (unreleased)
 
 - The wait on the phone shell, lock screen and location is over: they update again, to the rebuilt versions.
