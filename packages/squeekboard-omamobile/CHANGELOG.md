@@ -1,5 +1,9 @@
 # Changelog: squeekboard-omamobile
 
+## 1.43.1-42
+
+- Sliding left from Backspace over words: now and then, in web pages, the words stayed. Now they go.
+
 ## 1.43.1-41
 
 - In some apps, with Swipe to type on, a sign from a held letter came only every other time when one followed another. Now every one comes.
