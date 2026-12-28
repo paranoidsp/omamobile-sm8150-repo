@@ -3,6 +3,10 @@
 What changes for someone using the phone, newest first. A version is what `pacman -Q` shows (without the
 final `-1`). Features raise the middle number, fixes the last.
 
+## 0.7.4 (unreleased)
+
+- The wait on the phone shell, lock screen and location is over: they update again, to the rebuilt versions.
+
 ## 0.7.3 (unreleased)
 
 - An update no longer replaces the phone shell, the lock screen or location with the upstream versions, which lack this phone's changes. They wait until ours are rebuilt on the new ones.
