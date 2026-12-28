@@ -1,5 +1,9 @@
 # Changelog: squeekboard-omamobile
 
+## 1.43.1-43
+
+- A small "i" before Enter or before a full stop now becomes "I" in web pages and web apps too.
+
 ## 1.43.1-42
 
 - Sliding left from Backspace over words: now and then, in web pages, the words stayed. Now they go.
