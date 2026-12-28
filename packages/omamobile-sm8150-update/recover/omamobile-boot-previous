@@ -22,7 +22,9 @@ esac
 "$UPDATE" previous >/dev/null 2>&1 || {
   notify-send -a "Recovery" "No snapshot to go back to" 2>/dev/null; echo "no snapshot to go back to" >&2; exit 1; }
 # (which snapshot needs root to tell exactly: boot-previous logs it, and the history keeps it)
-notify-send -a "Recovery" "Boot previous snapshot" "Going back to the system as it was before the last change. Enter your password to restart into it." 2>/dev/null
+files=''
+"$UPDATE" previous --json 2>/dev/null | grep '"files_go_back": true' >/dev/null && files=' Your files go back too, to how they were then.'
+notify-send -a "Recovery" "Boot previous snapshot" "Going back to the system as it was before the last change.$files Enter your password to restart into it." 2>/dev/null
 pkexec /usr/lib/omamobile/boot-previous && exit 0
 rc=$?
 # 3: boot_b could not be written back. The update tool has warned already; never say "nothing changed" over it

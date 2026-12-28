@@ -3,6 +3,12 @@
 What changes for someone using the phone, newest first. A version is what `pacman -Q` shows (without the
 final `-1`). Features raise the middle number, fixes the last.
 
+## 0.7.6 (unreleased)
+
+- "Previous snapshot" in the power menu offers a snapshot again after an earlier rollback (before, it could say there was none).
+- On an encrypted phone it no longer offers a snapshot from before the tools that know about the PIN screen: going back to one could have left a phone that doesn't start.
+- Where the files are not kept apart from the system, it says that they go back too.
+
 ## 0.7.5 (unreleased)
 
 - An update no longer stops at kernel files that were put on the phone by hand, when they are exactly the ones the kernel package brings.

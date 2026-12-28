@@ -63,6 +63,9 @@ older than that one, so each use goes one step further back. When the snapshot
 is an update's and that update's `boot_b` copy differs from `boot_b`, `boot_b`
 is restored first (a kernel that came with the update goes back with its
 modules). An update that is still pending is rolled back the usual way.
+On an encrypted root (`/dev/mapper/*`) a snapshot is only offered when its updater is 0.7.1 and its kernel package r21-3 or newer
+and its kept `boot_b` copy has the PIN screen. Where `/home` is part of the root, `previous --json` says `files_go_back` and the
+notice and the question say so. `test/previous-btrfs` tries all of this on made-up btrfs disks.
 It is recorded like a rollback (`mode=boot-previous`, `state=rolled-back`, a
 baseline), so the next boot's verify only records health. The root it leaves
 goes to `retired-roots`.

@@ -1,0 +1,72 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# "Previous snapshot" on made-up btrfs disks: which snapshot is offered, and what it says about the files. Needs root once, to mount a
+# file as a disk (sudo without a password, or it is skipped); the tool itself then asks as the user, as the power menu does.
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd); tool=$here/../omamobile-sm8150-update
+sudo -n true 2>/dev/null && command -v mkfs.btrfs >/dev/null || { echo "skip previous-btrfs: needs sudo and mkfs.btrfs"; exit 0; }
+pass=0; fail=0
+check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); [[ -n ${3:-} ]] && sed 's/^/     /' <<<"$3"; fi; }
+big=$HOME/mobile-os-artifacts/scratch; [[ -d $big ]] || big=/var/tmp
+T=$(mktemp -d "${TMPDIR:-$big}/previous-btrfs.XXXXXX")
+cleanup() { for m in "$T"/root/home "$T"/root "$T"/top; do sudo -n umount "$m" 2>/dev/null; done; rm -rf "${T:?}"; }
+trap cleanup EXIT
+ts() { date -u -d "$1" +%Y%m%dT%H%M%SZ; }
+snap() { # NAME UPDATER KERNEL: a snapshot with these two packages
+  local d=$T/top/@snapshots/$1/var/lib/pacman/local
+  mkdir -p "$d/omamobile-sm8150-update-$2" "$d/linux-omamobile-sm8150-$3"
+}
+disk() { # a new disk: top level, @omamobile as the root, @snapshots, @home
+  cleanup; mkdir -p "$T"/{top,root,state}; rm -f "$T/disk"; truncate -s 200M "$T/disk"; mkfs.btrfs -q "$T/disk"
+  sudo -n mount -o loop "$T/disk" "$T/top"; sudo -n chown "$(id -u)" "$T/top"
+  for s in @omamobile @snapshots @home; do btrfs subvolume create "$T/top/$s" >/dev/null || exit 1; done; mkdir -p "$T/top/@omamobile/home"
+}
+mount_root() { # SUBVOL [home-of-its-own]
+  local dev; dev=$(findmnt -no SOURCE "$T/top"); sudo -n mount -o "subvol=$1" "$dev" "$T/root" || exit 1
+  [[ -z ${2:-} ]] || sudo -n mount -o subvol=@home "$dev" "$T/root/home"
+}
+prev() { env OMAMOBILE_UPDATE_ROOT="$T/root" OMAMOBILE_UPDATE_SNAPDIR="$T/top/@snapshots" OMAMOBILE_UPDATE_STATE="$T/state" \
+  OMAMOBILE_UPDATE_ROOT_SOURCE="${SRC:-/dev/sda17}" OMAMOBILE_UPDATE_BOOT_INFO="$T/info" "$tool" previous "$@"; }
+printf '#!/bin/sh\ngrep -q PIN "$2"\n' > "$T.info"
+
+# 1. an ordinary root, /home of its own
+disk; cp "$T.info" "$T/info"; chmod +x "$T/info"
+old=update-$(ts '2 days ago'); new=pacman-$(ts '1 day ago'); snap "$old" 0.7.5-1 7.0.0.r23-3; snap "$new" 0.7.5-1 7.0.0.r23-3
+mount_root @omamobile home
+out=$(prev --json 2>&1)
+check "ordinary root: the newest snapshot; the files stay" "grep -q '\"previous\": \"$new\"' <<<'$out' && grep -q '\"files_go_back\": false' <<<'$out'" "$out"
+
+# 2. a root made by an earlier rollback, then an update: the update's snapshot (the OnePlus 7, 2026-12-28)
+disk; cp "$T.info" "$T/info"; chmod +x "$T/info"
+done_=update-$(ts '1 day ago'); snap "$done_" 0.7.5-1 7.0.0.r23-3
+btrfs subvolume snapshot "$T/top/@omamobile" "$T/top/@rollback-$done_" >/dev/null || exit 1; sleep 2
+later=update-$(ts now); snap "$later" 0.7.5-1 7.0.0.r23-3
+mount_root "@rollback-$done_" home
+out=$(prev --json 2>&1)
+check "rolled-back root: a snapshot taken since is offered" "grep -q '\"previous\": \"$later\"' <<<'$out'" "$out"
+rm -rf "${T:?}/top/@snapshots/$later"
+check "rolled-back root, nothing since and nothing older: none" "[[ -z \$(prev 2>&1) ]]"
+
+# 3. encrypted: only snapshots whose tools keep the PIN screen
+disk; cp "$T.info" "$T/info"; chmod +x "$T/info"
+a=update-$(ts '4 days ago'); b=pacman-$(ts '3 days ago'); c=update-$(ts '2 days ago'); d=pacman-$(ts '1 day ago')
+snap "$a" 0.7.5-1 7.0.0.r23-3; snap "$b" 0.7.0-1 7.0.0.r23-3; snap "$c" 0.7.5-1 7.0.0.r21-3; snap "$d" 0.7.5-1 7.0.0.r20-2
+mount_root @omamobile home
+out=$(SRC=/dev/mapper/root prev 2>&1)
+check "encrypted: old updater and old kernel package are not offered" "[[ \$out == $c ]]" "$out"
+out=$(prev 2>&1); check "not encrypted: the newest, whatever its tools" "[[ \$out == $d ]]" "$out"
+mkdir -p "$T/state/$c"; echo nothing > "$T/state/$c/boot_b.img"
+out=$(SRC=/dev/mapper/root prev 2>&1)
+check "encrypted: a kept boot_b copy without the PIN screen rules its snapshot out" "[[ \$out == $a ]]" "$out"
+echo PIN > "$T/state/$c/boot_b.img"
+out=$(SRC=/dev/mapper/root prev 2>&1); check "encrypted: a copy with the PIN screen is fine" "[[ \$out == $c ]]" "$out"
+
+# 4. /home inside the root (the OnePlus 7T today): the files go back too, and it says so
+disk; cp "$T.info" "$T/info"; chmod +x "$T/info"
+n=pacman-$(ts '1 day ago'); snap "$n" 0.7.5-1 7.0.0.r23-3
+mount_root @omamobile
+out=$(prev --json 2>&1)
+check "home inside the root: the files go back too" "grep -q '\"files_go_back\": true' <<<'$out'" "$out"
+
+rm -f "$T.info"
+echo "previous-btrfs: $pass ok, $fail failed"; ((fail == 0))

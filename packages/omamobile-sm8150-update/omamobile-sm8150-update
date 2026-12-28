@@ -582,15 +582,48 @@ cmd_verify() {
 # needs no root; as root (or in the tests) btrfs subvolume show.
 current_root() {
   if [[ $(id -u) == 0 || -n ${OMAMOBILE_UPDATE_TEST:-} ]]; then root_path
-  else findmnt -no FSROOT / 2>/dev/null | sed 's|^/||'; fi
+  else findmnt -no FSROOT "${OMAMOBILE_UPDATE_ROOT:-/}" 2>/dev/null | sed 's|^/||'; fi
 }
 snap_ts() { [[ $1 =~ ([0-9]{8}T[0-9]{6}Z)$ ]] && echo "${BASH_REMATCH[1]}"; }
 ts_epoch() { local t=$1; date -u -d "${t:0:4}-${t:4:2}-${t:6:2} ${t:9:2}:${t:11:2}:${t:13:2}" +%s; }
-# When the root in use was made (epoch). Root: btrfs subvolume show; a user can't, and gets 0.
+# When the root in use was made (epoch), 0 when it can't be told. `btrfs subvolume show` needs root; the power menu asks as the
+# user, so then the kernel is asked directly (BTRFS_IOC_GET_SUBVOL_INFO, open to everyone). Without it a rolled-back root
+# offered no snapshot taken since (OnePlus 7, 2026-12-28).
 root_born() {
   [[ -n ${OMAMOBILE_UPDATE_ROOT_BORN:-} ]] && { echo "$OMAMOBILE_UPDATE_ROOT_BORN"; return; }
-  local c; c=$($BTRFS subvolume show / 2>/dev/null | sed -n 's/^[[:space:]]*Creation time:[[:space:]]*//p')
-  [[ -n $c ]] && date -d "$c" +%s 2>/dev/null || echo 0
+  local c; c=$($BTRFS subvolume show "${OMAMOBILE_UPDATE_ROOT:-/}" 2>/dev/null | sed -n 's/^[[:space:]]*Creation time:[[:space:]]*//p')
+  [[ -n $c ]] && date -d "$c" +%s 2>/dev/null && return
+  subvol_born "${OMAMOBILE_UPDATE_ROOT:-/}"
+}
+subvol_born() { # PATH
+  python3 -I -c '
+import fcntl, os, struct, sys
+buf = bytearray(504)
+fcntl.ioctl(os.open(sys.argv[1], os.O_RDONLY), 0x81F8943C, buf)
+print(struct.unpack_from("<Q", buf, 392)[0])' "$1" 2>/dev/null || echo 0
+}
+# On an encrypted phone a snapshot from before kernel package r21-3 and updater 0.7.1 brings tools back that write a start
+# image without the PIN screen: the phone would not start (docs: encrypt-op7, "Old snapshots go"). Such a one isn't offered,
+# nor one whose kept boot_b copy has no PIN screen.
+ROOT_SOURCE=${OMAMOBILE_UPDATE_ROOT_SOURCE:-$(findmnt -nro SOURCE / 2>/dev/null || echo /dev/mapper/unknown)}
+encrypted() { [[ $ROOT_SOURCE == /dev/mapper/* ]]; }
+pkg_in() { # SNAPSHOT NAME: the version of the package in the snapshot
+  local d; for d in "$SNAP/$1/var/lib/pacman/local/$2"-[0-9]*; do
+    [[ -d $d ]] && { d=${d##*/}; echo "${d#"$2"-}"; return; }
+  done
+}
+at_least() { [[ -n $1 ]] && (( $(vercmp "$1" "$2") >= 0 )); }
+usable_snapshot() { # NAME
+  encrypted || return 0
+  at_least "$(pkg_in "$1" omamobile-sm8150-update)" 0.7.1 && at_least "$(pkg_in "$1" linux-omamobile-sm8150)" 7.0.0.r21-3 || return 1
+  local img=$STATE/$1/boot_b.img
+  [[ $1 == update-* && -r $img ]] || return 0
+  "${OMAMOBILE_UPDATE_BOOT_INFO:-/usr/lib/omamobile/sm8150/boot-image-info}" --unlock "$img" >/dev/null 2>&1
+}
+# /home of its own stays as it is; inside the root it goes back with it (the files of the owner)
+home_goes_back() {
+  [[ -n ${OMAMOBILE_UPDATE_HOME_MOUNTED:-} ]] && { [[ $OMAMOBILE_UPDATE_HOME_MOUNTED == 0 ]]; return; }
+  local r=${OMAMOBILE_UPDATE_ROOT:-}; ! findmnt -no TARGET "${r%/}/home" >/dev/null 2>&1
 }
 # The snapshot to go back to (update-* / pacman-*, ordered by the UTC stamp both names end in):
 #  1. the newest one taken of the root in use (after it was made): the state before its last change;
@@ -618,6 +651,7 @@ previous_snapshot() {
   for s in "$SNAP"/update-* "$SNAP"/pacman-*; do
     [[ -d $s ]] || continue
     s=${s##*/}; ts=$(snap_ts "$s") || continue
+    usable_snapshot "$s" || continue
     e=$(ts_epoch "$ts")
     if [[ $s == pacman-* ]]; then
       while read -r a b id; do [[ -n $a && -d $SNAP/$id ]] && (( e >= a && e < b )) && continue 2; done <<< "$spans"
@@ -637,8 +671,8 @@ previous_snapshot() {
 cmd_previous() {
   local p cur; p=$(previous_snapshot); cur=$(current_root)
   if [[ ${1:-} == --json ]]; then
-    printf '{"previous": %s, "root": "%s", "pending": %s}\n' "$( [[ -n $p ]] && printf '"%s"' "$p" || echo null)" \
-      "$cur" "$( [[ -f $STATE/pending ]] && printf '"%s"' "$(getp state)" || echo null)"
+    printf '{"previous": %s, "root": "%s", "pending": %s, "files_go_back": %s}\n' "$( [[ -n $p ]] && printf '"%s"' "$p" || echo null)" \
+      "$cur" "$( [[ -f $STATE/pending ]] && printf '"%s"' "$(getp state)" || echo null)" "$(home_goes_back && echo true || echo false)"
   else
     [[ -n $p ]] && echo "$p"
   fi
@@ -660,6 +694,7 @@ cmd_boot_previous() {
   fi
   snap=$(previous_snapshot) || die "no snapshot to go back to"
   if ((yes == 0)); then
+    ! home_goes_back || echo "Your files go back too, to how they were then: what you added or changed since is gone from view."
     read -r -p "Go back to $snap (made $(snap_ts "$snap")) and restart? [y/N] " a; [[ $a == [yY]* ]] || exit 1
   fi
   # Recorded like an update's rollback: the next boot's verify sees rolled-back, records health only and

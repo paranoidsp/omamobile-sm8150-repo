@@ -9,6 +9,7 @@ no() { echo "FAIL $1"; fail=$((fail + 1)); [[ -n ${2:-} ]] && sed 's/^/     /' <
 check() { if eval "$2"; then ok "$1"; else no "$1" "${3:-}"; fi; }
 
 setup() { export OMAMOBILE_UPDATE_ROOT_SOURCE=/dev/sda17 # not the disk of the computer this runs on
+  export OMAMOBILE_UPDATE_ROOT_BORN=0 OMAMOBILE_UPDATE_HOME_MOUNTED=1   # nor its subvolume and /home
  
   T=$(mktemp -d "${TMPDIR:-/tmp}/omamobile-update-test.XXXXXX"); mkdir -p "$T/bin" "$T/snap" "$T/healthd" "$T/pkgs"
   : > "$T/calls"; echo "a 1" > "$T/installed"; : > "$T/failed"; echo " 0 [O7 ]: card" > "$T/cards"
@@ -507,4 +508,5 @@ setup; hand same; echo "omamobile-sm8150 linux-omamobile-sm8150 7.0.0.r21-2" > "
 check "no newer kernel package: left alone" "! grep -q -- --overwrite $T/calls"
 teardown
 
+out=$(env -i HOME="$HOME" PATH=/usr/bin:/usr/sbin "$here/previous-btrfs" 2>&1); check "previous on made-up btrfs disks (test/previous-btrfs)" "[[ $? == 0 ]]" "$out"; sed 's/^/     /' <<<"$out"
 echo "$pass passed, $fail failed"; ((fail == 0))
