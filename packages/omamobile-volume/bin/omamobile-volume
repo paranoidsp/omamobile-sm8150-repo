@@ -190,6 +190,35 @@ def set_level(role, pct, nodes):
                            HELPER_FAIL)
 
 
+def cellular_call():
+    """The helper's answer while a cellular call is up on the phone itself, else None. Needs no PipeWire."""
+    c = call_helper("get")
+    return c if c and c.get("in_call") and c.get("steps") and c.get("step") is not None and c.get("route") != "bluetooth" else None
+
+
+def call_step(c, up):
+    """The step a key press goes to: two on, inside those that differ on this route"""
+    lo, hi = CALL_USEFUL.get(c.get("route"), (0, c["steps"]))
+    return max(lo, min(hi, c["step"] + (CALL_STRIDE if up else -CALL_STRIDE)))
+
+
+def call_key(c, cmd):
+    """A volume key in a cellular call: the call's own step first, the Calls sink follows if PipeWire answers.
+    A key in a call must not depend on the sound server: on 28 Dec it was refusing clients."""
+    step = call_step(c, cmd == "up")
+    if call_helper("set", str(step)) is None:
+        raise Fail("the in-call gain was not changed (omamobile-call-volume set needs sudo -n)", HELPER_FAIL)
+    pct = round(step * 100 / c["steps"])
+    try:
+        nodes = role_nodes(graph())
+        if "call" in nodes:
+            wp_set(nodes["call"], pct)
+    except Fail as e:
+        syslog.syslog("omamobile-volume: Calls sink not updated: %s" % e)
+    return {"role": "call", "label": ROLES["call"], "level": pct, "muted": False, "available": True,
+            "step": step, "steps": c["steps"], "route": c.get("route"), "in_call": True}
+
+
 def say(d, as_json):
     if as_json:
         print(json.dumps(d))
@@ -213,6 +242,14 @@ def main(argv):
         print(__doc__.strip())
         return 0 if argv else 2
     cmd, rest = argv[0], argv[1:]
+    c = cellular_call() if cmd in ("active", "up", "down") and role_opt in (None, "call") else None
+    if c and cmd == "active":
+        say({"role": "call", "label": ROLES["call"]}, as_json) if as_json else print("call")
+        return 0
+    if c:
+        syslog.syslog("omamobile-volume: %s, call volume (in a call)" % cmd)
+        say(call_key(c, cmd), as_json)
+        return 0
     objs = graph()
     nodes = role_nodes(objs)
     if cmd == "list":
@@ -251,9 +288,7 @@ def main(argv):
             raise Fail(f"no {cur['label']} sink", 3)
         new = cur["level"] + (STEP if cmd == "up" else -STEP)
         if r == "call" and cur.get("steps") and cur.get("step") is not None:
-            lo, hi = CALL_USEFUL.get(cur.get("route"), (0, cur["steps"]))
-            step = max(lo, min(hi, cur["step"] + (CALL_STRIDE if cmd == "up" else -CALL_STRIDE)))
-            new = step * 100 / cur["steps"]
+            new = call_step(cur, cmd == "up") * 100 / cur["steps"]
         set_level(r, new, nodes)
         say(level_of(r, nodes), as_json)
         return 0
