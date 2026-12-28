@@ -2,8 +2,12 @@ post_install() {
   if [[ -d /etc/pacman.d/gnupg ]]; then
     pacman-key --populate omamobile-sm8150
   fi
-  if ! grep -qE '^[[:space:]]*Include[[:space:]]*=[[:space:]]*/etc/pacman.d/omamobile-sm8150\*?\.conf' /etc/pacman.conf; then
+  local conf=${PACMAN_CONF:-/etc/pacman.conf}
+  if ! grep -qE '^[[:space:]]*Include[[:space:]]*=[[:space:]]*/etc/pacman.d/omamobile-sm8150\*?\.conf' "$conf"; then
     echo ">> [omamobile-sm8150] is not in /etc/pacman.conf yet: run 'sudo omamobile-sm8150-repo-enable'"
+  elif grep -q '^\[omamobile\]' "$conf"; then
+    # an earlier phone has it after [omamobile]: move it in front (takes effect from the next pacman run)
+    "${REPO_ENABLE:-/usr/bin/omamobile-sm8150-repo-enable}" || echo ">> could not move [omamobile-sm8150] above [omamobile] in $conf" >&2
   fi
 }
 

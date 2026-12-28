@@ -1,0 +1,68 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Offline: two made-up repositories and a made-up installed system; the real pacman says what an update would do.
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+# pacman -Sy wants root: a user namespace of our own is enough
+if [[ $(id -u) != 0 ]]; then exec unshare --map-root-user "$0" "$@"; fi
+for c in pacman pacman-conf repo-add bsdtar; do command -v $c >/dev/null || { echo "ok - # SKIP no $c"; exit 0; }; done
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+fails=0
+ok() { if eval "$2"; then echo "ok - $1"; else echo "not ok - $1"; fails=1; fi; }
+pkg() { # dir name version
+  local w; w=$(mktemp -d); printf 'pkgname = %s\npkgbase = %s\npkgver = %s\npkgdesc = x\narch = any\nsize = 1\n' "$2" "$2" "$3" >"$w/.PKGINFO"
+  mkdir -p "$1"; (cd "$w" && bsdtar -cf "$1/$2-$3-any.pkg.tar.zst" --zstd .PKGINFO); rm -rf "$w"
+}
+repo() { (cd "$t/$1" && rm -f "$1".db* "$1".files* && repo-add -q "$1.db.tar.gz" ./*.pkg.tar.zst >/dev/null 2>&1); }
+installed() { # name version
+  local d=$t/db/local/$1-$2; mkdir -p "$d"
+  printf '%%NAME%%\n%s\n\n%%VERSION%%\n%s\n\n%%ARCH%%\nany\n\n' "$1" "$2" >"$d/desc"; printf '%%FILES%%\n' >"$d/files"
+}
+# upstream: a shell older than ours, a Phone app newer than ours, one package we don't have
+pkg "$t/omamobile" shell 1.0-1; pkg "$t/omamobile" phone 9.0-1; pkg "$t/omamobile" messages 2.0-1; repo omamobile
+pkg "$t/omamobile-sm8150" shell 1.0-1.2; pkg "$t/omamobile-sm8150" phone 2.0-2; repo omamobile-sm8150
+mkdir -p "$t/db/sync" "$t/db/local" "$t/cache"; echo 9 >"$t/db/local/ALPM_DB_VERSION"
+installed shell 1.0-1.1; installed phone 2.0-1; installed messages 1.0-1
+printf '[omamobile-sm8150]\nSigLevel = Never\nServer = file://%s/omamobile-sm8150\n' "$t" >"$t/omamobile-sm8150.conf"
+conf() { # the phone's pacman.conf as installed phones have it: our line inside [omamobile]'s section
+  cat >"$t/pacman.conf" <<C
+[options]
+Architecture = any
+SigLevel = Never
+[omamobile]
+Server = file://$t/omamobile
+Include = $t/omamobile-sm8150*.conf
+
+[omarchy]
+C
+  sed -i '/^\[omarchy\]/,$d' "$t/pacman.conf"
+}
+P() { pacman --config "$t/pacman.conf" --dbpath "$t/db" --logfile "$t/log" --cachedir "$t/cache" "$@"; }
+dry() { P -Sy >/dev/null 2>&1; P -Sup --print-format '%r %n %v' 2>/dev/null | sort | tr '\n' ';'; }
+order() { pacman-conf --config "$t/pacman.conf" --repo-list | tr '\n' ' '; }
+# the tool, with its real paths turned into the made-up ones
+sed "s|^LINE=.*|LINE='Include = $t/omamobile-sm8150*.conf'|" omamobile-sm8150-repo-enable >"$t/enable"; chmod +x "$t/enable"
+sed "s|/etc/pacman.d/omamobile-sm8150|$t/omamobile-sm8150|g; s|/etc/pacman\\\\\\?.d|$t|g" omamobile-sm8150-keyring.install >"$t/install"
+export PACMAN_CONF=$t/pacman.conf REPO_ENABLE=$t/enable
+
+conf
+ok "as installed: upstream first, so our newer shell and Phone app are never offered" \
+  '[[ $(order) == "omamobile omamobile-sm8150 " && $(dry) == "omamobile messages 2.0-1;omamobile phone 9.0-1;" ]]'
+"$t/enable" >/dev/null
+ok "moved: ours first" '[[ $(order) == "omamobile-sm8150 omamobile " ]]'
+ok "ours are updated, upstream's higher version of a shared name is not taken, the rest still comes from upstream" \
+  '[[ $(dry) == "omamobile messages 2.0-1;omamobile-sm8150 phone 2.0-2;omamobile-sm8150 shell 1.0-1.2;" ]]'
+ok "the [omamobile] header is still the first one written in pacman.conf (omamobile-update reads the file)" \
+  '[[ $(sed -n "s/^\[\([^]]*\)\].*/\1/p" "$t/pacman.conf" | grep -vx options | head -1) == omamobile ]]'
+cp "$t/pacman.conf" "$t/once"; "$t/enable" >/dev/null
+ok "a second run changes nothing" 'cmp -s "$t/once" "$t/pacman.conf"'
+"$t/enable" --disable >/dev/null
+ok "--disable takes the line out" '[[ $(order) == "omamobile " ]]'
+"$t/enable" >/dev/null
+ok "enabling again puts it first" '[[ $(order) == "omamobile-sm8150 omamobile " ]]'
+# the package's upgrade hook, on a phone from before
+conf; (. "$t/install"; post_upgrade) >/dev/null 2>&1
+ok "upgrading the keyring moves the line on an installed phone" '[[ $(order) == "omamobile-sm8150 omamobile " ]]'
+conf; sed -i '/^Include = /d' "$t/pacman.conf"; (. "$t/install"; post_upgrade) >"$t/out" 2>&1
+ok "a phone that switched it off stays off, and is told" '[[ $(order) == "omamobile " ]] && grep -c "not in" "$t/out" >/dev/null'
+exit $fails

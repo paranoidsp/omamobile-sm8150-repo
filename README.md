@@ -27,13 +27,14 @@ Each channel is a GitHub Release of this repository whose assets are the reposit
 curl -fsSLO https://github.com/paranoidsp/omamobile-sm8150-repo/releases/download/testing/omamobile-sm8150-keyring-20261219-1-any.pkg.tar.zst
 sha256sum omamobile-sm8150-keyring-20261219-1-any.pkg.tar.zst   # compare with SHA256SUMS in the release / the README of the source repo
 sudo pacman -U omamobile-sm8150-keyring-20261219-1-any.pkg.tar.zst
-# 2. one Include line in /etc/pacman.conf, after [omamobile]'s own lines
+# 2. one Include line in /etc/pacman.conf, right above [omamobile]
 sudo omamobile-sm8150-repo-enable
 sudo pacman -Sy
 ```
 
-The repository order becomes `[omamobile]`, `[omamobile-sm8150]`, `[omarchy]`, Arch Linux ARM. Upstream's
-`[omamobile]` stays first, as `omamobile-update` requires.
+The repository order becomes `[omamobile-sm8150]`, `[omamobile]`, `[omarchy]`, Arch Linux ARM. Ours comes first,
+so our builds of the packages upstream has too (the shell, the Phone app, ...) are the ones a phone updates, and
+upstream's never replace them. A newer upstream version reaches the phones when ours is rebuilt on it.
 
 ## Packages from this source tree
 
