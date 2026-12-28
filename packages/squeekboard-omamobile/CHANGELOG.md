@@ -1,6 +1,74 @@
 # Changelog: squeekboard-omamobile
 
-## 1.43.1-25 (unreleased)
+## 1.43.1-40
+
+- A letter typed right after Enter gets its capital in web pages and apps built on them. Before, it stayed small unless you waited a moment.
+- More typing slips are mended, and code, commands and British spellings are left alone.
+
+## 1.43.1-39
+
+- Swipe typing works in the terminal too, when Swipe to type is on. The next word gets its space by itself, and Backspace right after a swipe takes the whole word back. Tapping, held signs, Esc, Tab, Ctrl and Alt are as before.
+- With swiping on, a letter in the terminal repeats when you slide up from it and rest there for a moment. With swiping off it repeats at once, as before.
+- The key Mini above the letters changes to a small keyboard: one low row with a large Mic key, Backspace, space and Enter, in the terminal also Esc and ^C. The key at its left end brings all keys back. The choice is remembered. Password, PIN and number fields always get the full keyboard.
+- The large Mic key says "Wait" until voice typing really listens, then "Listening". "Voice is off" means that nothing came of the press.
+- Everything new in 1.43.1-38.1 is here.
+
+## 1.43.1-38
+
+- Voice typing and pasting tell the keyboard, and it corrects nothing until a second after. Before, a correction made at that moment could take a letter of the text that came in. A paste from a web page's own menu is not covered yet.
+- Pressing a key vibrates on a signal of its own, apart from the rest of the phone.
+- There is no -36 and no -37.
+
+## 1.43.1-35
+
+- After the phone was turned on its side and back, the keyboard could stay as low as it is on its side, and the height chosen did nothing. It now follows the way the screen is up.
+
+## 1.43.1-34
+
+- Words with a letter left out are corrected far more often: "becuse", "shoud", "adress".
+- The words offered next look at the last two words, not only one, and fit more often.
+- In apps, a lone "i" also becomes "I" before Enter, and before a full stop after words like "do" and "than". "i.e." stays as it is. Web pages are as before: there an "i" before Enter or a full stop stays small.
+- Settings > System > Keyboard > Version and changes shows which keyboard is on the phone and what each version changed (with omamobile-settings 0.2.0-59).
+
+## 1.43.1-31
+
+In the terminal:
+
+- The row above the letters is new: a large Esc at the edge, Tab, Ctrl, Alt, : / { | and up and down. Slide sideways from a key for more: : has $ * % ^, / has ? \ ~ `, { has } [ ], | has = < >, Tab has Shift+Tab, Ctrl has ^C ^R ^D ^U ^W ^Z. The small keys beside a and l are " and -.
+- Left and right: slide on the space bar. With that switched off in Settings they are behind Shift, on the page >_.
+- Ctrl and Alt are for the next key and then go off. Two quick taps keep them on, shown by a line under the name; another tap ends it. They also go off when you change to another window.
+- Holding a letter for its sign now types only the sign. Before, the letter came first and was taken back, which vim took for commands: holding d for $ deleted a letter.
+- To repeat a letter (h j k l x w b in vim), press it, slide up and stay there. It stops by itself after 100 times, letters that do not move the cursor after 40.
+
+## 1.43.1-29
+
+- The bottom row is the same in every text field: ?123, one key, space, full stop, Enter. The one key is the comma, / where a web address goes, @ where an e-mail address goes. Hold it for the settings. The / between space and full stop is gone.
+- Web addresses, e-mail addresses and the terminal have the same pages of signs and the same signs on held letters as everywhere else.
+- Terminal: Esc, Tab, Ctrl, Alt, |, ~, / and the arrows stay on top. The function keys (>_) are now in the top row behind Shift.
+
+## 1.43.1-28
+
+- Words from the last text no longer stay above the keys on the lock screen or in a password field. They go as soon as you leave the text.
+- Held letters give their signs in the same places as Android's keyboard: @ # $ _ & - + ( ) on the second row, * " ' : ; ! ? on the third. The other signs and accents come when you slide.
+- The pages ?123, =\< and 1234 have their keys where Android has them. A sign held there offers its relatives: $ has the rupee, euro, pound, cent and yen. Let go without sliding and it stays as it is.
+- The globe key is gone from these pages. To change the language, hold the comma and open Settings.
+- One Backspace after an "I" no longer keeps every later "i" in that text box small.
+- After two fingers had touched the keyboard and an app together, a letter could turn into its symbol by itself, or a full stop get lost. Fixed.
+- Autocorrect leaves names of people and programs alone, changes nothing into a rude word, and the bar offers more of what may have been meant.
+
+## 1.43.1-27
+
+- A word above the keys needed two taps, and the key after it was lost, from the moment two fingers had touched the keyboard and an app together until the keyboard was restarted. Every tap now counts where the finger is.
+- A word you swiped or picked above the keys is never changed by the space or full stop after it.
+- Autocorrect mends many more slips: a neighbouring key also when it was hit in the middle, a missing or extra letter, a lost space. It knows 37,000 more rare words, so it leaves those alone. Backspace right after a correction brings your word back.
+
+## 1.43.1-26
+
+- The words above the keys and the menu of the comma key could stop reacting to taps until the keyboard was restarted, while the letters went on working. They now react to any finger.
+- While you swipe a word, a line in the theme's colour follows your finger.
+- "i" and "im" typed just before a swiped word become "I" and "I'm".
+
+## 1.43.1-25
 
 - A tap just after the "Never show" question went away no longer types the suggestion that took its place.
 - An app can ask for no automatic capital; Settings does so where you write what a short form stands for (with omamobile-settings 0.2.0-50).

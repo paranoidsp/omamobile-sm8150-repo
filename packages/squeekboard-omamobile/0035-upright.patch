@@ -1,0 +1,197 @@
+The height follows the way the screen is really up (bilbo/upright)
+
+diff --git a/src/main.rs b/src/main.rs
+index 8602931..bf555d9 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -109,6 +109,7 @@ mod c {
+ 
+         debug::init(state_manager.clone());
+         crate::comma_menu::watch_settings(state_manager.clone());
++        panel::tell_width_to(state_manager.clone());
+ 
+         let outputs = Outputs::new(state_manager.clone());
+         let mut wayland = Box::new(Wayland::new(outputs));
+diff --git a/src/outputs.rs b/src/outputs.rs
+index fa42391..a939c87 100644
+--- a/src/outputs.rs
++++ b/src/outputs.rs
+@@ -406,6 +406,31 @@ impl OutputState {
+         }
+     }
+ 
++    /// Hyprland tells of a turned screen with a bare "done", no new geometry:
++    /// the transform known here can be the wrong one, for as long as the
++    /// keyboard runs. The width a panel across the whole screen was given
++    /// can't be: where it fits only the other way up, turn the screen here.
++    pub fn turned_to_fit(&self, panel_width: Option<u32>) -> OutputState {
++        let (size, width, mut geometry) = match (self.get_pixel_size(), panel_width, self.geometry) {
++            (Some(size), Some(width), Some(geometry)) if width > 0 => (size, width as f64, geometry),
++            _ => return *self,
++        };
++        let (short, long) = (size.width.min(size.height) as f64, size.width.max(size.height) as f64);
++        // (as good as square: the width says nothing)
++        if long < short * 1.25 { return *self; }
++        // the real scale may be a fraction; the whole number told here is the next one up
++        let scale = if self.scale > 1 { self.scale as f64 - 0.5 } else { 1.0 };
++        let across_long_side = width * scale > (short * long).sqrt();
++        if across_long_side != (size.width > size.height) {
++            use self::c::Transform::*;
++            geometry.transform = match geometry.transform {
++                Normal | Rotated180 | Flipped | FlippedRotated180 => Rotated90,
++                _ => Normal,
++            };
++        }
++        OutputState { geometry: Some(geometry), ..*self }
++    }
++
+     /// Return physical dimensions adjusted for current transform
+     pub fn get_physical_size(&self) -> Option<Size<Option<Millimeter>>> {
+         match self {
+@@ -498,3 +523,41 @@ pub struct Event {
+     pub output: OutputId,
+     pub change: ChangeType,
+ }
++
++#[cfg(test)]
++mod turned {
++    use super::*;
++    use super::c::Transform;
++
++    fn screen(transform: Transform, scale: i32) -> OutputState {
++        OutputState {
++            current_mode: Some(Mode { width: 1080, height: 2400 }),
++            geometry: Some(Geometry { transform, phys_size: Size { width: Some(Millimeter(68)), height: Some(Millimeter(145)) } }),
++            scale,
++        }
++    }
++    fn upright(s: OutputState, width: Option<u32>) -> bool {
++        let s = s.turned_to_fit(width);
++        let (px, mm) = (s.get_pixel_size().unwrap(), s.get_physical_size().unwrap());
++        assert_eq!(px.width < px.height, mm.width.unwrap() < mm.height.unwrap());
++        px.width < px.height
++    }
++
++    #[test]
++    fn the_width_given_decides() {
++        for t in [Transform::Normal, Transform::Rotated90, Transform::Rotated180, Transform::Rotated270] {
++            // scale 2.4, 2.25, 3, 2, 1: the screen across its short and its long side
++            for (scale, short, long) in [(3, 450, 1000), (3, 480, 1067), (3, 360, 800), (2, 540, 1200), (2, 1000, 2222), (1, 1080, 2400)] {
++                assert!(upright(screen(t, scale), Some(short)), "{:?} {} {}", t, scale, short);
++                assert!(!upright(screen(t, scale), Some(long)), "{:?} {} {}", t, scale, long);
++            }
++        }
++    }
++
++    #[test]
++    fn without_a_width_what_the_compositor_told() {
++        assert!(upright(screen(Transform::Normal, 3), None));
++        assert!(!upright(screen(Transform::Rotated90, 3), None));
++        assert!(!upright(screen(Transform::Rotated90, 3), Some(0)));
++    }
++}
+diff --git a/src/panel.rs b/src/panel.rs
+index 4691b0c..397e80b 100644
+--- a/src/panel.rs
++++ b/src/panel.rs
+@@ -72,6 +72,16 @@ pub mod c {
+ }
+ 
+ 
++thread_local! {
++    /// Where the width the compositor gives the panel is told
++    static EVENTS: std::cell::RefCell<Option<crate::main::EventLoop>> = std::cell::RefCell::new(None);
++}
++
++/// From the main thread, once
++pub fn tell_width_to(state: crate::main::EventLoop) {
++    EVENTS.with(|e| *e.borrow_mut() = Some(state));
++}
++
+ /// Size in pixels that is aware of scaling
+ #[derive(Clone, Copy, PartialEq, Debug)]
+ pub struct PixelSize {
+@@ -148,11 +158,14 @@ pub struct Manager {
+     // It's here because State doesn't need to become more complex
+     // until this becomes properly used.
+     debug: bool,
++    /// The width the compositor gave last
++    width: u32,
+ }
+ 
+ impl Manager {
+     pub fn new(panel: c::PanelManager) -> Self {
+         Self {
++            width: 0,
+             panel,
+             state: State::Hidden,
+             debug: false,
+@@ -165,6 +178,10 @@ impl Manager {
+             eprintln!("Panel received configure {:?}", &size);
+         }
+ 
++        if size.width != self.width {
++            self.width = size.width;
++            EVENTS.with(|e| if let Some(e) = &*e.borrow() { let _ = e.send(crate::state::Event::PanelWidth(size.width)); });
++        }
+         self.state = self.state.clone().configure(size);
+ 
+         if self.debug {
+diff --git a/src/state.rs b/src/state.rs
+index fa094a4..a71340f 100644
+--- a/src/state.rs
++++ b/src/state.rs
+@@ -80,6 +80,8 @@ pub enum Event {
+     Debug(debug::Event),
+     /// The owner changed the size of the keyboard or its rows
+     SettingsChanged,
++    /// The compositor gave the panel this width (logical)
++    PanelWidth(u32),
+     /// Event triggered because a moment in time passed.
+     /// Use to animate state transitions.
+     /// The value is the ideal arrival time.
+@@ -210,6 +212,8 @@ pub struct Application {
+     /// but not sure about being allowed on non-touch displays.
+     pub preferred_output: Option<OutputId>,
+     pub outputs: HashMap<OutputId, OutputState>,
++    /// What the compositor gave the panel last; says which way up the screen is
++    pub panel_width: Option<u32>,
+     /// We presume that the system always has some preference,
+     /// even though we receive the preference after init,
+     /// and we might not receive one at all (gsettings missing).
+@@ -234,6 +238,7 @@ impl Application {
+             debug_mode_enabled: false,
+             preferred_output: None,
+             outputs: Default::default(),
++            panel_width: None,
+             layout_choice: LayoutChoice {
+                 name: String::from("us"),
+                 source: LayoutSource::Xkb,
+@@ -262,6 +267,8 @@ impl Application {
+             // (they are read when the outcome is made)
+             Event::TimeoutReached(_) | Event::SettingsChanged => self,
+ 
++            Event::PanelWidth(width) => Self { panel_width: Some(width), ..self },
++
+             Event::Visibility(visibility) => Self {
+                 visibility_override: match visibility {
+                     visibility::Event::ForceHidden => visibility::State::ForcedHidden,
+@@ -525,7 +532,8 @@ impl ActorState for Application {
+             panel: match self.preferred_output {
+                 None => animation::Outcome::Hidden,
+                 Some(output) => {
+-                    let (height, arrangement) = Self::get_preferred_height_and_arrangement(self.outputs.get(&output).unwrap())
++                    let screen = self.outputs.get(&output).unwrap().turned_to_fit(self.panel_width);
++                    let (height, arrangement) = Self::get_preferred_height_and_arrangement(&screen)
+                         .unwrap_or((
+                             PixelSize{pixels: 0, scale_factor: 1},
+                             ArrangementKind::Base,
+@@ -536,7 +544,7 @@ impl ActorState for Application {
+                         InputMethod::InactiveSince(_) => ContentPurpose::Normal,
+                     };
+                     let number_row = has_number_row(arrangement, purpose) && number_row_wanted();
+-                    let height = if number_row { with_number_row(height, self.outputs.get(&output)) } else { height };
++                    let height = if number_row { with_number_row(height, Some(&screen)) } else { height };
+         
+                     // TODO: Instead of setting size to 0 when the output is invalid,
+                     // simply go invisible.

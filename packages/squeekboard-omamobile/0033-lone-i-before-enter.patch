@@ -1,0 +1,118 @@
+A lone "i" becomes "I" before Enter and a full stop, where the app answers at once
+
+diff --git a/src/autocorrect/contractions.rs b/src/autocorrect/contractions.rs
+index d8b987d..b2416e4 100644
+--- a/src/autocorrect/contractions.rs
++++ b/src/autocorrect/contractions.rs
+@@ -162,6 +162,14 @@ pub fn other_form(word: &str) -> Option<String> {
+     })
+ }
+ 
++/// Words an "I" can end a sentence after ("so do I."), and never an "i.e."
++const BEFORE_LAST_I: &[&str] = &["do", "did", "am", "was", "will", "would", "can", "could", "should", "shall", "may", "might", "must", "have", "had", "than", "as"];
++
++/// Does `text` end with such a word and an "i"?
++pub fn ends_with_i(text: &str) -> bool {
++    text.strip_suffix(" i").map(|t| BEFORE_LAST_I.contains(&last_word(t).to_lowercase().as_str())).unwrap_or(false)
++}
++
+ /// Space after the word that follows an ambiguous one. `text` is the text
+ /// before the cursor (without the Space). Returns (what to replace at its
+ /// end, the replacement): ("its a", "it's a").
+@@ -215,6 +223,12 @@ mod tests {
+         assert_eq!(next("i think shell be").as_deref(), Some("she'll be"));
+     }
+ 
++    #[test]
++    fn an_i_that_ends_a_sentence() {
++        for t in ["so do i", "Taller than i", "ok\nSo am i"] { assert!(ends_with_i(t), "{}", t); }
++        for t in ["some tools i", "tools, i", "i", "do hi", "undo i"] { assert!(!ends_with_i(t), "{}", t); }
++    }
++
+     #[test]
+     fn valid_words_stay() {
+         for t in ["its own", "its possible", "its only", "its very", "The dog wagged its tail",
+diff --git a/src/autocorrect/tracker.rs b/src/autocorrect/tracker.rs
+index e036b77..98b05bb 100644
+--- a/src/autocorrect/tracker.rs
++++ b/src/autocorrect/tracker.rs
+@@ -476,6 +476,24 @@ impl Tracker {
+         !self.declined.is_empty() && self.declined.contains(&text.to_lowercase())
+     }
+ 
++    /// An "i" that stands alone so far, or "i." after a word, and what it is
++    /// if nothing is added to it
++    pub fn lone_i(&self, engine: &Engine, text: &str) -> Option<String> {
++        if self.is_declined("i") || self.is_declined("i.") || self.swiped.is_some() { return None; }
++        match self.token.as_str() {
++            "i" => engine.first_person("i", &Context::bare("i")),
++            "i." => self.lone_i_with_stop(engine, text),
++            _ => None,
++        }
++    }
++
++    /// "i." at the end of `text`, after a word: a list begins with it otherwise
++    pub fn lone_i_with_stop(&self, engine: &Engine, text: &str) -> Option<String> {
++        if self.is_declined("i") || self.is_declined("i.") { return None; }
++        engine.first_person("i", &Context::bare("i"))?;
++        contractions::with_next_word(text).filter(|(old, _)| old == "i.").map(|(_, new)| new)
++    }
++
+     /// Space after the word that shows what the ambiguous one before it was
+     /// ("its a" -> "it's a"). This edits a word finished earlier, so it needs
+     /// the app's own text to end with both words: no text, no change.
+diff --git a/src/submission.rs b/src/submission.rs
+index a7dd04d..4e47377 100644
+--- a/src/submission.rs
++++ b/src/submission.rs
+@@ -1007,6 +1007,9 @@ fn watch_letter(submission: &std::rc::Rc<std::cell::RefCell<Submission>>) {
+     });
+ }
+ 
++/// KEY_ENTER as xkb counts it
++const ENTER: u32 = 28 + 8;
++
+ /// Starts watch_held() when dropped, i.e. after the RefMut declared after it
+ pub struct WatchHeldOnDrop(pub std::rc::Rc<std::cell::RefCell<Submission>>);
+ 
+@@ -1278,6 +1281,29 @@ impl Submission {
+         }
+     }
+ 
++    /// Enter (or, with `stop`, a full stop) after an "i" that is the app's
++    /// text already. Only where the app deletes from the text it has, and has
++    /// told us of the "i". True if it is mended, and the stop typed.
++    fn mend_i(&mut self, stop: bool) -> bool {
++        let (ac, im) = match (&mut self.autocorrect, &mut self.imservice) { (Some(ac), Some(im)) if im.is_active() => (ac, im), _ => return false };
++        if !im.answers_at_once() || im.has_selection() || !ac.i_wanted(im) { return false; }
++        let text = match im.text_before_cursor() { Some(t) => t, None => return false };
++        let new = if stop {
++            // (the tracker has the stop already, the app has not)
++            if !crate::autocorrect::contractions::ends_with_i(&text) { return false; }
++            ac.tracker.lone_i_with_stop(&ac.engine, &format!("{}.", text))
++        } else if ac.tracker.agrees_with(&text) { ac.tracker.lone_i(&ac.engine, &text) } else { None };
++        let new = match new { Some(n) => n, None => return false };
++        let old = new.to_lowercase();
++        let old = if stop { old.trim_end_matches('.') } else { &old };
++        if !text.ends_with(old) { return false; }
++        if let Ok(t) = CString::new(new.as_str()) {
++            let _ = im.delete_surrounding_text(old.len() as u32, 0).and_then(|()| im.commit_string(&t)).and_then(|()| im.commit());
++            ac.note_text(im.serial(), Some(&new));
++        }
++        true
++    }
++
+     /// Replaces the text before the cursor. delete_surrounding_text is
+     /// used only when the app's last surrounding text shows the cursor
+     /// right after the text to delete: Chromium applies the deletion
+@@ -1975,7 +2001,9 @@ impl Submission {
+         self.flush_pending();
+         self.deliver_parked();
+ 
+-        if !mods_are_on && self.autocorrect_press(&data, time) {
++        if !mods_are_on && matches!(&data, SubmitData::Keycodes) && keycodes.first().map(|k| k.code) == Some(ENTER) { self.mend_i(false); }
++        let stop = matches!(&data, SubmitData::Text(t) if t.as_bytes() == b".");
++        if !mods_are_on && (self.autocorrect_press(&data, time) || (stop && self.mend_i(true))) {
+             self.pressed.push((key_id, SubmittedAction::IMService));
+             self.autocorrect_update_strip();
+             return;
