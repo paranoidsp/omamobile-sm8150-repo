@@ -27,6 +27,11 @@ ROLES = {"media": "Media", "call": "Calls", "ring": "Ringtone & notifications", 
 ALIASES = {"calls": "call", "ringtone": "ring", "notifications": "ring", "alarms": "alarm", "music": "media"}
 ALARM_FLOOR = int(os.environ.get("OMAMOBILE_VOLUME_ALARM_FLOOR", "10"))
 STEP = 5
+# A call's volume keys move the telephony helper's own steps, two at a time (about 2 dB a press), inside the steps that
+# differ on that route (hotdogb's op7t-call-audio: earpiece 0..2 are one level, speaker 6..10 are one). 5 % of the Calls
+# sink was half a helper step: the first press down changed nothing and each press was about 1 dB.
+CALL_STRIDE = 2
+CALL_USEFUL = {"earpiece": (2, 10), "speaker": (0, 6)}
 HELPER_FAIL = 4   # exit code: the telephony helper refused the in-call gain; nothing was changed
 WPCTL = os.environ.get("OMAMOBILE_VOLUME_WPCTL", "wpctl")
 PWDUMP = os.environ.get("OMAMOBILE_VOLUME_PWDUMP", "pw-dump")
@@ -242,6 +247,10 @@ def main(argv):
         if not cur["available"]:
             raise Fail(f"no {cur['label']} sink", 3)
         new = cur["level"] + (STEP if cmd == "up" else -STEP)
+        if r == "call" and cur.get("steps") and cur.get("step") is not None:
+            lo, hi = CALL_USEFUL.get(cur.get("route"), (0, cur["steps"]))
+            step = max(lo, min(hi, cur["step"] + (CALL_STRIDE if cmd == "up" else -CALL_STRIDE)))
+            new = step * 100 / cur["steps"]
         set_level(r, new, nodes)
         say(level_of(r, nodes), as_json)
         return 0
