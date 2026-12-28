@@ -22,6 +22,7 @@ import json
 import os
 import subprocess
 import sys
+import syslog
 
 ROLES = {"media": "Media", "call": "Calls", "ring": "Ringtone & notifications", "alarm": "Alarms"}
 ALIASES = {"calls": "call", "ringtone": "ring", "notifications": "ring", "alarms": "alarm", "music": "media"}
@@ -243,6 +244,8 @@ def main(argv):
         return 0
     if cmd in ("up", "down"):
         r = role_opt or active(objs, nodes)
+        # one line a press in the journal: in a call there is nothing else that tells whether the key arrived
+        syslog.syslog("omamobile-volume: %s, %s volume" % (cmd, r or "default"))
         cur = level_of(r, nodes)
         if not cur["available"]:
             raise Fail(f"no {cur['label']} sink", 3)
