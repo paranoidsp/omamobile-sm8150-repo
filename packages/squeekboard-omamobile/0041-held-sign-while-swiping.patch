@@ -1,0 +1,132 @@
+From 2e910a42d76d407471a26fc48b221434f9252b72 Mon Sep 17 00:00:00 2001
+From: karvi <karthik@wisefowl.org>
+Date: Mon, 28 Dec 2026 17:32:41 +0530
+Subject: [PATCH] Swiping: a sign chosen on a held letter is typed by itself
+
+The letter types when the finger lifts, so the sign took its place in the
+same instant, before Qt 6 had reported the letter, and every other sign was
+lost. The letter is now not typed at all.
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+---
+ src/autocorrect/tracker.rs | 38 ++++++++++++++++++++++++++++++++++++++
+ src/layout.rs              |  7 ++++++-
+ src/submission.rs          | 21 +++++++++++++++++++++
+ 3 files changed, 65 insertions(+), 1 deletion(-)
+
+diff --git a/src/autocorrect/tracker.rs b/src/autocorrect/tracker.rs
+index e0531a4..2994c6a 100644
+--- a/src/autocorrect/tracker.rs
++++ b/src/autocorrect/tracker.rs
+@@ -968,6 +968,31 @@ impl Tracker {
+         self.run = Some(String::new());
+     }
+ 
++    /// A sign chosen on a letter that was never typed (swiping: a letter types
++    /// only when the finger lifts). As after hold_symbol: the word before is
++    /// not corrected for it.
++    pub fn sign(&mut self, symbol: &str) -> Edit {
++        // (where a capital would have been put on the letter, so on its accent)
++        let capital = symbol.to_uppercase();
++        let accent = symbol.chars().all(|c| ('\u{e0}'..='\u{ff}').contains(&c)) && capital.chars().count() == 1;
++        let symbol = if accent && self.at_start == Some(true) && self.word.is_empty() { capital } else { symbol.to_string() };
++        self.space_ms = None;
++        self.last_word = None;
++        self.last = None;
++        self.auto_space = None;
++        self.run = Some(String::new());
++        self.swiped = None;
++        self.entered = false;
++        self.token.push_str(&symbol);
++        self.word.clear();
++        self.taps.clear();
++        self.sent.replace("", &symbol);
++        self.at_start = Some(false);
++        self.pending_end = matches!(symbol.as_str(), "!" | "?");
++        self.resync();
++        Edit { delete_bytes: 0, insert: symbol, deleted: String::new() }
++    }
++
+     /// The letter just typed was held: `symbol` goes in its place
+     pub fn hold_symbol(&mut self, letter: &str, symbol: &str) -> Option<Edit> {
+         // (as it stands in the text: a capital was put there for us)
+@@ -1986,6 +2011,19 @@ mod tests {
+         assert_eq!(shown(&mut t, &e, " and"), " and");
+     }
+ 
++    #[test]
++    fn a_sign_chosen_on_a_letter_never_typed() {
++        let e = engine();
++        let mut t = Tracker::new();
++        t.set_caps(true, true);
++        t.adopt("so ");
++        assert_eq!(t.sign("1"), Edit { delete_bytes: 0, insert: "1".into(), deleted: String::new() });
++        assert_eq!(t.sign("2").insert, "2");
++        assert_eq!(shown(&mut t, &e, " and"), " and");
++        t.adopt("");
++        assert_eq!(t.sign("\u{e9}").insert, "\u{c9}");
++    }
++
+     #[test]
+     fn a_word_begun_after_enter_gets_its_capital_when_the_line_shows() {
+         let e = engine();
+diff --git a/src/layout.rs b/src/layout.rs
+index f167da9..cf32fc0 100644
+--- a/src/layout.rs
++++ b/src/layout.rs
+@@ -241,7 +241,7 @@ pub mod c {
+             let repeated = submission.has_repeated();
+             submission.repeat(None);
+             // (a held letter: it is typed first, then gives way to what was chosen)
+-            let choice = submission.take_choice();
++            let mut choice = submission.take_choice();
+ 
+             if let Some(space) = layout.state.space.take() {
+                 layout.state.active_buttons.remove(&space.button);
+@@ -259,6 +259,11 @@ pub mod c {
+                     submission.submit_swipe(&swipe.keys, &swipe.path, shifted, time);
+                     // as after a key: a latched shift lets go
+                     if let Some(action) = action { layout.apply_view_transition(&action); }
++                } else if choice.as_ref().map(|c| submission.type_held(c)).unwrap_or(false) {
++                    // (held: the sign went out, the letter never did)
++                    choice = None;
++                    let action = layout.shape.get_button(&swipe.button).map(|b| b.action.clone());
++                    if let Some(action) = action { layout.apply_view_transition(&action); }
+                 } else {
+                     // a tap: pressed now, released below
+                     submission.note_tap(swipe.tap);
+diff --git a/src/submission.rs b/src/submission.rs
+index 83a2585..d3c8d75 100644
+--- a/src/submission.rs
++++ b/src/submission.rs
+@@ -2264,6 +2264,27 @@ impl Submission {
+     }
+ 
+     /// `with` takes the place of the letter just typed
++    /// Swiping: the finger lifts from a letter that was held and nothing was
++    /// typed yet, so what was chosen is typed, and not the letter first and
++    /// then another in its place (Qt 6 had not reported the letter by then,
++    /// and the sign was lost every other time). False: type the letter.
++    pub fn type_held(&mut self, c: &Choices) -> bool {
++        if c.letter == "." || c.options[c.at] == c.letter || !self.modifiers_active.is_empty() { return false; }
++        let here = self.imservice.as_ref().filter(|im| im.is_active()).map(|im| im.activations());
++        if !c.field.map(|f| same_field(f, here)).unwrap_or(false) { return false; }
++        self.flush_waiting();
++        self.flush_pending();
++        self.deliver_parked();
++        let edit = match &mut self.autocorrect { Some(ac) => ac.tracker.sign(&c.options[c.at]), None => return false };
++        let time = self.now();
++        self.paused = false;
++        self.last_time = time;
++        self.last_key = std::time::Instant::now();
++        self.apply_edit(edit, false, String::new(), time);
++        self.autocorrect_update_strip();
++        true
++    }
++
+     fn swap_letter(&mut self, letter: &str, with: &str, field: Option<u32>) -> bool {
+         let here = self.imservice.as_ref().filter(|im| im.is_active()).map(|im| im.activations());
+         if !field.map(|f| same_field(f, here)).unwrap_or(false) { return false; }
+-- 
+2.56.1
+
