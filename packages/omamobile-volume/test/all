@@ -184,6 +184,22 @@ echo true >"$t/incall"; [[ $("$vol" active) == call ]] || fail "in a cellular ca
 "$vol" down >/dev/null; [[ $(cat "$t/step") == 8 ]] || fail "the first press down from the top is heard: 8 (got $(cat "$t/step"))"
 for _ in 1 2 3 4 5; do "$vol" down >/dev/null; done; [[ $(cat "$t/step") == 2 ]] || fail "down stops at the quietest step that differs (got $(cat "$t/step"))"
 echo false >"$t/incall"; [[ $("$vol" active) == media ]] || fail "after the call: media again"
+# in a cellular call a key must not need PipeWire: the helper's step moves with pw-dump failing
+echo true >"$t/incall"; echo 6 >"$t/step"
+[[ $(OMAMOBILE_VOLUME_PWDUMP=false "$vol" active) == call ]] || fail "in a call 'active' answers without PipeWire"
+OMAMOBILE_VOLUME_PWDUMP=false "$vol" up >/dev/null; [[ $(cat "$t/step") == 8 ]] || fail "a key in a call works without PipeWire (got $(cat "$t/step"))"
+# the keys as the shell presses them: queued, the call's step set, no other volume or the speaker touched
+others() { for r in media ring alarm; do "$vol" get $r; done; wpctl get-volume @DEFAULT_AUDIO_SINK@; }
+echo 10 >"$t/step"; before_others=$(others); : >"$t/sets"
+export OMAMOBILE_VOLUME_LINGER=1
+"$vol" key down >"$t/call.out" & h=$!; sleep 0.4; for _ in 1 2; do "$vol" key down; sleep 0.05; done; wait "$h"
+[[ $(cat "$t/step") == 4 ]] || fail "three queued presses down from the top are six steps (got $(cat "$t/step"))"
+[[ $(tail -1 "$t/call.out") == *'"label": "Calls", "level": 40'* ]] || fail "the bar says Calls 40: $(tail -1 "$t/call.out")"
+[[ $(others) == "$before_others" ]] || fail "a key in a call leaves the other volumes and the output alone"
+[[ $("$vol" get call) == 40 ]] || fail "the Calls sink follows at the end (got $("$vol" get call))"
+for _ in $(seq 10); do "$vol" key up >>"$t/call.out" & sleep 0.02; done; wait $!; sleep 2
+[[ $(cat "$t/step") == 10 ]] || fail "ten quick presses up end at the top step (got $(cat "$t/step"))"
+echo false >"$t/incall"
 printf '#!/bin/sh\ncase $1 in get) echo "{\\"step\\": 4, \\"steps\\": 10}";; *) exit 1;; esac\n' >"$t/bin/call-volume"
 before=$("$vol" get call); mbefore=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null || true)
 rc=0; "$vol" set call 30 2>/dev/null || rc=$?; [[ $rc == 4 ]] || fail "a refused helper set is reported (exit 4, got $rc)"

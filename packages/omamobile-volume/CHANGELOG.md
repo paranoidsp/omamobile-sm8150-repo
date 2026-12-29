@@ -3,6 +3,12 @@
 What changes for someone using the phone, newest first. A version is what `pacman -Q` shows (without the
 final `-1`). Versions up to 0.1.0-N counted builds; from here features raise the middle number, fixes the last.
 
+## 0.1.8 (unreleased)
+
+- In a call each press of a volume key makes a step you can hear: five levels at the earpiece, four on speakerphone,
+  none of them louder than before, and "Calls" is shown with the level. In a call the keys work even if the sound
+  server does not answer. Each press is noted in the system log.
+
 ## 0.1.7 (unreleased)
 
 - Volume controls on the screen move the volume that is playing, not the speaker itself, so they stay where you put
