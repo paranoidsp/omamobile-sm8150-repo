@@ -3,6 +3,11 @@
 What changes for someone using the phone, newest first. A version is what `pacman -Q` shows (without the
 final `-1`). Versions up to 0.1.0-N counted builds; from here features raise the middle number, fixes the last.
 
+## 0.1.7 (unreleased)
+
+- Volume controls on the screen move the volume that is playing, not the speaker itself, so they stay where you put
+  them. With earphones they move the earphones as before.
+
 ## 0.1.6 (unreleased)
 
 - The ringtone can be heard: the phone's own speaker stays at a fixed, higher level and the four volumes are all

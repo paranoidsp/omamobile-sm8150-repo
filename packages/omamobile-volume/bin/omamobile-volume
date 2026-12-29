@@ -11,6 +11,9 @@
   omamobile-volume list --json                every role: level, muted, available
   omamobile-volume speaker [--watch]          hold the phone's own speaker at its fixed level (--watch: put it back
                                               whenever something lowers it); the first time, rescale the four levels
+  omamobile-volume node                       what a volume control should move: the playing role's sink when the sound
+                                              goes to the phone's own speaker, else the default sink (earphones);
+                                              exit 3 while the speaker is held at its level and the roles are away
   omamobile-volume ring-speaker               ring on the phone's own speaker too while the output is earphones or
                                               something else; until killed, 60 s at most
 
@@ -360,6 +363,21 @@ def ring_speaker(seconds=60.0):
     return 0
 
 
+def control_node():
+    """Nothing but the roles may move the pinned speaker: it snaps back, and the slider with it."""
+    rc, out, _ = run([WPCTL, "inspect", "@DEFAULT_AUDIO_SINK@"])
+    if rc == 0 and f'node.name = "{SPEAKER}"' in out:
+        objs = graph()
+        nodes = role_nodes(objs)
+        if set(nodes) == set(ROLES):
+            print(nodes[active(objs, nodes)])
+            return 0
+        if os.path.exists(stamp_path()):
+            return 3
+    print("@DEFAULT_AUDIO_SINK@")
+    return 0
+
+
 def say(d, as_json):
     if as_json:
         print(json.dumps(d))
@@ -387,6 +405,8 @@ def main(argv):
         if rest not in ([], ["--watch"]):
             raise Fail("usage: omamobile-volume speaker [--watch]", 2)
         return speaker(bool(rest))
+    if cmd == "node":
+        return control_node()
     if cmd == "ring-speaker":
         return ring_speaker()
     if cmd == "key":

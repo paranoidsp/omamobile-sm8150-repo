@@ -224,4 +224,11 @@ printf '#!/bin/sh\n[ "$1" = inspect ] && { echo "  * node.name = \\"test.speaker
 OMAMOBILE_VOLUME_WPCTL=$t/bin/wpctl "$vol" ring-speaker; [[ ! -e $t/played ]] || fail "the speaker is the output: nothing extra"
 pass "speaker level: scaled once, held; a call rings on the speaker beside earphones"
 
+# what a volume control moves: on the speaker the playing role, elsewhere the output itself, never a pinned speaker
+printf '#!/bin/sh\n[ "$1" = inspect ] && { echo "  * node.name = \\"test.speaker\\""; exit 0; }\nexec %s "$@"\n' "$(command -v wpctl)" >"$t/bin/wpctl"
+n=$(OMAMOBILE_VOLUME_WPCTL=$t/bin/wpctl "$vol" node); [[ $(wpctl inspect "$n") == *omamobile.role.media* ]] || fail "on the speaker a control moves the Media role (got $n)"
+printf '#!/bin/sh\n[ "$1" = inspect ] && { echo "  * node.name = \\"bluez_output.made-up\\""; exit 0; }\nexec %s "$@"\n' "$(command -v wpctl)" >"$t/bin/wpctl"
+[[ $(OMAMOBILE_VOLUME_WPCTL=$t/bin/wpctl "$vol" node) == @DEFAULT_AUDIO_SINK@ ]] || fail "with earphones a control moves their level"
+pass "node: the role on the speaker, the output itself with earphones"
+
 echo "all omamobile-volume tests passed"
