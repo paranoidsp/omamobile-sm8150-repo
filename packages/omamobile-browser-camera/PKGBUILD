@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# Video calls in the browser: the front camera first, and pages can ask for the front or the back one.
+pkgname=omamobile-browser-camera
+pkgver=$(cat "${startdir:-.}/version")
+pkgrel=1
+pkgdesc="Front camera first for video calls in Chromium on omamobile phones"
+arch=(any)
+url="https://github.com/paranoidsp/omamobile-sm8150-repo"
+license=(MIT)
+depends=(chromium pipewire-libcamera wireplumber)
+makedepends=(openssl python)
+check() { "$startdir/test/all"; }
+package() { "$startdir/install" "$pkgdir"; }
