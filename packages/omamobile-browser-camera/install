@@ -1,0 +1,25 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# install ROOT: pack the extension and have Chromium's policy load it in every profile, next to the flags people set.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd) root=$1
+version=$(<"$here/version")
+share=/usr/share/omamobile-browser-camera
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+install -d "$root$share" "$root/etc/chromium/policies/managed"
+cp -r "$here/extension" "$work/extension"
+sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"$version\"/" "$work/extension/manifest.json"
+# A key per build: nobody has to keep one, and the policy below names the id that belongs to it.
+openssl genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$work/key.pem"
+id=$("$here/pack-extension" "$work/extension" "$work/key.pem" "$root$share/cameras.crx")
+cat >"$root$share/updates.xml" <<X
+<?xml version="1.0" encoding="UTF-8"?>
+<gupdate xmlns="http://www.google.com/update2/response" protocol="2.0">
+  <app appid="$id"><updatecheck codebase="file://$share/cameras.crx" version="$version"/></app>
+</gupdate>
+X
+cat >"$root/etc/chromium/policies/managed/omamobile-browser-camera.json" <<X
+{"ExtensionInstallForcelist": ["$id;file://$share/updates.xml"]}
+X
+chmod 644 "$root$share"/* "$root/etc/chromium/policies/managed/omamobile-browser-camera.json"
+install -Dm644 "$here/LICENSE" "$root/usr/share/licenses/omamobile-browser-camera/LICENSE"

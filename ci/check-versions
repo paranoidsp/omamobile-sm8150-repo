@@ -10,7 +10,7 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 fail() { echo "not ok - $*" >&2; exit 1; }
-for p in omamobile-volume omamobile-sm8150-update omamobile-sm8150-snapshot; do
+for p in omamobile-volume omamobile-browser-camera omamobile-sm8150-update omamobile-sm8150-snapshot; do
   d=packages/$p
   if [[ -f $d/version ]]; then v=$(<"$d/version"); else v=$(sed -n 's/^pkgver=//p' "$d/PKGBUILD"); fi
   [[ $v =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail "$p: version '$v' is not X.Y.Z"

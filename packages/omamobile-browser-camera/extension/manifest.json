@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Phone Cameras",
+  "version": "0.1.1",
+  "description": "Web pages get the front camera first and can ask for the front or the back one, as on any phone. Installed by omamobile.",
+  "content_scripts": [
+    {
+      "matches": ["https://*/*", "http://localhost/*"],
+      "js": ["cameras.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_origin_as_fallback": false,
+      "world": "MAIN"
+    }
+  ]
+}

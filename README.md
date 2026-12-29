@@ -47,6 +47,7 @@ Our own, for these phones (versions X.Y.Z; features raise Y, fixes raise Z; each
 - `omamobile-sm8150-update`: update, restart, health check, then keep the update or undo it.
 - `omamobile-sm8150-release`: which system release the phone runs.
 - `omamobile-volume`: separate volumes for media, calls, ringtone and alarms.
+- `omamobile-browser-camera`: video calls in the browser start with the front camera.
 
 Other projects with our patches (upstream's version plus our build number):
 
