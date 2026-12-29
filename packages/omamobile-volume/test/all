@@ -250,4 +250,23 @@ printf '#!/bin/sh\n[ "$1" = inspect ] && { echo "  * node.name = \\"bluez_output
 [[ $(OMAMOBILE_VOLUME_WPCTL=$t/bin/wpctl "$vol" node) == @DEFAULT_AUDIO_SINK@ ]] || fail "with earphones a control moves their level"
 pass "node: the role on the speaker, the output itself with earphones"
 
+# --- serve: the box's other half ------------------------------------------------------------------------------------
+# A slow helper and a slow wpctl, as on a phone at work; what serve says is checked line by line: the drawn level may never
+# go against the keys, and only the volume chosen at the first press moves.
+printf '#!/bin/sh\nsleep 0.05\nexec %s "$@"\n' "$(command -v wpctl)" >"$t/bin/wpctl"
+cat >"$t/bin/call-volume" <<EOF
+#!/bin/bash
+sleep 0.05
+[[ \$1 != set ]] || { sleep 0.05; echo "\$2" >"$t/step"; }
+printf '{"step": %s, "steps": 10, "route": "earpiece", "in_call": %s, "applies": true}\n' "\$(cat "$t/step")" "\$(cat "$t/incall")"
+EOF
+chmod +x "$t/bin/call-volume"
+echo 10 >"$t/step"; echo false >"$t/incall"
+for r in media:50 ring:30 alarm:70 call:10; do "$vol" set "${r%:*}" "${r#*:}"; done; echo 10 >"$t/step"
+rc=0; python3 -c 'from gi.repository import GLib' 2>/dev/null || rc=1
+[[ $(tr '\0' ' ' 2>/dev/null </proc/$$/cmdline) =~ ^/[^\ ]*/qemu-aarch64(-static)?\  ]] && rc=1    # its times mean nothing emulated
+if [[ $rc == 1 ]]; then echo "skip - no python-gobject, or emulated: serve not checked"; echo "all omamobile-volume tests passed"; exit 0; fi
+OMAMOBILE_VOLUME_TEST=1 OMAMOBILE_VOLUME_WPCTL=$t/bin/wpctl python3 "$here/test/serve.py" "$vol" "$t" || fail "serve"
+pass "serve: one volume for each box, never against the keys"
+
 echo "all omamobile-volume tests passed"

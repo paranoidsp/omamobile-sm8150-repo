@@ -3,6 +3,12 @@
 What changes for someone using the phone, newest first. A version is what `pacman -Q` shows (without the
 final `-1`). Versions up to 0.1.0-N counted builds; from here features raise the middle number, fixes the last.
 
+## 0.1.13 (unreleased)
+
+- The volume keys change one volume at a time and stay with it until the box on the screen has gone: in a call always
+  Calls, while a call rings (also when you have silenced it) the ringtone, otherwise what plays. The level shown is the
+  one that is set: in a call the call's own, which used to jump between two numbers.
+
 ## 0.1.11 (unreleased)
 
 - Alarms keep their level when the speaker is put at its fixed one, like the ringtone, so an alarm set to full is
