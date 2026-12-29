@@ -3,6 +3,10 @@
 What changes for someone using the phone, newest first. A version is what `pacman -Q` shows (without the
 final `-1`). Versions up to 0.1.0-N counted builds; from here features raise the middle number, fixes the last.
 
+## 0.1.4 (unreleased)
+
+- The volume keys no longer crawl: quick presses and a held key each count, and the bar moves at once.
+
 ## 0.1.2 (unreleased)
 
 - Installing it no longer warns about the permissions of a folder.

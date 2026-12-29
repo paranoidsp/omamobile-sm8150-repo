@@ -5,6 +5,8 @@
   omamobile-volume get [ROLE] [--json]        level in percent (no ROLE: the active role)
   omamobile-volume set ROLE PCT               set a role's level (0..100; alarms never below the floor)
   omamobile-volume up|down [--role R] [--json]  step the active role (or R) by 5 %; prints what changed for the OSD
+  omamobile-volume key up|down|drain          a volume key: queues the step and returns, or, when nobody is at work,
+                                              applies every queued step and prints a JSON line per new level
   omamobile-volume active [--json]            which role the volume keys change right now
   omamobile-volume list --json                every role: level, muted, available
 
@@ -18,10 +20,12 @@ Without the role sinks (older WirePlumber, conf not loaded) every command acts o
 Exit: 0 ok, 1 failed, 2 bad input, 3 unavailable (role sink or helper missing).
 Decision: mobile-os docs/decisions/2026-12-20-separate-volumes.md
 """
+import fcntl
 import json
 import os
 import subprocess
 import sys
+import time
 
 ROLES = {"media": "Media", "call": "Calls", "ring": "Ringtone & notifications", "alarm": "Alarms"}
 ALIASES = {"calls": "call", "ringtone": "ring", "notifications": "ring", "alarms": "alarm", "music": "media"}
@@ -184,6 +188,63 @@ def set_level(role, pct, nodes):
                            HELPER_FAIL)
 
 
+LINGER = float(os.environ.get("OMAMOBILE_VOLUME_LINGER", "1.5"))   # the worker waits this long for the next press
+
+
+def take(queue):
+    """The sum of the steps queued since the last look."""
+    try:
+        os.rename(queue, queue + ".taking")
+    except FileNotFoundError:
+        return 0
+    with open(queue + ".taking") as f:
+        steps = sum({"+1": 1, "-1": -1}.get(line.strip(), 0) for line in f)
+    os.unlink(queue + ".taking")
+    return steps
+
+
+def key(what, role_opt):
+    """A press costs a line in a file. One process applies them, several at once if they came faster than the
+    level could be set, so that quick presses are neither lost nor wait for each other. The level is printed before it
+    is set: the bar on the screen does not wait."""
+    queue = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "omamobile-volume.keys")
+    if what != "drain":
+        with open(queue, "a") as f:
+            f.write("+1\n" if what == "up" else "-1\n")
+    lock = open(queue + ".lock", "a")
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return 0                                # the one at work takes it
+        try:
+            nodes = role_nodes(objs := graph())
+            if not nodes:
+                take(queue)
+                return 3                            # no role sinks: the caller changes the default sink
+            role = role_opt or active(objs, nodes)
+            cur = level_of(role, nodes)
+            if not cur["available"]:
+                take(queue)
+                raise Fail(f"no {cur['label']} sink", 3)
+            level, last = cur["level"], time.monotonic()
+            while True:
+                steps = take(queue)
+                if steps:
+                    level = max(ALARM_FLOOR if role == "alarm" else 0, min(100, level + STEP * steps))
+                    print(json.dumps({"role": role, "label": ROLES[role], "level": level}), flush=True)
+                    set_level(role, level, nodes)
+                    last = time.monotonic()
+                elif time.monotonic() - last > LINGER:
+                    break
+                else:
+                    time.sleep(0.01)
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+        if not os.path.exists(queue):               # nothing came in while we were leaving
+            return 0
+
+
 def say(d, as_json):
     if as_json:
         print(json.dumps(d))
@@ -207,6 +268,10 @@ def main(argv):
         print(__doc__.strip())
         return 0 if argv else 2
     cmd, rest = argv[0], argv[1:]
+    if cmd == "key":
+        if rest not in (["up"], ["down"], ["drain"]):
+            raise Fail("usage: omamobile-volume key up|down|drain", 2)
+        return key(rest[0], role_opt)
     objs = graph()
     nodes = role_nodes(objs)
     if cmd == "list":

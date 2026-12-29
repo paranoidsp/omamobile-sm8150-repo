@@ -107,6 +107,19 @@ done
 pass "per-role set/readback, levels independent"
 
 "$vol" set alarm 0; [[ $("$vol" get alarm) == 10 ]] || fail "alarm floor (got $("$vol" get alarm))"
+# ten quick presses are ten steps, set in fewer turns than presses; a press while a worker runs returns at once
+export OMAMOBILE_VOLUME_LINGER=1
+"$vol" set media 30
+for i in $(seq 10); do "$vol" key up >>"$t/keys.out" & sleep 0.02; done; wait_keys=$!; wait "$wait_keys"
+for _ in $(seq 60); do [[ $("$vol" get media) == 80 ]] && break; sleep 0.1; done
+[[ $("$vol" get media) == 80 ]] || fail "ten quick presses from 30 give 80 (got $("$vol" get media))"
+sleep 1.5; [[ $(tail -1 "$t/keys.out") == *'"level": 80'* ]] || fail "the last bar says 80: $(tail -1 "$t/keys.out")"
+"$vol" set media 30; "$vol" key up >"$t/keys.out" & holder=$!; sleep 0.6
+start=$(date +%s%N); "$vol" key up >"$t/second.out"; ms=$((($(date +%s%N) - start) / 1000000))
+[[ ! -s "$t/second.out" ]] && ((ms < 500)) || fail "a press beside the worker only queues (${ms} ms)"
+wait "$holder"; [[ $("$vol" get media) == 40 ]] || fail "both presses applied (got $("$vol" get media))"
+pass "volume keys: ten quick presses are ten steps; a press beside the worker returns at once"
+
 "$vol" set ringtone 30 && [[ $("$vol" get notifications) == 30 ]] || fail "aliases"
 rc=0; "$vol" set media 101 2>/dev/null || rc=$?; [[ $rc == 2 ]] || fail "101 % refused with exit 2"
 rc=0; "$vol" set bogus 5 2>/dev/null || rc=$?; [[ $rc == 2 ]] || fail "unknown role refused with exit 2"
