@@ -1,5 +1,11 @@
 # Changelog: squeekboard-omamobile
 
+## 1.43.1-44.101
+
+- No empty suggestion bar above the keys on the lock screen and in password prompts.
+- If the cursor jumps to another box while BackSpace is held, the deleting stops there. Rarely one letter still goes
+  before the keyboard hears of the jump.
+
 ## 1.43.1-44.100
 
 - A tap that lands a little above a top-row letter now types the letter. Before, it could start voice typing or

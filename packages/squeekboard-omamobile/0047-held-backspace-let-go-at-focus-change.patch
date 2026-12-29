@@ -1,0 +1,103 @@
+From 44d70e95ac827d1ca6d481d260d3575feff3870e Mon Sep 17 00:00:00 2001
+From: karvi <karthik@wisefowl.org>
+Date: Tue, 29 Dec 2026 12:46:12 +0530
+Subject: [PATCH] a held BackSpace is let go the moment the focus leaves its
+ field
+
+The app repeats a held key by itself, into whatever has the focus. The key was
+released at the next 40 ms look; now as soon as the input method says the
+focus moved. A repeat already on its way can still arrive.
+---
+ src/imservice.rs  |  1 +
+ src/submission.rs | 31 +++++++++++++++++++++++++++++++
+ 2 files changed, 32 insertions(+)
+
+diff --git a/src/imservice.rs b/src/imservice.rs
+index 9b3e4bd..9ff083b 100644
+--- a/src/imservice.rs
++++ b/src/imservice.rs
+@@ -177,6 +177,7 @@ pub mod c {
+         imservice.current = imservice.pending.clone();
+         imservice.serial += Wrapping(1u32);
+         imservice.send_event();
++        if focus_moved { crate::submission::focus_moved(); }
+         if focus_moved || hides { crate::sms_code::field_changed(); }
+         if focus_moved && imservice.current.active { crate::submission::field_focused(); }
+         if first_text || left { crate::submission::text_tapped(); }
+diff --git a/src/submission.rs b/src/submission.rs
+index 766f8bc..4beaffd 100644
+--- a/src/submission.rs
++++ b/src/submission.rs
+@@ -455,6 +455,8 @@ pub struct Submission {
+     /// BackSpace of the current layout, for apps whose surrounding text
+     /// is stale (Chromium) or missing (foot)
+     erase_keycode: Option<KeyCode>,
++    /// BackSpace down as a key, and the field it went down in
++    erase_down: Option<(KeyStateId, Option<u32>)>,
+     last_time: Timestamp,
+     /// The same moment on our clock: a tap on the strip has no event time
+     /// Voice typing or a paste writes: no edits until then
+@@ -770,6 +772,22 @@ pub fn text_tapped() {
+     });
+ }
+ 
++/// The focus left the field (imservice). A BackSpace still down is let go at
++/// once, not at the next look: the app repeats a held key by itself, into
++/// whatever has the focus by then.
++pub fn focus_moved() {
++    if crate::sms_code::keyboard().is_none() { return; }
++    glib::source::idle_add_local_full(glib::Priority::HIGH, || {
++        if let Some(k) = crate::sms_code::keyboard() {
++            match k.try_borrow_mut() {
++                Ok(mut s) => s.let_go_of_erase(),
++                Err(_) => focus_moved(),
++            }
++        }
++        glib::ControlFlow::Break
++    });
++}
++
+ /// A text field got the focus (imservice)
+ pub fn field_focused() {
+     if crate::sms_code::keyboard().is_none() { return; }
+@@ -1122,6 +1140,7 @@ impl Submission {
+             keymap_fds: Vec::new(),
+             keymap_idx: None,
+             erase_keycode: None,
++            erase_down: None,
+             last_time: Timestamp(0),
+             outside_until: None,
+             spaced: None,
+@@ -2264,10 +2283,21 @@ impl Submission {
+                 key: key_id.clone(), since: std::time::Instant::now(), field: im.activations(), words: 0, word: None, watched: false,
+             })
+         } else { None };
++        if erase && letters && !mods_are_on { self.erase_down = Some((key_id.clone(), self.field())); }
+         self.pressed.push((key_id, submit_action));
+         self.autocorrect_update_strip();
+     }
+ 
++    fn let_go_of_erase(&mut self) {
++        let here = self.field();
++        match &self.erase_down { Some((_, field)) if *field != here => {}, _ => return };
++        if let Some((key, _)) = self.erase_down.take() {
++            self.erasing = None;
++            let time = self.now();
++            self.handle_release(key, time);
++        }
++    }
++
+     /// Not where the text is hidden: a slow finger would change a password unseen
+     fn holds_symbols(&self) -> bool {
+         matches!((&self.autocorrect, &self.imservice), (Some(ac), Some(im)) if im.is_active() && ac.setting("hold-symbols")
+@@ -2534,6 +2564,7 @@ impl Submission {
+     pub fn handle_release(&mut self, key_id: KeyStateId, time: Timestamp) {
+         if self.comma.as_ref().map(|k| k.key == key_id).unwrap_or(false) { self.type_comma(time); }
+         if self.erasing.as_ref().map(|e| e.key == key_id).unwrap_or(false) { self.erasing = None; }
++        if self.erase_down.as_ref().map(|(k, _)| *k == key_id).unwrap_or(false) { self.erase_down = None; }
+         if self.held_letter.as_ref().map(|e| e.key == key_id).unwrap_or(false) { self.held_letter = None; }
+         // a held commit with a known word waits for watch_held(), which the
+         // layout's release entry starts; anything else goes out now
+-- 
+2.56.1
+
