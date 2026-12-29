@@ -1,11 +1,11 @@
 # v1.5.7
 
-Status: released. Created 2026-12-30T04:11:50+05:30.
+Status: released. Created 2026-12-30T04:46:24+05:30.
 Reference: op7: saved pacman -Q (q157).
 
 ## What changed
 
-Apps open in about half the time, the volume keys have one clear slider, and there is a way out of every full screen.
+Apps open faster, the volume keys have one clear slider, and there is a way out of every full screen.
 
 Tried on one OnePlus 7 (no SIM card): updated from v1.5.6, then a selftest without a fault. No real call. The OnePlus 7T has not had this set as a whole. After the update's restart the phone restarted once more by itself, because Bluetooth had not started properly; that fault is older than this release.
 
@@ -14,7 +14,7 @@ Tried on one OnePlus 7 (no SIM card): updated from v1.5.6, then a selftest witho
 - **Apps open faster.** First start, before and after, on a OnePlus 7: Chromium 3.7 s and 2.4 s, Files 3.0 and 1.8, Camera 3.1 and 1.4, Settings 2.6 and 1.4. For two seconds the phone runs at full speed and reads ahead what the app needed last time. Not in battery saver or with a hot battery.
 - **Quick settings act at once.** Night light and Battery saver take about a quarter of a second; Battery saver took about one.
 - **Volume keys:** one upright slider beside the keys, for one sound: the call's in a call, the ringtone's while a call rings, otherwise what plays. A button above it changes ring, vibrate and silent, one below it opens all volumes.
-- **Full screen:** two swipes in from the edge always end it, in the browser too. A pull from the top opens quick settings over it, with a Keyboard tile.
+- **Full screen:** two swipes in from the edge always end it, in the browser too. A pull from the top opens quick settings over it, with a Keyboard tile. That tile takes the fourth place once, so the one that stood there (Do not disturb, unless you changed it) is now further down: pull the panel open, or move the tiles as you like.
 - **Notifications can be heard:** two new short sounds, still quieter than the ringtone.
 - **Dictation** no longer types made-up words when nobody spoke.
 - **Video calls in the browser:** the new package `omamobile-browser-camera` starts with the front camera and lets the page turn it round. It isn't installed by the update: `sudo pacman -S omamobile-browser-camera`, then close Chromium and open it again.
