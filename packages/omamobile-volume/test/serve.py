@@ -81,11 +81,19 @@ check("the box goes after 3 s", until(lambda s: not s["open"], 3))
 key("up"); check("`omamobile-volume key` is left to it", until(lambda s: s["levels"]["media"] == 55 and s["open"], 1), last())
 box("close"); check("a tap beside it", until(lambda s: not s["open"], 1)); time.sleep(1)
 
+# presses that finish out of order are applied in the order they were made
+fifo("peek 1"); fifo("peek 2"); n = len(said); fifo("up 2"); time.sleep(0.05); held = [x["levels"]["media"] for _, x in said[n:]]
+fifo("down 1"); time.sleep(0.1); got = [x["levels"]["media"] for _, x in said[n:]]
+check("in the order of the presses", held == [] and got == [50, 55], (held, got))
+fifo("peek 3"); fifo("peek 4"); fifo("up 4"); fifo("no 3"); check("a photo is no press", until(lambda s: s["levels"]["media"] == 60, 0.3), last())
+fifo("peek 5"); fifo("peek 6"); fifo("down 6"); check("nobody waits for one that never answers", until(lambda s: s["levels"]["media"] == 55, 1), last())
+box("close"); time.sleep(1)
+
 # a call: the sink says 10, the call itself is at 100 (the fault of 29 Dec)
 open(d + "/incall", "w").write("true"); open(d + "/step", "w").write("10")
 box("calls ringing-in"); until(lambda s: s["ringing"]); n = len(said); fifo("peek"); time.sleep(0.2)
 check("a call rings: no box for the press that silences it", not any(s["open"] for _, s in said[n:]))
-box("calls silenced"); until(lambda s: not s["ringing"]); presses("ring", ["down", "down"], 0.1); box("close"); time.sleep(0.8)
+fifo("silenced"); until(lambda s: not s["ringing"]); presses("ring", ["down", "down"], 0.1); box("close"); time.sleep(0.8)
 box("calls active"); until(lambda s: s["inCall"] and s["levels"]["call"] == 100)
 check("in a call: Calls, at the call's own level", last()["now"] == "call" and last()["levels"]["call"] == 100, last())
 presses("call", ["down"] * 3 + ["up"] * 3, 0.15)

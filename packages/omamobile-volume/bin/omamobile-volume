@@ -455,6 +455,7 @@ RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
 FIFO = os.path.join(RUNTIME, "omamobile-volume.fifo")
 SERVING = os.path.join(RUNTIME, "omamobile-volume.serving")     # locked for as long as somebody reads the fifo
 STAY = float(os.environ.get("OMAMOBILE_VOLUME_STAY", "3"))      # the box goes this long after the last press or touch
+LATE = 500      # ms: longer than a volume key's wait for the power key
 PHONE, PHONE_PATH = "org.omamobile.Phone1", "/org/omamobile/Phone1"
 LIVE = ("active", "held", "dialing", "ringing-out")
 
@@ -494,6 +495,8 @@ class Serve:
         self.step = None                    # the helper's answer: a call's own level
         self.open = self.expanded = self.held = False
         self.role, self.timer, self.ack, self.said = "media", 0, 0, None
+        self.waiting = []                   # presses in the order they were made: [who, up | down | no | None, quiet]
+        self.hushed = False
         self.mine = {}                      # role -> [level, time it was set or None]
         self.jobs, self.wake = {}, threading.Condition()
         self.lock = None
@@ -538,7 +541,8 @@ class Serve:
         self.live = any(s in LIVE for _, s in states)
         ringing = [i for i, s in states if s in ("ringing-in", "waiting")]
         self.ringing = bool(ringing)
-        self.silenced = all(i in silenced for i in ringing)
+        self.hushed = self.hushed and self.ringing
+        self.silenced = self.hushed or all(i in silenced for i in ringing)
         if self.live != was:
             self.look_again()
         self.say()
@@ -588,14 +592,25 @@ class Serve:
             print("omamobile-volume: %r: %s" % (text, e), file=sys.stderr)
 
     def word(self, w, a):
-        if w in ("up", "down", "peek"):
-            if not self.lock or w == "peek" and self.ringing and not self.silenced:
-                return                      # the press that silences a ringing call shows nothing
-            self.begin()
-            if w != "peek":
-                self.press(1 if w == "up" else -1)
-            if "quiet" not in a:            # a dark screen: the level moves, no box
-                self.open = True
+        if w in ("up", "down", "peek", "no"):
+            quiet = "quiet" in a
+            who = next((x for x in a if x != "quiet"), None)
+            if w == "peek":
+                if who:
+                    self.waiting.append([who, None, quiet])
+                    self.glib.timeout_add(LATE, self.late, who)
+                if self.lock and not (self.ringing and not self.silenced):  # the press that silences a call shows nothing
+                    self.begin()
+                    self.open = self.open or not quiet
+            else:
+                mine = next((x for x in self.waiting if x[0] == who), None)
+                if mine:
+                    mine[1:] = w, quiet
+                elif w != "no":
+                    self.waiting.append([who, w, quiet])
+                self.in_turn()
+        elif w == "silenced":               # a key has silenced the call that rings
+            self.silenced = self.hushed = True
         elif w == "set":                    # set ROLE PCT N: a finger; N comes back as ack
             role = norm_role(a[0])
             self.put(role, max(self.floor(role), min(100, int(a[1]))))
@@ -620,6 +635,24 @@ class Serve:
             self.agent = True
             self.calls([] if a[0] == "none" else [("1", "ringing-in" if a[0] == "silenced" else a[0])], ("1",) if a[0] == "silenced" else ())
         self.say()
+
+    def in_turn(self):
+        """Each press is a program of its own and finds out for itself what it is for (a photo, a screenshot, an alarm), a
+        volume-down for 0.15 s: they finish out of order. They announce themselves first, and are applied in that order."""
+        while self.waiting and self.waiting[0][1]:
+            _, w, quiet = self.waiting.pop(0)
+            if w == "no" or not self.lock:
+                continue
+            self.begin()
+            self.press(1 if w == "up" else -1)
+            self.open = self.open or not quiet      # a dark screen: the level moves, no box
+
+    def late(self, who):
+        """It never said what it was, or takes too long: the others don't wait. Its word still counts when it comes."""
+        self.waiting = [x for x in self.waiting if x[0] != who or x[1]]
+        self.in_turn()
+        self.say()
+        return False
 
     def begin(self):
         if not self.timer and not self.held:        # nothing shown or lately pressed: a new choice
