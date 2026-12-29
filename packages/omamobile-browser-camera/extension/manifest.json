@@ -1,16 +1,41 @@
 {
   "manifest_version": 3,
-  "name": "Phone Cameras",
-  "version": "0.1.1",
-  "description": "Web pages get the front camera first and can ask for the front or the back one, as on any phone. Installed by omamobile.",
+  "name": "Phone Calls",
+  "version": "0.2.1",
+  "description": "Web pages get the front camera first and can ask for the front or the back one, as on any phone. Installed by omamobile. Google Meet gets a desktop user agent, so its links open here and not in the Play Store.",
   "content_scripts": [
     {
-      "matches": ["https://*/*", "http://localhost/*"],
-      "js": ["cameras.js"],
+      "matches": [
+        "https://*/*",
+        "http://localhost/*"
+      ],
+      "js": [
+        "cameras.js"
+      ],
       "run_at": "document_start",
       "all_frames": true,
       "match_origin_as_fallback": false,
       "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://meet.google.com/*"
+      ],
+      "js": [
+        "desktop.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
     }
-  ]
+  ],
+  "permissions": [
+    "declarativeNetRequestWithHostAccess"
+  ],
+  "host_permissions": [
+    "https://meet.google.com/*"
+  ],
+  "background": {
+    "service_worker": "desktop.js"
+  }
 }
