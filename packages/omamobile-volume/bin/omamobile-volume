@@ -7,6 +7,9 @@
   omamobile-volume up|down [--role R] [--json]  step the active role (or R) by 5 %; prints what changed for the OSD
   omamobile-volume key up|down|drain          a volume key: queues the step and returns, or, when nobody is at work,
                                               applies every queued step and prints a JSON line per new level
+  omamobile-volume serve                      the volume box's other half (run by the shell, on its stdin and stdout): the
+                                              keys' presses arrive here, it decides the volume, sets it and says what to
+                                              draw; `key`, `up` and `down` are left to it while it runs
   omamobile-volume active [--json]            which role the volume keys change right now
   omamobile-volume list --json                every role: level, muted, available
   omamobile-volume speaker [--watch]          hold the phone's own speaker at its fixed level (--watch: put it back
@@ -171,6 +174,8 @@ def level_of(role, nodes):
     if role == "call":
         c = call_helper("get")
         if c and c.get("steps"):
+            if c.get("in_call") and c.get("step") is not None and c.get("route") != "bluetooth":
+                d["level"] = round(c["step"] * 100 / c["steps"])     # what is heard; the sink only follows it
             d.update(step=c.get("step"), steps=c.get("steps"), route=c.get("route"), in_call=bool(c.get("in_call")),
                      applies=bool(c.get("applies", True)))
     return d
@@ -240,11 +245,11 @@ def call_set(step):
         raise Fail("the in-call gain was not changed (omamobile-call-volume set needs sudo -n)", HELPER_FAIL)
 
 
-def calls_sink_follows(pct):
+def calls_sink_follows(pct, nodes=None):
     """The Calls sink shows the call's level in Settings, if PipeWire answers. A key in a call must not depend on the
     sound server: on 28 Dec it was refusing clients. So this comes last, and may fail."""
     try:
-        nodes = role_nodes(graph())
+        nodes = nodes or role_nodes(graph())
         if "call" in nodes:
             wp_set(nodes["call"], pct)
     except Fail as e:
@@ -444,6 +449,383 @@ def control_node():
     return 0
 
 
+# ---------------------------------------------------------------- serve: one owner for the keys, the levels and the box
+
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+FIFO = os.path.join(RUNTIME, "omamobile-volume.fifo")
+SERVING = os.path.join(RUNTIME, "omamobile-volume.serving")     # locked for as long as somebody reads the fifo
+STAY = float(os.environ.get("OMAMOBILE_VOLUME_STAY", "3"))      # the box goes this long after the last press or touch
+PHONE, PHONE_PATH = "org.omamobile.Phone1", "/org/omamobile/Phone1"
+LIVE = ("active", "held", "dialing", "ringing-out")
+
+
+def tell(line):
+    """A line for `serve`; False when none runs."""
+    try:
+        with open(SERVING) as f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                return False
+            except OSError:
+                pass
+        fd = os.open(FIFO, os.O_WRONLY | os.O_NONBLOCK)
+    except OSError:
+        return False
+    try:
+        os.write(fd, (line + "\n").encode())
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
+class Serve:
+    """Everything that is drawn comes from here. A press goes: which volume (chosen at the first press, kept until the box
+    has gone; in a call always the call's), the new level said at once, then set by a thread that takes the newest level
+    only. What the sound server says meanwhile about a level set here is older than ours and not listened to."""
+
+    def __init__(self, glib, out=sys.stdout):
+        import threading
+        self.glib, self.out = glib, out
+        self.objs, self.vols, self.mutes = {}, {}, {}
+        self.live = self.ringing = self.silenced = False
+        self.agent = False
+        self.step = None                    # the helper's answer: a call's own level
+        self.open = self.expanded = self.held = False
+        self.role, self.timer, self.ack, self.said = "media", 0, 0, None
+        self.mine = {}                      # role -> [level, time it was set or None]
+        self.jobs, self.wake = {}, threading.Condition()
+        self.lock = None
+        threading.Thread(target=self.work, daemon=True).start()
+
+    # ---- what is
+
+    def feed(self, objs):
+        """pw-dump --monitor: the whole list first, then what changed"""
+        for o in objs:
+            if o.get("info") is None:
+                self.objs.pop(o.get("id"), None)
+            elif o.get("type") in ("PipeWire:Interface:Node", "PipeWire:Interface:Link"):
+                self.objs[o["id"]] = o
+        self.nodes = role_nodes(self.objs.values())
+        for role, i in self.nodes.items():
+            for p in ((self.objs[i].get("info") or {}).get("params") or {}).get("Props") or []:
+                if p.get("channelVolumes"):
+                    self.vols[role] = round(max(p["channelVolumes"]) ** (1 / 3) * 100)
+                    self.mutes[role] = bool(p.get("mute"))
+        self.serving(set(self.nodes) == set(ROLES))
+        self.say()
+
+    def serving(self, on):
+        """Without the role sinks the keys go their old way."""
+        if on and not self.lock:
+            self.lock = open(SERVING, "a")
+            try:
+                fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:             # the one before is just leaving (the shell restarted)
+                self.lock.close()
+                self.lock = None
+                self.glib.timeout_add(500, lambda: (self.serving(set(self.nodes) == set(ROLES)), self.say(), False)[2])
+        elif not on and self.lock:
+            self.lock.close()
+            self.lock = None
+            self.shut()
+
+    def calls(self, states, silenced=()):
+        """(id, state) of every call the phone's agent has"""
+        was = self.live
+        self.live = any(s in LIVE for _, s in states)
+        ringing = [i for i, s in states if s in ("ringing-in", "waiting")]
+        self.ringing = bool(ringing)
+        self.silenced = all(i in silenced for i in ringing)
+        if self.live != was:
+            self.look_again()
+        self.say()
+
+    def now(self):
+        """The volume a key changes: a call's, the ringtone's while a call rings (also silenced), an alarm's or the
+        ringtone's while one plays, else media."""
+        busy = busy_roles(self.objs.values())
+        if self.live or "call" in busy or not self.agent and self.step and self.step.get("in_call"):
+            return "call"
+        return "ring" if self.ringing else next((r for r in ("alarm", "ring") if r in busy), "media")
+
+    def cellular(self):
+        """In a call on the phone itself its level is the helper's step; the Calls sink only follows it. On 29 Dec the
+        box drew first the one, then the other: a press down went from 10 % up to 60."""
+        c = self.step
+        return c if c and (self.live or c.get("in_call")) and c.get("steps") and c.get("step") is not None and c.get("route") != "bluetooth" else None
+
+    def level(self, role):
+        if role in self.mine:
+            return self.mine[role][0]
+        c = self.cellular() if role == "call" else None
+        return round(c["step"] * 100 / c["steps"]) if c else self.vols.get(role, 0)
+
+    def floor(self, role):
+        c = self.cellular() if role == "call" else None
+        return ALARM_FLOOR if role == "alarm" else round(CALL_USEFUL.get(c.get("route"), (0, 0))[0] * 100 / c["steps"]) if c else 0
+
+    def say(self):
+        now = self.now()
+        d = {"serving": bool(self.lock), "open": self.open, "expanded": self.expanded, "role": self.role, "now": now,
+             "levels": {r: self.level(r) for r in ROLES}, "floors": {r: self.floor(r) for r in ROLES},
+             "muted": [r for r in ROLES if self.mutes.get(r)], "ringing": self.ringing and not self.silenced,
+             "inCall": self.live, "ack": self.ack}
+        if d != self.said:
+            self.said = d
+            self.out.write(json.dumps(d) + "\n")
+            self.out.flush()
+
+    # ---- what is asked: the keys (fifo) and the box (stdin)
+
+    def line(self, text):
+        w = text.split()
+        try:
+            self.word(w[0], w[1:]) if w else None
+        except (IndexError, ValueError) as e:
+            print("omamobile-volume: %r: %s" % (text, e), file=sys.stderr)
+
+    def word(self, w, a):
+        if w in ("up", "down", "peek"):
+            if not self.lock or w == "peek" and self.ringing and not self.silenced:
+                return                      # the press that silences a ringing call shows nothing
+            self.begin()
+            if w != "peek":
+                self.press(1 if w == "up" else -1)
+            if "quiet" not in a:            # a dark screen: the level moves, no box
+                self.open = True
+        elif w == "set":                    # set ROLE PCT N: a finger; N comes back as ack
+            role = norm_role(a[0])
+            self.put(role, max(self.floor(role), min(100, int(a[1]))))
+            self.ack = int(a[2])
+            self.stay()
+        elif w == "mute":
+            role = norm_role(a[0])
+            if role != "alarm":
+                self.mute(role, not self.mutes.get(role))
+            self.stay()
+        elif w in ("hold", "release"):
+            self.held = w == "hold"
+            self.stay()
+        elif w == "expand":
+            self.expanded = True
+            self.stay()
+        elif w in ("hide", "close"):
+            self.shut()
+        elif w == "refresh":
+            self.look_again()
+        elif w == "calls" and os.environ.get("OMAMOBILE_VOLUME_TEST"):      # calls active | ringing-in | silenced | none
+            self.agent = True
+            self.calls([] if a[0] == "none" else [("1", "ringing-in" if a[0] == "silenced" else a[0])], ("1",) if a[0] == "silenced" else ())
+        self.say()
+
+    def begin(self):
+        if not self.timer and not self.held:        # nothing shown or lately pressed: a new choice
+            self.role = self.now()
+        elif self.now() == "call":
+            self.role = "call"
+        self.stay()
+
+    def press(self, way):
+        role = self.role
+        c = self.cellular() if role == "call" else None
+        if c:
+            lo, hi = CALL_USEFUL.get(c.get("route"), (0, c["steps"]))
+            step = round(self.level(role) * c["steps"] / 100)
+            new = max(lo, min(hi, step + CALL_STRIDE * way))
+            # never against the key: a level outside the useful steps stays where it is
+            level = round((new if (new - step) * way > 0 else step) * 100 / c["steps"])
+        else:
+            level = max(self.floor(role), min(100, self.level(role) + STEP * way))
+            if (level - self.level(role)) * way < 0:
+                level = self.level(role)
+        if way > 0 and self.mutes.get(role):
+            self.mute(role, False)
+        syslog.syslog("omamobile-volume: %s, %s %d" % ("up" if way > 0 else "down", role, level))
+        self.put(role, level)
+
+    def stay(self):
+        if self.timer:
+            self.glib.source_remove(self.timer)
+        self.timer = 0 if self.held else self.glib.timeout_add(int(STAY * 1000), self.shut)
+
+    def shut(self):
+        if self.timer:
+            self.glib.source_remove(self.timer)
+        self.timer, self.open, self.expanded, self.held = 0, False, False, False
+        self.say()
+        return False
+
+    # ---- what is done
+
+    def mute(self, role, on):
+        self.mutes[role] = on
+        self.job(("mute", role), on)
+
+    def put(self, role, level):
+        self.mine[role] = [level, None]
+        if level and self.mutes.get(role):
+            self.mute(role, False)
+        self.job(("level", role), level)
+
+    def job(self, what, value):
+        with self.wake:
+            self.jobs[what] = value
+            self.wake.notify()
+
+    def work(self):
+        """One thread sets things, the newest of each only: ten quick presses are one or two commands."""
+        while True:
+            with self.wake:
+                while not self.jobs:
+                    self.wake.wait()
+                what = next(iter(self.jobs))
+                value = self.jobs.pop(what)
+            kind, role = what
+            try:
+                if kind == "look":
+                    self.glib.idle_add(self.looked, call_helper("get"))
+                elif kind == "mute":
+                    run([WPCTL, "set-mute", str(self.nodes[role]), "1" if value else "0"])
+                else:
+                    c = self.cellular() if role == "call" else None
+                    if c:
+                        call_set(round(value * c["steps"] / 100))
+                        calls_sink_follows(value, self.nodes)
+                    else:
+                        set_level(role, value, self.nodes)
+                    self.glib.idle_add(self.done, role, value, True)
+            except (Fail, KeyError) as e:
+                print("omamobile-volume: %s" % e, file=sys.stderr)
+                self.glib.idle_add(self.done, role, value, False)
+
+    def done(self, role, value, ok):
+        if role in self.mine and self.mine[role][0] == value:
+            if ok:
+                if role == "call" and self.cellular():
+                    self.step = dict(self.step, step=round(value * self.step["steps"] / 100))
+                self.mine[role][1] = time.monotonic()
+                self.glib.timeout_add(700, self.settle, role)
+            else:                           # not changed: show what is
+                del self.mine[role]
+                self.look_again()
+                self.say()
+        return False
+
+    def settle(self, role):
+        """Back to the sound server's word once it is the same as ours, or 3 s later in any case."""
+        m = self.mine.get(role)
+        if m and m[1] and time.monotonic() - m[1] >= 0.65:
+            if time.monotonic() - m[1] < 3 and self.vols.get(role) != m[0]:
+                return True
+            del self.mine[role]
+            self.say()
+        return False
+
+    def look_again(self):
+        self.job(("look", "call"), True)
+
+    def looked(self, c):
+        self.step = c
+        self.say()
+        return False
+
+
+def follow_calls(serve, glib):
+    """The phone's agent says when a call rings or runs; without it, or without D-Bus, the telephony helper does."""
+    try:
+        import dbus
+        import dbus.mainloop.glib
+        dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+        bus = dbus.SessionBus()
+    except Exception as e:  # noqa: BLE001
+        print("omamobile-volume: no session bus (%s): calls by the helper only" % e, file=sys.stderr)
+        glib.timeout_add_seconds(5, lambda: (serve.look_again(), True)[1])
+        return None
+
+    def look(*_):
+        calls, silenced = [], ()
+        try:
+            serve.agent = bool(bus.name_has_owner(PHONE))
+            if serve.agent:
+                o = bus.get_object(PHONE, PHONE_PATH, introspect=False)
+                calls = [(str(c[0]), str(c[4])) for c in o.ListCalls(dbus_interface=PHONE, timeout=5)]
+                if any(s in ("ringing-in", "waiting") for _, s in calls):
+                    p = o.GetAll(PHONE, dbus_interface="org.freedesktop.DBus.Properties", timeout=5)
+                    silenced = [str(i) for i in p.get("SilencedCalls", [])]
+        except dbus.DBusException as e:
+            print("omamobile-volume: the phone's agent: %s" % e, file=sys.stderr)
+            return True                     # what was known holds until it answers
+        serve.calls(calls, silenced)
+        return True
+
+    def props(iface, changed, *_):
+        look()
+        if "Route" in changed:              # earpiece and speaker have a level each; the helper knows a moment later
+            for ms in (300, 1500):
+                glib.timeout_add(ms, lambda: (serve.look_again(), False)[1])
+    for s in ("IncomingCall", "CallStateChanged"):
+        bus.add_signal_receiver(look, signal_name=s, dbus_interface=PHONE, path=PHONE_PATH)
+    bus.add_signal_receiver(props, signal_name="PropertiesChanged", dbus_interface="org.freedesktop.DBus.Properties", path=PHONE_PATH)
+    bus.add_signal_receiver(look, signal_name="NameOwnerChanged", dbus_interface="org.freedesktop.DBus", arg0=PHONE)
+    glib.timeout_add_seconds(30, look)      # in case a signal was missed
+    look()
+    return bus
+
+
+def lines(glib, fd, each, gone):
+    buf = [b""]
+
+    def ready(fd, cond):
+        try:
+            data = os.read(fd, 1 << 20)
+        except BlockingIOError:
+            return True
+        if not data:
+            gone()
+            return False
+        *whole, buf[0] = (buf[0] + data).split(b"\n")
+        for w in whole:
+            each(w.decode(errors="replace"))
+        return True
+    glib.io_add_watch(fd, glib.IO_IN | glib.IO_HUP | glib.IO_ERR, ready)
+
+
+def serve_():
+    from gi.repository import GLib
+    loop = GLib.MainLoop()
+    s = Serve(GLib)
+    if not os.path.exists(FIFO):
+        os.mkfifo(FIFO, 0o600)
+    fifo = os.open(FIFO, os.O_RDWR | os.O_NONBLOCK)     # also a writer, so that it never ends
+    dump = subprocess.Popen([PWDUMP, "--monitor", "--no-colors"], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
+    part = []
+
+    def dumped(line):                       # each list ends with a bare ]
+        part.append(line)
+        if line == "]":
+            text = "\n".join(part)
+            part.clear()
+            s.feed(json.loads(text))
+    code = [0]
+
+    def lost():                             # the sound server went away: the shell starts us again
+        code[0] = 1
+        loop.quit()
+    s.look_again()
+    lines(GLib, dump.stdout.fileno(), dumped, lost)
+    lines(GLib, fifo, s.line, lost)
+    lines(GLib, sys.stdin.fileno(), s.line, loop.quit)
+    bus = follow_calls(s, GLib)             # noqa: F841 (kept alive)
+    try:
+        loop.run()
+    finally:
+        dump.terminate()
+    return code[0]
+
+
 def say(d, as_json):
     if as_json:
         print(json.dumps(d))
@@ -467,6 +849,11 @@ def main(argv):
         print(__doc__.strip())
         return 0 if argv else 2
     cmd, rest = argv[0], argv[1:]
+    if cmd == "serve":
+        return serve_()
+    # `serve` has the levels in hand: a second one at work would be a second opinion
+    if role_opt is None and (cmd == "key" and rest in (["up"], ["down"]) or cmd in ("up", "down") and not as_json) and tell(rest[0] if rest else cmd):
+        return 0
     c = cellular_call() if cmd in ("active", "up", "down") and role_opt in (None, "call") else None
     if c and cmd == "active":
         say({"role": "call", "label": ROLES["call"]}, as_json) if as_json else print("call")
@@ -517,6 +904,8 @@ def main(argv):
         if not 0 <= pct <= 100:
             raise Fail("level is 0..100", 2)
         set_level(r if nodes else None, pct, nodes)
+        if r == "call":
+            tell("refresh")
         if as_json:
             say(level_of(r if nodes else None, nodes), True)
         return 0
