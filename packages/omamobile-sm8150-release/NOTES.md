@@ -1,72 +1,54 @@
-# v1.5.3
+# v1.5.4
 
-Status: released. Created 2026-12-29T10:58:56+05:30.
+Status: released. Created 2026-12-29T13:11:25+05:30.
 Reference: op7: pacman -Q over ssh.
 
 ## What changed
 
-Files opens faster, a keyboard fix, and the phone now keeps its own record of restarts.
+Keyboard fixes and brighter night shots.
 Tried on one OnePlus 7 (no SIM card). The OnePlus 7T has not had this set.
 
 ### Better
 
-- Files opens about a second faster from cold (about 3 s on a OnePlus 7): what it loaded last time is read ahead as it starts. Chromium is not faster. Nothing is read ahead in battery saver.
+- Camera: Night and HDR bursts in a dark place should come out as bright as the preview. Not yet seen in the dark.
+- Keyboard: Mic and Mini are harder to hit by accident.
+- Apps read ahead at start: nothing is read ahead for Chromium or other very large apps, which did not gain from it.
 
 ### Fixed
 
-- Keyboard: when a page hangs for a moment after Space and you tap another box, the correction no longer lands there or deletes that box's letters. On a page slower than a tenth of a second, the word now stays as typed.
-- The pull-down no longer shows a charger wattage on these phones: it was far too low. The battery's own watts stay.
-
-### Behind the scenes
-
-- The phone records who ordered a restart (you, a guard, the updater, our tools), so that only restarts nobody asked for count against a release. Restarting from the menu and from a Restart button was tried; the guards' entries were not.
-- The system log is limited by its size, up to 2 GB, not by a number of files.
-- Prepared for a newer kernel; nothing changes on the present one.
+- Keyboard: no word bar on password fields.
+- Keyboard: after Hide, a tap on the field brings it back.
+- Keyboard: a held backspace less often deletes a letter in the next field. Not fully fixed.
 
 ### Known faults
 
-- A power off by holding the power key can't be recorded: it counts as an unexplained restart.
-- If the sound processor crashes while no sound is playing, the phone can restart. Fixed only in the newer kernel.
-- Keyboard: on a slow page a small "i" can stay small after a swipe.
-- The faults listed for v1.5.0 still hold.
+- As in v1.5.3.
 
-### OnePlus 7 (omamobile-device-guacamoleb 0.3.2)
+### Phone shell (omamobile-shell 0.2.189-1.16)
 
-- A restart because of a missing sound card is noted in the phone's record of restarts.
+- No read-ahead for an app where it does not help: Chromium, or any app that loads more than 256 MB.
+- After the keyboard's Hide key, a tap on the launcher's search, the Wi-Fi password or a reply field brings it back.
+- Read-ahead at app start now also covers an app closed again within ten seconds (Chromium had no list). Measured faster on a phone so far: Files only.
 
-### Both phones (omamobile-device-sm8150-oneplus 0.13.8)
+### Keyboard (squeekboard-omamobile 1.43.1-44.101)
 
-- A restart you ask for is now really noted: the note was written after the place it belongs in had been closed.
-- A restart or power off you ask for from the menu is noted in the phone's record of restarts.
-- The phone keeps its own record of restarts it ordered itself, and the system log keeps by size, so that a day with many restarts no longer pushes out older history.
-- Ready for kernel 7.3: the graphics chip goes to sleep as early there as on kernel 7.0. Nothing changes on 7.0.
+- No empty suggestion bar above the keys on the lock screen and in password prompts.
+- If the cursor jumps to another box while BackSpace is held, the deleting stops there. Rarely one letter still goes
+  before the keyboard hears of the jump.
+- A tap that lands a little above a top-row letter now types the letter. Before, it could start voice typing or
+  switch to the one-row keyboard.
 
-### Updates (omamobile-sm8150-update 0.7.8)
+## Package versions since v1.5.3
 
-- Each restart it orders is noted in the phone's record of restarts.
+- omacam 0.3.3-1.5 -> 0.3.3-1.6  (built by hand src=paranoidsp/omamobile@e7fefdb1:packages/omacam)
+- omamobile-shell 0.2.189-1.12 -> 0.2.189-1.16  (built by hand src=paranoidsp/omamobile@3e5f081a:packages/omamobile-shell)
+- squeekboard-omamobile 1.43.1-44 -> 1.43.1-44.101  (built by hand src=paranoidsp/omamobile-sm8150-repo@e6ac6ce:packages/squeekboard-omamobile)
 
-### Lock screen, menus and update sheet (omamobile-omarchy 0.1.68-1.8)
+## Commits (packages without a changelog entry)
 
-- A restart or power off from the phone's menu or a Restart button is noted as asked for by you, so that only restarts nobody asked for count as faults.
+### omacam 0.3.3-1.5 -> 0.3.3-1.6
 
-### Phone shell (omamobile-shell 0.2.189-1.12)
-
-- The OnePlus 7 and 7T no longer show a charger wattage in the pull-down: their charger's reading is not a current and was far too low. The battery's own watts stay.
-- Apps open sooner from cold: what an app loaded last time is read ahead as it starts. On a OnePlus 7 from cold, Files opened in 3.1 s instead of 4.0 s. The lists stay on the phone and name program files only; nothing is read ahead in battery saver.
-
-### Keyboard (squeekboard-omamobile 1.43.1-44)
-
-- When a page hangs for a moment after Space and you tap another box, the correction no longer lands there (it could
-  delete that box's letters). The price: on a page slower than a tenth of a second, the word stays as typed.
-
-## Package versions since v1.5.2
-
-- omamobile-device-guacamoleb 0.3.1-1 -> 0.3.2-1  (built by hand src=paranoidsp/omamobile@e9cbe5aa:packages/omamobile-device-guacamoleb)
-- omamobile-device-sm8150-oneplus 0.13.3-1 -> 0.13.8-1  (built by hand src=paranoidsp/omamobile@86d017f9:packages/omamobile-device-sm8150-oneplus)
-- omamobile-omarchy 0.1.68-1.7 -> 0.1.68-1.8  (built by hand src=paranoidsp/omamobile@e9cbe5aa:packages/omamobile-omarchy)
-- omamobile-shell 0.2.189-1.10 -> 0.2.189-1.12  (built by hand src=paranoidsp/omamobile@e9cbe5aa:packages/omamobile-shell)
-- omamobile-sm8150-update 0.7.7-1 -> 0.7.8-1  (built by hand src=paranoidsp/omamobile-sm8150-repo@cfadbf0:packages/omamobile-sm8150-updat)
-- squeekboard-omamobile 1.43.1-43 -> 1.43.1-44  (built by hand src=paranoidsp/omamobile-sm8150-repo@cfadbf0:packages/squeekboard-omamobile)
+- e7fefdb1 omacam 0.3.3-1.6: Night and HDR as bright as the preview in a dark place
 
 ## Kernels
 
