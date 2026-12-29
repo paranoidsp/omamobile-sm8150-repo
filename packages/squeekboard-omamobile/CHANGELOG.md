@@ -1,5 +1,10 @@
 # Changelog: squeekboard-omamobile
 
+## 1.43.1-44.100
+
+- A tap that lands a little above a top-row letter now types the letter. Before, it could start voice typing or
+  switch to the one-row keyboard.
+
 ## 1.43.1-44
 
 - When a page hangs for a moment after Space and you tap another box, the correction no longer lands there (it could

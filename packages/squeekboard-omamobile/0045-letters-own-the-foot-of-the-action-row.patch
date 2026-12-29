@@ -1,0 +1,73 @@
+From d8226448b06b6f327a49a2b70dd8e4c0a3f7e8a7 Mon Sep 17 00:00:00 2001
+From: karvi <karthik@wisefowl.org>
+Date: Tue, 29 Dec 2026 11:31:47 +0530
+Subject: [PATCH] a thumb that lands a little high types the letter, not the
+ action above it
+
+The action row is lower than the letters' rows and owned everything down to
+them: a touch just above q or w started voice typing (Mic) or switched to the
+one-row keyboard. Its lowest quarter now belongs to the top row of letters.
+---
+ src/layout.rs | 32 ++++++++++++++++++++++++++++++++
+ 1 file changed, 32 insertions(+)
+
+diff --git a/src/layout.rs b/src/layout.rs
+index cf32fc0..f60e318 100644
+--- a/src/layout.rs
++++ b/src/layout.rs
+@@ -767,6 +767,19 @@ impl View {
+ 
+         View { rows, size: Size { width, height } }
+     }
++    /// A thumb that aims at a letter of the top row often lands a little high.
++    /// Where the row above is lower than the letters' (the action row: voice
++    /// typing, the one-row keyboard, paste, hide), its lowest quarter belongs
++    /// to the letters: a slip there must not start the microphone.
++    fn reaches_below_actions(&self, y: f64) -> bool {
++        match (self.rows.get(0), self.rows.get(1)) {
++            (Some((_, actions)), Some((top, letters))) =>
++                actions.size.height < letters.size.height
++                    && y >= top.y - actions.size.height / 4.0,
++            _ => false,
++        }
++    }
++
+     /// Finds the first button that covers the specified point
+     /// relative to view's position's origin.
+     /// Returns also (row, column) index.
+@@ -792,6 +805,7 @@ impl View {
+ 
+         let index = result.unwrap_or_else(|r| r);
+         let index = if index > 0 { index - 1 } else { 0 };
++        let index = if index == 0 && self.reaches_below_actions(point.y) { 1 } else { index };
+ 
+         let row = &self.rows[index];
+         let (button, button_index)
+@@ -2086,6 +2100,24 @@ mod test {
+         );
+     }
+ 
++    #[test]
++    fn the_foot_of_a_lower_action_row_belongs_to_the_letters() {
++        let row = |name: &str, height| Row::new(vec![(0.0, Button {
++            size: Size { width: 10.0, height },
++            ..make_button(name.into())
++        })]);
++        let hit = |view: &View, y| view.find_button_by_position(c::Point { x: 5.0, y })
++            .unwrap().0.name.to_str().unwrap().to_string();
++        let view = View::new(vec![(0.0, row("mic", 40.0)), (40.0, row("q", 52.0))]);
++        assert_eq!(hit(&view, 1.0), "mic");
++        assert_eq!(hit(&view, 29.9), "mic");
++        assert_eq!(hit(&view, 30.0), "q");
++        assert_eq!(hit(&view, 41.0), "q");
++        // rows of one height share nothing: a number row above the letters stays whole
++        let even = View::new(vec![(0.0, row("1", 52.0)), (52.0, row("q", 52.0))]);
++        assert_eq!(hit(&even, 51.9), "1");
++    }
++
+     #[test]
+     fn a_swipe_taken_over_types_nothing_rolling() {
+         let button = ButtonPosition { view: "base".into(), row: 0, position_in_row: 0 };
+-- 
+2.56.1
+
