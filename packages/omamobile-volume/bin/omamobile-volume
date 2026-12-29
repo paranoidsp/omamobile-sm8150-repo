@@ -9,6 +9,10 @@
                                               applies every queued step and prints a JSON line per new level
   omamobile-volume active [--json]            which role the volume keys change right now
   omamobile-volume list --json                every role: level, muted, available
+  omamobile-volume speaker [--watch]          hold the phone's own speaker at its fixed level (--watch: put it back
+                                              whenever something lowers it); the first time, rescale the four levels
+  omamobile-volume ring-speaker               ring on the phone's own speaker too while the output is earphones or
+                                              something else; until killed, 60 s at most
 
 Roles are the loopback sinks of wireplumber.conf.d/60-omamobile-volume-roles.conf (node.name omamobile.role.ROLE).
 The active role: call during a call, ring while something plays on the ring sink (a ringtone), alarm while an alarm
@@ -23,6 +27,7 @@ Decision: mobile-os docs/decisions/2026-12-20-separate-volumes.md
 import fcntl
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -245,6 +250,116 @@ def key(what, role_opt):
             return 0
 
 
+# The phone's own speaker. Its level is not the user's: the four role levels are. Below SPEAKER_LEVEL every role is
+# quieter than it says, and nothing on screen explains it (7T, 29 Dec: 35 %, a ringtone nobody heard).
+SPEAKER = os.environ.get("OMAMOBILE_SPEAKER_SINK", "alsa_output.platform-sound.HiFi__Speaker__sink")
+SPEAKER_LEVEL = 80
+RING_SHARE = 0.7          # ring and alarm, the first time: this share of what they were, out of the new, louder range
+RINGTONE = os.environ.get("OMAMOBILE_RINGTONE", "/usr/share/sounds/freedesktop/stereo/phone-incoming-call.oga")
+PWPLAY = os.environ.get("OMAMOBILE_VOLUME_PWPLAY", "pw-play")
+PACTL = os.environ.get("OMAMOBILE_VOLUME_PACTL", "pactl")
+GSETTINGS = os.environ.get("OMAMOBILE_VOLUME_GSETTINGS", "gsettings")
+
+
+def node_id(objs, name):
+    for o in objs:
+        if o.get("type") == "PipeWire:Interface:Node" and ((o.get("info") or {}).get("props") or {}).get("node.name") == name:
+            return o["id"]
+    return None
+
+
+def stamp_path():
+    return os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                        "omamobile-volume", "speaker-level")
+
+
+def speaker_pin():
+    """Put the speaker at its level. Exit 0 done or nothing to do, 3 the speaker or the role sinks aren't there yet."""
+    objs = graph()
+    sink, nodes = node_id(objs, SPEAKER), role_nodes(objs)
+    if sink is None or set(nodes) != set(ROLES):
+        return 3                       # never raise the speaker without the role levels that sit under it
+    cur = wp_get(sink)[0]
+    first = not os.path.exists(stamp_path())
+    if first and cur < SPEAKER_LEVEL:
+        # Once: the levels under the speaker are scaled before it is raised, so nothing is ever louder in between.
+        # Media and calls sound as before. Ring (with notifications) and alarms get RING_SHARE of the new range.
+        for role, nid in nodes.items():
+            old = wp_get(nid)[0]
+            new = round(old * RING_SHARE) if role in ("ring", "alarm") else round(old * cur / SPEAKER_LEVEL)
+            if role == "alarm" and old:
+                new = max(new, ALARM_FLOOR)
+            wp_set(nid, new)
+            print(f"{ROLES[role]}: {old} -> {new} %")
+    if first:
+        os.makedirs(os.path.dirname(stamp_path()), exist_ok=True)
+        with open(stamp_path(), "w") as f:
+            f.write(f"{SPEAKER_LEVEL} from {cur}\n")
+    if cur < SPEAKER_LEVEL:
+        wp_set(sink, SPEAKER_LEVEL)
+        print(f"speaker: {cur} -> {SPEAKER_LEVEL} %")
+    return 0
+
+
+def speaker(watch):
+    if not watch:
+        return speaker_pin()
+    for _ in range(60):                # the sound server and its role sinks come up after us
+        try:
+            if speaker_pin() == 0:
+                break
+        except Fail as e:
+            print(f"omamobile-volume: {e}", file=sys.stderr)
+        time.sleep(2)
+    events = subprocess.Popen([PACTL, "subscribe"], stdout=subprocess.PIPE, text=True, env={**os.environ, "LC_ALL": "C"})
+    try:
+        for line in events.stdout:
+            if "'change' on sink #" not in line:
+                continue
+            time.sleep(0.3)            # a slider drag is many events
+            try:
+                speaker_pin()
+            except Fail as e:
+                print(f"omamobile-volume: {e}", file=sys.stderr)
+    finally:
+        events.terminate()
+    return 1                           # the sound server went away: systemd starts us again
+
+
+def ring_speaker(seconds=60.0):
+    """feedbackd's ringtone follows the default output, so with earphones connected the phone itself is silent."""
+    rc, out, _ = run([GSETTINGS, "get", "org.sigxcpu.feedbackd", "profile"])
+    if rc == 0 and out.strip().strip("'") != "full":
+        return 0                       # vibrate only, or silent
+    objs = graph()
+    sink, nodes = node_id(objs, SPEAKER), role_nodes(objs)
+    if sink is None:
+        return 3
+    rc, out, _ = run([WPCTL, "inspect", "@DEFAULT_AUDIO_SINK@"])
+    if rc == 0 and f'node.name = "{SPEAKER}"' in out:
+        return 0                       # the ringtone is there already
+    level, muted = wp_get(nodes["ring"]) if "ring" in nodes else (round(100 * RING_SHARE), False)
+    if muted or not level:
+        return 0
+    player = []
+
+    def quit_(*_):
+        for p in player:
+            p.terminate()
+        sys.exit(0)
+    signal.signal(signal.SIGTERM, quit_)
+    signal.signal(signal.SIGINT, quit_)
+    end = time.monotonic() + seconds
+    cmd = [PWPLAY, "--target", SPEAKER, "-P", "{ state.restore-props = false, node.dont-move = true }",
+           "--volume", "%.4f" % ((level / 100) ** 3), RINGTONE]       # the role sinks' scale is cubic, pw-play's linear
+    while time.monotonic() < end:
+        player[:] = [subprocess.Popen(cmd, stdin=subprocess.DEVNULL)]
+        if player[0].wait() != 0:
+            return 1
+        time.sleep(0.5)
+    return 0
+
+
 def say(d, as_json):
     if as_json:
         print(json.dumps(d))
@@ -268,6 +383,12 @@ def main(argv):
         print(__doc__.strip())
         return 0 if argv else 2
     cmd, rest = argv[0], argv[1:]
+    if cmd == "speaker":
+        if rest not in ([], ["--watch"]):
+            raise Fail("usage: omamobile-volume speaker [--watch]", 2)
+        return speaker(bool(rest))
+    if cmd == "ring-speaker":
+        return ring_speaker()
     if cmd == "key":
         if rest not in (["up"], ["down"], ["drain"]):
             raise Fail("usage: omamobile-volume key up|down|drain", 2)

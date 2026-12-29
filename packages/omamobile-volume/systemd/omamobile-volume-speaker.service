@@ -1,0 +1,12 @@
+[Unit]
+Description=Keep the phone's speaker at its fixed level (the role volumes are the user's)
+After=wireplumber.service pipewire-pulse.service
+PartOf=wireplumber.service
+
+[Service]
+ExecStart=/usr/bin/omamobile-volume speaker --watch
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=wireplumber.service

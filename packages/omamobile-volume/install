@@ -8,6 +8,9 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 d=${1:?Usage: ./install DESTDIR}
 [[ $d == /* && $d != "/" ]] || { echo "Use an absolute staging directory" >&2; exit 1; }
 install -Dm755 bin/omamobile-volume "$d/usr/bin/omamobile-volume"
+install -Dm644 systemd/omamobile-volume-speaker.service "$d/usr/lib/systemd/user/omamobile-volume-speaker.service"
+install -dm755 "$d/usr/lib/systemd/user/wireplumber.service.wants"
+ln -s ../omamobile-volume-speaker.service "$d/usr/lib/systemd/user/wireplumber.service.wants/omamobile-volume-speaker.service"
 install -Dm644 wireplumber/60-omamobile-volume-roles.conf "$d/usr/share/wireplumber/wireplumber.conf.d/60-omamobile-volume-roles.conf"
 install -Dm644 settings.d/45-omamobile-volume.toml "$d/usr/share/omamobile/settings.d/45-omamobile-volume.toml"
 install -dm750 "$d/etc/sudoers.d"   # as sudo ships it, or pacman warns

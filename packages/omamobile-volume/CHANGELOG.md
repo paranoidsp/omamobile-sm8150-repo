@@ -3,6 +3,13 @@
 What changes for someone using the phone, newest first. A version is what `pacman -Q` shows (without the
 final `-1`). Versions up to 0.1.0-N counted builds; from here features raise the middle number, fixes the last.
 
+## 0.1.6 (unreleased)
+
+- The ringtone can be heard: the phone's own speaker stays at a fixed, higher level and the four volumes are all
+  that is under your fingers. The first time, ringtone & notifications and alarms are set to 70 % of what they were
+  (louder than before all the same); media and calls sound as before.
+- With earphones connected, a call also rings on the phone itself (needs a Phone service that asks for it).
+
 ## 0.1.4 (unreleased)
 
 - The volume keys no longer crawl: quick presses and a held key each count, and the bar moves at once.

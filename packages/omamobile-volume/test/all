@@ -192,4 +192,36 @@ rm "$t/bin/call-volume"
 "$vol" set call 30 && [[ $("$vol" get call) == 30 ]] || fail "no helper (OP7): VoIP calls level still works"
 pass "calls drive the telephony helper's in-call step; keys follow a cellular call; helper failure reported"
 
+# the speaker's own level (#140): scaled once, held afterwards; ring-speaker plays on it while the output is elsewhere
+export OMAMOBILE_SPEAKER_SINK=test.speaker
+sid() { pw-dump | python3 -c 'import json,sys; print([o["id"] for o in json.load(sys.stdin) if o.get("type")=="PipeWire:Interface:Node" and o["info"]["props"].get("node.name")=="test.speaker"][0])'; }
+level() { wpctl get-volume "$(sid)" | awk '{printf "%d", $2*100+0.5}'; }
+wpctl set-volume "$(sid)" 0.35
+for r in media ring alarm call; do "$vol" set $r 100 >/dev/null; done
+"$vol" speaker >/dev/null || fail "speaker: the pin runs"
+[[ $(level) == 80 ]] || fail "speaker held at 80 (got $(level))"
+[[ $("$vol" get media) == 44 && $("$vol" get call) == 44 ]] || fail "first time: media and calls as loud as before (media $("$vol" get media))"
+[[ $("$vol" get ring) == 70 && $("$vol" get alarm) == 70 ]] || fail "first time: ring and alarms at 70 (ring $("$vol" get ring))"
+"$vol" set media 100 >/dev/null; wpctl set-volume "$(sid)" 0.40; "$vol" speaker >/dev/null
+[[ $(level) == 80 && $("$vol" get media) == 100 && $("$vol" get ring) == 70 ]] || fail "later: only the speaker is put back"
+wpctl set-volume "$(sid)" 1.0; "$vol" speaker >/dev/null; [[ $(level) == 100 ]] || fail "a level above is left alone"
+rc=0; OMAMOBILE_SPEAKER_SINK=none "$vol" speaker >/dev/null || rc=$?; [[ $rc == 3 ]] || fail "no speaker: exit 3"
+if command -v pactl >/dev/null && command -v pipewire-pulse >/dev/null; then
+  pipewire-pulse >"$t/pulse.log" 2>&1 & pids+=($!); sleep 1
+  "$vol" speaker --watch >"$t/watch.log" 2>&1 & w=$!; pids+=($w); sleep 1.5
+  wpctl set-volume "$(sid)" 0.35; sleep 1.5; [[ $(level) == 80 ]] || fail "--watch puts a lowered speaker back (got $(level))"
+  kill $w; wait $w 2>/dev/null || true; pkill -P $w 2>/dev/null || true
+  pass "speaker --watch puts the level back"
+else echo "skip - pactl or pipewire-pulse not installed"; fi
+printf '#!/bin/sh\necho "$@" >>%s\nsleep 0.3\n' "$t/played" >"$t/bin/pw-play"; printf '#!/bin/sh\necho "\x27${PROFILE:-full}\x27"\n' >"$t/bin/gsettings"; chmod +x "$t/bin/pw-play" "$t/bin/gsettings"
+export OMAMOBILE_VOLUME_PWPLAY=$t/bin/pw-play OMAMOBILE_VOLUME_GSETTINGS=$t/bin/gsettings
+"$vol" set ring 70 >/dev/null
+printf '#!/bin/sh\n[ "$1" = inspect ] && { echo "  * node.name = \\"test.buds\\""; exit 0; }\nexec %s "$@"\n' "$(command -v wpctl)" >"$t/bin/wpctl"; chmod +x "$t/bin/wpctl"
+OMAMOBILE_VOLUME_WPCTL=$t/bin/wpctl timeout 1.5 "$vol" ring-speaker || true
+grep -q -- '--target test.speaker .*--volume 0.3430' "$t/played" || fail "earphones are the output: rings on the speaker at the ring level ($(cat "$t/played" 2>/dev/null))"
+rm "$t/played"; PROFILE=quiet OMAMOBILE_VOLUME_WPCTL=$t/bin/wpctl "$vol" ring-speaker; [[ ! -e $t/played ]] || fail "vibrate only: no sound"
+printf '#!/bin/sh\n[ "$1" = inspect ] && { echo "  * node.name = \\"test.speaker\\""; exit 0; }\nexec %s "$@"\n' "$(command -v wpctl)" >"$t/bin/wpctl"
+OMAMOBILE_VOLUME_WPCTL=$t/bin/wpctl "$vol" ring-speaker; [[ ! -e $t/played ]] || fail "the speaker is the output: nothing extra"
+pass "speaker level: scaled once, held; a call rings on the speaker beside earphones"
+
 echo "all omamobile-volume tests passed"

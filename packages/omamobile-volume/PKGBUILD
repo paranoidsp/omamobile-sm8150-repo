@@ -8,7 +8,7 @@ pkgdesc="Per-role volumes (media, calls, ringtone & notifications, alarms) for o
 arch=(any)
 url="https://github.com/paranoidsp/omamobile-sm8150-repo"
 license=(MIT)
-depends=(python pipewire 'wireplumber>=0.5')
+depends=(python pipewire 'wireplumber>=0.5' libpulse)
 optdepends=('gst-plugin-pipewire: the untagged-stream test')
 check() { "$startdir/test/all"; }
 package() { "$startdir/install" "$pkgdir"; }
