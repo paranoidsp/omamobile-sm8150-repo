@@ -1,54 +1,84 @@
-# v1.5.4
+# v1.5.5
 
-Status: released. Created 2026-12-29T13:11:25+05:30.
+Status: released. Created 2026-12-29T16:17:32+05:30.
 Reference: op7: pacman -Q over ssh.
 
 ## What changed
 
-Keyboard fixes and brighter night shots.
+Calls ring properly, and volume answers at once.
 Tried on one OnePlus 7 (no SIM card). The OnePlus 7T has not had this set.
 
 ### Better
 
-- Camera: Night and HDR bursts in a dark place should come out as bright as the preview. Not yet seen in the dark.
-- Keyboard: Mic and Mini are harder to hit by accident.
-- Apps read ahead at start: nothing is read ahead for Chromium or other very large apps, which did not gain from it.
+- Volume keys and the Settings sliders answer at once, in fine steps.
+- Camera: small QR codes are read.
+- The pull-down closes by a swipe up on its handle.
+- Battery saver keeps the text cursor still.
 
-### Fixed
+### Calls (tried with a made-up call on the OnePlus 7; no real call yet)
 
-- Keyboard: no word bar on password fields.
-- Keyboard: after Hide, a tap on the field brings it back.
-- Keyboard: a held backspace less often deletes a letter in the next field. Not fully fixed.
+- Calls ring out loud and keep ringing, two minutes at most. The ringtone is no longer held at 70 %.
+- With earphones in, the phone's own speaker should ring too (not tried).
+- A volume key silences the ringing.
+- In a call, each press of a volume key should move a step you can hear (not tried).
 
 ### Known faults
 
-- As in v1.5.3.
+- As in v1.5.4.
 
-### Phone shell (omamobile-shell 0.2.189-1.16)
+### Volumes (omamobile-volume 0.1.9)
 
-- No read-ahead for an app where it does not help: Chromium, or any app that loads more than 256 MB.
-- After the keyboard's Hide key, a tap on the launcher's search, the Wi-Fi password or a reply field brings it back.
-- Read-ahead at app start now also covers an app closed again within ten seconds (Chromium had no list). Measured faster on a phone so far: Files only.
+- The ringtone keeps its level when the speaker is put at its fixed one, so a ring set to full is full. Alarms are
+  still set to 70 % of what they were.
+- In a call each press of a volume key makes a step you can hear: five levels at the earpiece, four on speakerphone,
+  none of them louder than before, and "Calls" is shown with the level. In a call the keys work even if the sound
+  server does not answer. Each press is noted in the system log.
+- Volume controls on the screen move the volume that is playing, not the speaker itself, so they stay where you put
+  them. With earphones they move the earphones as before.
+- The ringtone can be heard: the phone's own speaker stays at a fixed, higher level and the four volumes are all
+  that is under your fingers. The first time, ringtone & notifications and alarms are set to 70 % of what they were
+  (louder than before all the same); media and calls sound as before.
+- With earphones connected, a call also rings on the phone itself (needs a Phone service that asks for it).
+- The volume keys no longer crawl: quick presses and a held key each count, and the bar moves at once.
 
-### Keyboard (squeekboard-omamobile 1.43.1-44.101)
+### Lock screen, menus and update sheet (omamobile-omarchy 0.1.68-1.9)
 
-- No empty suggestion bar above the keys on the lock screen and in password prompts.
-- If the cursor jumps to another box while BackSpace is held, the deleting stops there. Rarely one letter still goes
-  before the keyboard hears of the jump.
-- A tap that lands a little above a top-row letter now types the letter. Before, it could start voice typing or
-  switch to the one-row keyboard.
+- The audio panel's volume slider on the phone's speaker moves the Media volume, so it stays where you put it.
 
-## Package versions since v1.5.3
+### Settings (omamobile-settings 0.2.0-77)
 
-- omacam 0.3.3-1.5 -> 0.3.3-1.6  (built by hand src=paranoidsp/omamobile@e7fefdb1:packages/omacam)
-- omamobile-shell 0.2.189-1.12 -> 0.2.189-1.16  (built by hand src=paranoidsp/omamobile@3e5f081a:packages/omamobile-shell)
-- squeekboard-omamobile 1.43.1-44 -> 1.43.1-44.101  (built by hand src=paranoidsp/omamobile-sm8150-repo@e6ac6ce:packages/squeekboard-omamobile)
+- Sliders follow the finger in single steps and the phone changes while you drag. The value is saved once, a second
+  after you let go, and a slider is no longer locked while it saves.
+
+### Phone shell (omamobile-shell 0.2.189-1.21)
+
+- While a call rings, a press of a volume key silences the ringtone and the vibration. The call goes on ringing.
+- The pull-down's volume slider stays where you put it: on the phone's speaker it moves the volume that is playing
+  (with omamobile-volume 0.1.7). With earphones it moves them as before.
+- The volume keys answer at once: quick presses and a held key each count (with omamobile-volume 0.1.4).
+- A swipe up on the small bar at the foot of the pull-down now closes it (it only took a tap).
+- In battery saver the text cursor stays solid: in the browser and many apps it redrew the screen several times a second for as long as a box was open.
+
+## Package versions since v1.5.4
+
+- omacam 0.3.3-1.6 -> 0.3.3-1.7  (built by hand src=paranoidsp/omamobile@392a20e9:packages/omacam)
+- omamobile-omarchy 0.1.68-1.8 -> 0.1.68-1.9  (built by hand src=paranoidsp/omamobile@50276543:packages/omamobile-omarchy)
+- omamobile-settings 0.2.0-75 -> 0.2.0-77  (built by hand src=paranoidsp/omamobile@9d06ebc6:packages/omamobile-settings)
+- omamobile-settings-app 0.2.0-75 -> 0.2.0-77  (built by hand src=paranoidsp/omamobile@9d06ebc6:packages/omamobile-settings)
+- omamobile-shell 0.2.189-1.16 -> 0.2.189-1.21  (built by hand src=paranoidsp/omamobile@5bbab3b4:packages/omamobile-shell)
+- omamobile-volume 0.1.2-1 -> 0.1.9-1  (built by hand src=paranoidsp/omamobile-sm8150-repo@420715b:packages/omamobile-volume)
+- omatel-agent 0.2.4-5 -> 0.2.4-8  (built by hand src=paranoidsp/omamobile@392a20e9:packages/omatel)
 
 ## Commits (packages without a changelog entry)
 
-### omacam 0.3.3-1.5 -> 0.3.3-1.6
+### omacam 0.3.3-1.6 -> 0.3.3-1.7
 
-- e7fefdb1 omacam 0.3.3-1.6: Night and HDR as bright as the preview in a dark place
+- b85cf07f omacam 0.3.3-1.7: read small, turned and dim QR codes
+
+### omatel-agent 0.2.4-5 -> 0.2.4-8
+
+- 392a20e9 omatel-agent 0.2.4-8: every ring has an end, a second call rings once, a volume key can silence
+- 287fcd26 omatel-agent 0.2.4-7: the ringtone loops until the call is taken, and rings on the phone's own speaker beside earphones
 
 ## Kernels
 
