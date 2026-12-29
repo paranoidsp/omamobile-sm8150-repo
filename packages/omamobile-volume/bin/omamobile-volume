@@ -325,7 +325,7 @@ def key(what, role_opt):
 # quieter than it says, and nothing on screen explains it (7T, 29 Dec: 35 %, a ringtone nobody heard).
 SPEAKER = os.environ.get("OMAMOBILE_SPEAKER_SINK", "alsa_output.platform-sound.HiFi__Speaker__sink")
 SPEAKER_LEVEL = 80
-RING_SHARE = 0.7          # ring and alarm, the first time: this share of what they were, out of the new, louder range
+ALARM_SHARE = 0.7         # alarms, the first time: this share of what they were, out of the new, louder range
 RINGTONE = os.environ.get("OMAMOBILE_RINGTONE", "/usr/share/sounds/freedesktop/stereo/phone-incoming-call.oga")
 PWPLAY = os.environ.get("OMAMOBILE_VOLUME_PWPLAY", "pw-play")
 PACTL = os.environ.get("OMAMOBILE_VOLUME_PACTL", "pactl")
@@ -354,10 +354,11 @@ def speaker_pin():
     first = not os.path.exists(stamp_path())
     if first and cur < SPEAKER_LEVEL:
         # Once: the levels under the speaker are scaled before it is raised, so nothing is ever louder in between.
-        # Media and calls sound as before. Ring (with notifications) and alarms get RING_SHARE of the new range.
+        # Media and calls sound as before. Ring (with notifications) keeps its number, so it gets the whole new range:
+        # at 70 % of it the ringtone was 13 dB under what the speaker can do and hardly heard (#140). Alarms get ALARM_SHARE.
         for role, nid in nodes.items():
             old = wp_get(nid)[0]
-            new = round(old * RING_SHARE) if role in ("ring", "alarm") else round(old * cur / SPEAKER_LEVEL)
+            new = old if role == "ring" else round(old * ALARM_SHARE) if role == "alarm" else round(old * cur / SPEAKER_LEVEL)
             if role == "alarm" and old:
                 new = max(new, ALARM_FLOOR)
             wp_set(nid, new)

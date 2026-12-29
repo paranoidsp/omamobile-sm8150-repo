@@ -220,9 +220,9 @@ for r in media ring alarm call; do "$vol" set $r 100 >/dev/null; done
 "$vol" speaker >/dev/null || fail "speaker: the pin runs"
 [[ $(level) == 80 ]] || fail "speaker held at 80 (got $(level))"
 [[ $("$vol" get media) == 44 && $("$vol" get call) == 44 ]] || fail "first time: media and calls as loud as before (media $("$vol" get media))"
-[[ $("$vol" get ring) == 70 && $("$vol" get alarm) == 70 ]] || fail "first time: ring and alarms at 70 (ring $("$vol" get ring))"
+[[ $("$vol" get ring) == 100 && $("$vol" get alarm) == 70 ]] || fail "first time: the ringtone keeps its number, alarms at 70 (ring $("$vol" get ring))"
 "$vol" set media 100 >/dev/null; wpctl set-volume "$(sid)" 0.40; "$vol" speaker >/dev/null
-[[ $(level) == 80 && $("$vol" get media) == 100 && $("$vol" get ring) == 70 ]] || fail "later: only the speaker is put back"
+[[ $(level) == 80 && $("$vol" get media) == 100 && $("$vol" get ring) == 100 ]] || fail "later: only the speaker is put back"
 wpctl set-volume "$(sid)" 1.0; "$vol" speaker >/dev/null; [[ $(level) == 100 ]] || fail "a level above is left alone"
 rc=0; OMAMOBILE_SPEAKER_SINK=none "$vol" speaker >/dev/null || rc=$?; [[ $rc == 3 ]] || fail "no speaker: exit 3"
 if command -v pactl >/dev/null && command -v pipewire-pulse >/dev/null; then

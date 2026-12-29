@@ -3,6 +3,11 @@
 What changes for someone using the phone, newest first. A version is what `pacman -Q` shows (without the
 final `-1`). Versions up to 0.1.0-N counted builds; from here features raise the middle number, fixes the last.
 
+## 0.1.9 (unreleased)
+
+- The ringtone keeps its level when the speaker is put at its fixed one, so a ring set to full is full. Alarms are
+  still set to 70 % of what they were.
+
 ## 0.1.8 (unreleased)
 
 - In a call each press of a volume key makes a step you can hear: five levels at the earpiece, four on speakerphone,
