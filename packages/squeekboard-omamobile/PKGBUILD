@@ -83,6 +83,8 @@
 #    older text in between (Chromium, now and then).
 #  - 0043: a lone "i" before Enter and a full stop becomes "I" in web fields too (Chromium reports late):
 #    by a BackSpace key and the letter; not while voice typing or a paste is announced.
+#  - 0044: a correction is sent only if the app answered within 100 ms (200 before): later, a tap on another box may
+#    be waiting in it, and the correction deleted that box's letters.
 #  - 45-squeekboard.toml: the Keyboard settings page entries (omamobile-settings
 #    settings.d + its generic gsettings backend, 0.2.0-9 or later).
 # Source tree with history: ~/locker/src/squeekboard on daresso (not pushed
@@ -92,7 +94,7 @@
 pkgname=squeekboard-omamobile
 _pkgname=squeekboard
 pkgver=1.43.1
-pkgrel=43
+pkgrel=44
 pkgdesc='On-screen keyboard for Wayland, with autocorrect and word suggestions (omamobile)'
 arch=(aarch64 x86_64)
 url='https://gitlab.gnome.org/World/Phosh/squeekboard'
@@ -148,6 +150,7 @@ source=("$_pkgname-v$pkgver.tar.gz::https://gitlab.gnome.org/World/Phosh/squeekb
         0041-held-sign-while-swiping.patch
         0042-slide-words-after-old-report.patch
         0043-lone-i-in-web-fields.patch
+        0044-correction-waits-100ms.patch
         osk-outside
         45-squeekboard.toml)
 sha256sums=('64c73636f6d8a6ffe9f1094c4084b184db3f60ac4e02bf8bff860060308c61ab'
@@ -194,6 +197,7 @@ sha256sums=('64c73636f6d8a6ffe9f1094c4084b184db3f60ac4e02bf8bff860060308c61ab'
             '360b3e0889a4a56efd2ac3c7aef219e54451eef133e1337ae076b946a683301d'
             'a418ace4bf5c8ec913a8ae4bb248d170035ff539b87690e2f2a762a5b7e073cb'
             'b5ce299e7505b78a85c3c2e573e0be29f4ab698c8f31f281cfaf8f3b3eb167d0'
+            '618ec808cc3ec4dd8d80581da0b2597762eea7c82fc5e0a3d9241fe5ee66276f'
             '0875e63d14647daf1013db0e1acecfe4b41cd9f8ba62102145270c5b61e8d404'
             '849fa028197dc724d99ca03e913624642f0673694c2f7975c55c089e020db875')
 

@@ -1,5 +1,10 @@
 # Changelog: squeekboard-omamobile
 
+## 1.43.1-44
+
+- When a page hangs for a moment after Space and you tap another box, the correction no longer lands there (it could
+  delete that box's letters). The price: on a page slower than a tenth of a second, the word stays as typed.
+
 ## 1.43.1-43
 
 - A small "i" before Enter or before a full stop now becomes "I" in web pages and web apps too.
