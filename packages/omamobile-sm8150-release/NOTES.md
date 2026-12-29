@@ -1,52 +1,72 @@
-# v1.5.2
+# v1.5.3
 
-Status: released. Created 2026-12-29T08:58:49+05:30.
+Status: released. Created 2026-12-29T10:58:56+05:30.
 Reference: op7: pacman -Q over ssh.
 
 ## What changed
 
-Find my phone shows one Stop and rings until it is pressed, the file indexer is off, and two Wi-Fi and home screen fixes.
+Files opens faster, a keyboard fix, and the phone now keeps its own record of restarts.
 Tried on one OnePlus 7 (no SIM card). The OnePlus 7T has not had this set.
-
-### Fixed
-
-- While Find my phone rings, the lock screen shows one button, Stop. Before, it looked like an alarm, with Dismiss and "Snooze 5 min".
-- Find my phone rings until Stop is pressed (a day at most) and the phone stays awake meanwhile; a volume key no longer ends it.
-- A router that turned the phone away from 2.4 GHz at first is asked again after a few seconds, when the 5 GHz link is weak.
-- Each profile keeps its own home screen across switches.
 
 ### Better
 
-- The file indexer is off: it used battery and storage for a search that Files does without it, and a damaged index left a failed service behind.
+- Files opens about a second faster from cold (about 3 s on a OnePlus 7): what it loaded last time is read ahead as it starts. Chromium is not faster. Nothing is read ahead in battery saver.
+
+### Fixed
+
+- Keyboard: when a page hangs for a moment after Space and you tap another box, the correction no longer lands there or deletes that box's letters. On a page slower than a tenth of a second, the word now stays as typed.
+- The pull-down no longer shows a charger wattage on these phones: it was far too low. The battery's own watts stay.
+
+### Behind the scenes
+
+- The phone records who ordered a restart (you, a guard, the updater, our tools), so that only restarts nobody asked for count against a release. Restarting from the menu and from a Restart button was tried; the guards' entries were not.
+- The system log is limited by its size, up to 2 GB, not by a number of files.
+- Prepared for a newer kernel; nothing changes on the present one.
 
 ### Known faults
 
-- The known faults of v1.5.0 still hold.
+- A power off by holding the power key can't be recorded: it counts as an unexplained restart.
+- If the sound processor crashes while no sound is playing, the phone can restart. Fixed only in the newer kernel.
+- Keyboard: on a slow page a small "i" can stay small after a swipe.
+- The faults listed for v1.5.0 still hold.
 
-### Both phones (omamobile-device-sm8150-oneplus 0.13.3)
+### OnePlus 7 (omamobile-device-guacamoleb 0.3.2)
 
-- The file indexer is off: it used battery and storage for a search that Files does without it, and a damaged index left a failed service behind.
-- Some Wi-Fi routers turn a phone away from 2.4 GHz at first. On a weak 5 GHz link the phone now asks again after a few seconds, instead of staying there for up to half an hour.
+- A restart because of a missing sound card is noted in the phone's record of restarts.
 
-### Phone health and user settings sync (omamobile-fleet-agent 0.4.10)
+### Both phones (omamobile-device-sm8150-oneplus 0.13.8)
 
-- Find my phone rings until Stop is pressed (a day at most), and the phone stays awake while it rings. Before, it stopped by itself after 30 seconds.
-- Each settings profile keeps its own home screen: pinned apps and pages are put away when a profile is left and come back with it.
+- A restart you ask for is now really noted: the note was written after the place it belongs in had been closed.
+- A restart or power off you ask for from the menu is noted in the phone's record of restarts.
+- The phone keeps its own record of restarts it ordered itself, and the system log keeps by size, so that a day with many restarts no longer pushes out older history.
+- Ready for kernel 7.3: the graphics chip goes to sleep as early there as on kernel 7.0. Nothing changes on 7.0.
 
-### Lock screen, menus and update sheet (omamobile-omarchy 0.1.68-1.7)
+### Updates (omamobile-sm8150-update 0.7.8)
 
-- While Find my phone rings, the lock screen shows one button, Stop. Before, it looked like an alarm, with Dismiss and "Snooze 5 min".
+- Each restart it orders is noted in the phone's record of restarts.
 
-### Phone shell (omamobile-shell 0.2.189-1.10)
+### Lock screen, menus and update sheet (omamobile-omarchy 0.1.68-1.8)
 
-- Find my phone: a volume key no longer ends the ringing. It rings until Stop is pressed.
+- A restart or power off from the phone's menu or a Restart button is noted as asked for by you, so that only restarts nobody asked for count as faults.
 
-## Package versions since v1.5.1
+### Phone shell (omamobile-shell 0.2.189-1.12)
 
-- omamobile-device-sm8150-oneplus 0.13.1-1 -> 0.13.3-1  (built by hand src=paranoidsp/omamobile@f6c122d7:packages/omamobile-device-sm8150-oneplus)
-- omamobile-fleet-agent 0.4.8-1 -> 0.4.10-1  (built by hand src=paranoidsp/omamobile-fleet-agent@ac207af:.)
-- omamobile-omarchy 0.1.68-1.6 -> 0.1.68-1.7  (built by hand src=paranoidsp/omamobile@f6c122d7:packages/omamobile-omarchy)
-- omamobile-shell 0.2.189-1.9 -> 0.2.189-1.10  (built by hand src=paranoidsp/omamobile@f6c122d7:packages/omamobile-shell)
+- The OnePlus 7 and 7T no longer show a charger wattage in the pull-down: their charger's reading is not a current and was far too low. The battery's own watts stay.
+- Apps open sooner from cold: what an app loaded last time is read ahead as it starts. On a OnePlus 7 from cold, Files opened in 3.1 s instead of 4.0 s. The lists stay on the phone and name program files only; nothing is read ahead in battery saver.
+
+### Keyboard (squeekboard-omamobile 1.43.1-44)
+
+- When a page hangs for a moment after Space and you tap another box, the correction no longer lands there (it could
+  delete that box's letters). The price: on a page slower than a tenth of a second, the word stays as typed.
+
+## Package versions since v1.5.2
+
+- omamobile-device-guacamoleb 0.3.1-1 -> 0.3.2-1  (built by hand src=paranoidsp/omamobile@e9cbe5aa:packages/omamobile-device-guacamoleb)
+- omamobile-device-sm8150-oneplus 0.13.3-1 -> 0.13.8-1  (built by hand src=paranoidsp/omamobile@86d017f9:packages/omamobile-device-sm8150-oneplus)
+- omamobile-omarchy 0.1.68-1.7 -> 0.1.68-1.8  (built by hand src=paranoidsp/omamobile@e9cbe5aa:packages/omamobile-omarchy)
+- omamobile-shell 0.2.189-1.10 -> 0.2.189-1.12  (built by hand src=paranoidsp/omamobile@e9cbe5aa:packages/omamobile-shell)
+- omamobile-sm8150-update 0.7.7-1 -> 0.7.8-1  (built by hand src=paranoidsp/omamobile-sm8150-repo@cfadbf0:packages/omamobile-sm8150-updat)
+- squeekboard-omamobile 1.43.1-43 -> 1.43.1-44  (built by hand src=paranoidsp/omamobile-sm8150-repo@cfadbf0:packages/squeekboard-omamobile)
 
 ## Kernels
 
