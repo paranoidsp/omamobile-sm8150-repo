@@ -34,7 +34,7 @@ case \$1 in
   -Qqo) [[ -f $T/owned ]] ;;
   -Sl) cat $T/sync 2>/dev/null ;;
   -S) exit \$(cat $T/pacman-S-rc 2>/dev/null || echo 0) ;;
-  -U|-Syu) [[ -f $T/pacman-changes ]] && cp $T/pacman-changes $T/installed; exit \$(cat $T/pacman-rc 2>/dev/null || echo 0) ;;
+  -U|-Syu) [[ -f $T/pacman-changes ]] && cp $T/pacman-changes $T/installed; [[ -f $T/pacman-kernel ]] && cp $T/pacman-kernel $T/boot_b; exit \$(cat $T/pacman-rc 2>/dev/null || echo 0) ;;
 esac
 EOF
   cat > "$T/bin/btrfs" <<EOF
@@ -94,6 +94,7 @@ check "run: pacman hook snapshot off" "grep -q '^pacman -U .*OMAMOBILE_SNAPSHOT=
 check "run: boot_b copied" "cmp -s $T/boot_b $S/update-*/boot_b.img"
 check "run: rebooted" "grep -q REBOOT $T/calls"
 check "run: the restart is in the phone's record, as asked for" "grep -q '^update ' $T/notes"
+check "run: the same kernel: nothing said about a dark screen" "! grep -q 'stays dark' $T/calls"
 check "run: pending-reboot" "[[ \$(st) == pending-reboot ]]"
 : > "$T/calls"
 out=$("$tool" verify 2>&1); rc=$?
@@ -158,6 +159,14 @@ teardown
 setup
 echo "a 2" > "$T/pacman-changes"; "$tool" run --syu >/dev/null 2>&1; echo starting > "$T/sysstate"
 "$tool" verify >/dev/null 2>&1; check "boot never finishes: rolled back" "grep -q 'FAIL boot: system state starting' $S/update-*/health"
+teardown
+
+# 3a: a new kernel: what to do if the screen stays dark is said before the restart (#185)
+setup; echo "a 2" > "$T/pacman-changes"; head -c 65536 /dev/urandom > "$T/pacman-kernel"; "$tool" run --syu >/dev/null 2>&1
+check "new kernel: says what to do if the screen stays dark, then restarts" "grep -A99 '^wall .*stays dark.*Volume Up' $T/calls | grep -q REBOOT" "$(cat "$T/calls")"
+teardown
+setup; echo "a 2" > "$T/pacman-changes"; head -c 65536 /dev/urandom > "$T/pacman-kernel"; "$tool" run --syu --next-boot >/dev/null 2>&1
+check "new kernel, restart later: said too" "grep -q '^wall .*stays dark' $T/calls && ! grep -q REBOOT $T/calls" "$(cat "$T/calls")"
 teardown
 
 # 4: boot_b changed by the update is restored on rollback; unchanged is not rewritten

@@ -468,8 +468,19 @@ finish_update() {
     log "the update failed (rc $rc) after changing packages: the next boot rolls it back"; return 1
   fi
   setp state pending-reboot
+  kernel_note
   return 10
 }
+
+# A new kernel in boot_b that doesn't start leaves a dark phone and no way to say anything afterwards: say it now, and
+# leave time to read it when the restart follows at once (#185).
+kernel_note() {
+  local want; want=$(getp boot_b_sha)
+  [[ -n $want && -f $D/boot_b.img && $(boot_b_sha "$D/boot_b.img") != "$want" ]] || return 0
+  TITLE="New kernel at the next restart" loud "If the screen then stays dark for 3 minutes, hold Power and Volume Up for 15 seconds. Still dark: don't wipe anything, a computer has to put the old kernel back."
+  NEW_KERNEL=1
+}
+read_first() { [[ -z ${NEW_KERNEL:-} ]] || sleep $((30 * WAIT / 100)); }
 
 cmd_run() {
   local mode=syu dir='' reboot=1 force=0 now=1 ign=()
@@ -503,7 +514,7 @@ cmd_run() {
   fi
   finish_update "$rc" "$now"; local r=$?
   ((r == 10)) || return "$r"
-  if ((reboot)); then log "$ID installed; rebooting into the health check"; restart_note update "into the check of an update"; $REBOOT
+  if ((reboot)); then log "$ID installed; rebooting into the health check"; read_first; restart_note update "into the check of an update"; $REBOOT
   else log "$ID installed; the health check runs at the next boot"; fi
 }
 
@@ -531,7 +542,7 @@ cmd_commit() {
   ID=$(getp id); D=$STATE/$ID
   finish_update "$rc" 0; local r=$?
   if ((r == 10)); then
-    if ((reboot)); then log "$ID installed; rebooting into the health check"; restart_note update "into the check of an update"; $REBOOT
+    if ((reboot)); then log "$ID installed; rebooting into the health check"; read_first; restart_note update "into the check of an update"; $REBOOT
     else log "$ID installed; restart the phone: it checks itself and keeps the update or rolls it back"; fi
     return 0
   fi
