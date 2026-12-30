@@ -43,11 +43,12 @@ ROLES = {"media": "Media", "call": "Calls", "ring": "Ringtone & notifications", 
 ALIASES = {"calls": "call", "ringtone": "ring", "notifications": "ring", "alarms": "alarm", "music": "media"}
 ALARM_FLOOR = int(os.environ.get("OMAMOBILE_VOLUME_ALARM_FLOOR", "10"))
 STEP = 5
-# A call's volume keys move the telephony helper's own steps, two at a time (about 2 dB a press), inside the steps that
-# differ on that route (hotdogb's op7t-call-audio: earpiece 0..2 are one level, speaker 6..10 are one). 5 % of the Calls
-# sink was half a helper step: the first press down changed nothing and each press was about 1 dB.
+# A call's volume keys move the telephony helper's own steps, two at a time (4 dB a press from hotdogb 0.2.13 on), and stop
+# at the quietest one that is still understood. A headset has a volume of its own, 0..15 (the hands-free profile's AT+VGS):
+# the call's sound goes past PipeWire, but PipeWire passes its sink's volume on to the headset. 0 would be silence.
 CALL_STRIDE = 2
-CALL_USEFUL = {"earpiece": (2, 10), "speaker": (0, 6)}
+CALL_USEFUL = {"earpiece": (2, 10), "speaker": (2, 10), "bluetooth": (1, 15)}
+HEADSET_STEPS = 15
 HELPER_FAIL = 4   # exit code: the telephony helper refused the in-call gain; nothing was changed
 WPCTL = os.environ.get("OMAMOBILE_VOLUME_WPCTL", "wpctl")
 PWDUMP = os.environ.get("OMAMOBILE_VOLUME_PWDUMP", "pw-dump")
@@ -124,6 +125,27 @@ def call_helper(*args):
         return None
 
 
+def headset_call(c, objs):
+    """The helper's answer c with the headset's own volume in it while a cellular call is on a headset: its node in
+    PipeWire, step of 15. None if c isn't such a call or the headset shows no volume."""
+    if not c or not c.get("in_call") or c.get("route") != "bluetooth":
+        return None
+    for o in objs:
+        info = o.get("info") or {}
+        pr = info.get("props") or {}
+        if pr.get("media.class") != "Audio/Sink" or pr.get("device.api") != "bluez5" or "headset" not in str(pr.get("api.bluez5.profile", "")):
+            continue
+        for p in (info.get("params") or {}).get("Props") or []:
+            if p.get("channelVolumes"):
+                step = min(HEADSET_STEPS, round(HEADSET_STEPS * max(p["channelVolumes"]) ** (1 / 3)))
+                return dict(c, step=step, steps=HEADSET_STEPS, node=o["id"])
+    return None
+
+
+def on_phone(c):
+    return bool(c and c.get("steps") and c.get("step") is not None and c.get("route") != "bluetooth")
+
+
 def wp_get(target):
     rc, out, err = run([WPCTL, "get-volume", str(target)])
     if rc != 0:
@@ -173,8 +195,9 @@ def level_of(role, nodes):
     d = {"role": role, "label": ROLES[role], "level": lv, "muted": muted, "available": True}
     if role == "call":
         c = call_helper("get")
+        c = headset_call(c, graph() if c and c.get("route") == "bluetooth" else ()) or c
         if c and c.get("steps"):
-            if c.get("in_call") and c.get("step") is not None and c.get("route") != "bluetooth":
+            if c.get("in_call") and (on_phone(c) or c.get("node")):
                 d["level"] = round(c["step"] * 100 / c["steps"])     # what is heard; the sink only follows it
             d.update(step=c.get("step"), steps=c.get("steps"), route=c.get("route"), in_call=bool(c.get("in_call")),
                      applies=bool(c.get("applies", True)))
@@ -194,7 +217,10 @@ def set_level(role, pct, nodes):
     wp_set(nodes[role], pct)
     if role == "call":
         c = call_helper("get")
-        if c and c.get("steps"):
+        h = headset_call(c, graph() if c and c.get("route") == "bluetooth" else ())
+        if h:
+            call_set(round(pct / 100 * h["steps"]), h)
+        elif c and c.get("steps"):
             steps = int(c["steps"])
             if call_helper("set", str(round(pct / 100 * steps))) is None:
                 # review F2: the in-call gain did not change, so the Calls sink goes back too and the key press must not
@@ -223,9 +249,16 @@ def take(queue):
 
 
 def cellular_call():
-    """The helper's answer while a cellular call is up on the phone itself, else None. Needs no PipeWire."""
+    """The helper's answer while a cellular call is up, else None. On the phone itself it needs no PipeWire."""
     c = call_helper("get")
-    return c if c and c.get("in_call") and c.get("steps") and c.get("step") is not None and c.get("route") != "bluetooth" else None
+    if not c or not c.get("in_call"):
+        return None
+    if c.get("route") == "bluetooth":
+        try:
+            return headset_call(c, graph())
+        except Fail:
+            return None
+    return c if on_phone(c) else None
 
 
 def call_step(c, step, presses):
@@ -240,8 +273,10 @@ def call_shows(c, step):
             "available": True, "step": step, "steps": c["steps"], "route": c.get("route"), "in_call": True}
 
 
-def call_set(step):
-    if call_helper("set", str(step)) is None:
+def call_set(step, c=None):
+    if c and c.get("node"):
+        wp_set(c["node"], step * 100 / c["steps"])
+    elif call_helper("set", str(step)) is None:
         raise Fail("the in-call gain was not changed (omamobile-call-volume set needs sudo -n)", HELPER_FAIL)
 
 
@@ -267,7 +302,7 @@ def call_keys(queue, c):
             # one line in the journal: in a call there is nothing else that tells whether a key arrived
             syslog.syslog("omamobile-volume: %+d in a call, step %d" % (presses, step))
             print(json.dumps(call_shows(c, step)), flush=True)
-            call_set(step)
+            call_set(step, c)
             last, changed = time.monotonic(), True
         elif time.monotonic() - last > LINGER:
             break
@@ -499,7 +534,7 @@ class Serve:
         self.hushed = False
         self.mine = {}                      # role -> [level, time it was set or None]
         self.jobs, self.wake = {}, threading.Condition()
-        self.lock = None
+        self.lock = self.headset = None
         threading.Thread(target=self.work, daemon=True).start()
 
     # ---- what is
@@ -518,6 +553,12 @@ class Serve:
                     self.vols[role] = round(max(p["channelVolumes"]) ** (1 / 3) * 100)
                     self.mutes[role] = bool(p.get("mute"))
         self.serving(set(self.nodes) == set(ROLES))
+        headset = headset_call({"in_call": True, "route": "bluetooth"}, self.objs.values())
+        headset = headset and headset["node"]
+        if headset != self.headset:     # the call moves to or from it within the next seconds: which one do the keys change?
+            self.headset = headset
+            for ms in (500, 1500, 4000, 9000):
+                self.glib.timeout_add(ms, lambda: (self.look_again(), False)[1])
         self.say()
 
     def serving(self, on):
@@ -559,7 +600,9 @@ class Serve:
         """In a call on the phone itself its level is the helper's step; the Calls sink only follows it. On 29 Dec the
         box drew first the one, then the other: a press down went from 10 % up to 60."""
         c = self.step
-        return c if c and (self.live or c.get("in_call")) and c.get("steps") and c.get("step") is not None and c.get("route") != "bluetooth" else None
+        if not c or not (self.live or c.get("in_call")):
+            return None
+        return c if on_phone(c) else headset_call(c, self.objs.values())
 
     def level(self, role):
         if role in self.mine:
@@ -725,7 +768,7 @@ class Serve:
                 else:
                     c = self.cellular() if role == "call" else None
                     if c:
-                        call_set(round(value * c["steps"] / 100))
+                        call_set(round(value * c["steps"] / 100), c)
                         calls_sink_follows(value, self.nodes)
                     else:
                         set_level(role, value, self.nodes)
@@ -737,7 +780,7 @@ class Serve:
     def done(self, role, value, ok):
         if role in self.mine and self.mine[role][0] == value:
             if ok:
-                if role == "call" and self.cellular():
+                if role == "call" and on_phone(self.cellular()):
                     self.step = dict(self.step, step=round(value * self.step["steps"] / 100))
                 self.mine[role][1] = time.monotonic()
                 self.glib.timeout_add(700, self.settle, role)
@@ -894,7 +937,7 @@ def main(argv):
     if c:
         step = call_step(c, c["step"], 1 if cmd == "up" else -1)
         syslog.syslog("omamobile-volume: %s in a call, step %d" % (cmd, step))
-        call_set(step)
+        call_set(step, c)
         d = call_shows(c, step)
         calls_sink_follows(d["level"])
         say(d, as_json)

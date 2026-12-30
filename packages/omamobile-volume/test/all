@@ -11,6 +11,8 @@ vol=$here/bin/omamobile-volume
 
 python3 -c 'import sys; compile(open(sys.argv[1]).read(), sys.argv[1], "exec")' "$vol" || fail "omamobile-volume compiles"
 pass "omamobile-volume compiles"
+python3 "$here/test/headset.py" || fail "a call on a headset"
+pass "a call on a headset: its own volume"
 
 grep -q 'omamobile-call-volume set' "$here/sudoers.d/omamobile-volume" || fail "sudoers rule for the call-volume helper"
 ! command -v visudo >/dev/null || visudo -cf "$here/sudoers.d/omamobile-volume" >/dev/null || fail "sudoers rule parses"
