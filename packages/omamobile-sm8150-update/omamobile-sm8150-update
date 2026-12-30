@@ -477,7 +477,7 @@ finish_update() {
 kernel_note() {
   local want; want=$(getp boot_b_sha)
   [[ -n $want && -f $D/boot_b.img && $(boot_b_sha "$D/boot_b.img") != "$want" ]] || return 0
-  TITLE="New kernel at the next restart" loud "If the screen then stays dark for 3 minutes, hold Power and Volume Up for 15 seconds. Still dark: don't wipe anything, a computer has to put the old kernel back."
+  TITLE="New kernel at the next restart" loud "If it stays dark 3 min: hold Power and Volume Up 15 s. Still dark: don't wipe, get a computer."
   NEW_KERNEL=1
 }
 read_first() { [[ -z ${NEW_KERNEL:-} ]] || sleep $((30 * WAIT / 100)); }
