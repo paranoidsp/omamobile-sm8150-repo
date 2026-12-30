@@ -35,6 +35,13 @@
 #        pkexec): / goes back to the newest snapshot taken before the root in use (after one boot-previous,
 #        the next one goes a step further back), boot_b too when that snapshot is an update's and its
 #        boot_b copy differs, then reboot. A pending update is rolled back the usual way instead.
+#   omamobile-sm8150-update kernel-previous [--dry-run] [--undo]
+#        the kernel before this one back into boot_b: for a new kernel that starts but misbehaves. Only the kernel goes back,
+#        / stays (its package too: an update leaves boot_b alone unless AUTO_WRITE=yes). Checks that the saved image is
+#        whole, for this phone, has its modules here and the PIN screen on an encrypted phone; then
+#        omamobile-sm8150-boot-update writes it, in a system job of its own, so a lost ssh connection can't cut it. Never restarts.
+#        --dry-run: every check, every reason it would refuse (exit 1), nothing written. --undo: the installed kernel package's
+#        image again.
 #
 # State: /.snapshots/omamobile-update (the @snapshots subvolume, so a rollback of / keeps it).
 # Gate, each part against the baseline taken just before the update: the boot finishes
@@ -763,6 +770,104 @@ cmd_boot_previous() {
   if ((reboot)); then restart_note boot-previous "going back was asked for"; $REBOOT; else log "not rebooting (--no-reboot)"; fi
 }
 
+# --- kernel-previous (#186) ---
+BOOTDIR=$(dirname "$WRITING")
+BOOTUPDATE=${OMAMOBILE_UPDATE_BOOTUPDATE:-/usr/bin/omamobile-sm8150-boot-update}
+KSHARE=${OMAMOBILE_UPDATE_KSHARE:-/usr/share/omamobile/sm8150}
+MODDIR=${OMAMOBILE_UPDATE_MODULES:-/usr/lib/modules}
+COMPAT=${OMAMOBILE_UPDATE_COMPAT:-/proc/device-tree/compatible}
+CMDLINE=${OMAMOBILE_UPDATE_CMDLINE:-/proc/cmdline}
+# the write outlives the ssh session (or terminal) that asked for it
+KJOB=${OMAMOBILE_UPDATE_KJOB-systemd-run --quiet --wait --collect --unit=omamobile-kernel-previous --property=StandardOutput=append:$BOOTDIR/kernel-previous.log --property=StandardError=append:$BOOTDIR/kernel-previous.log}
+
+# modules_missing REL: why the modules of REL are not all here; nothing when they are
+modules_missing() {
+  local d=$MODDIR/$1 n
+  [[ -s $d/modules.dep ]] || { echo "its modules are not in $MODDIR"; return; }
+  n=$(sed -n 's/:.*//p' "$d/modules.dep" | while IFS= read -r f; do [[ -s $d/$f ]] || echo "$f"; done | wc -l)
+  ((n == 0)) || echo "$n of its modules are missing in $d"
+}
+
+cmd_kernel_previous() {
+  local dry=0 undo=0 bad=0
+  while (($#)); do
+    case $1 in --dry-run) dry=1 ;; --undo) undo=1 ;; *) die "kernel-previous: unknown option $1" ;; esac; shift
+  done
+  [[ $(id -u) == 0 || -n ${OMAMOBILE_UPDATE_TEST:-} ]] || die "run as root"
+  no() { echo "NO   $*"; bad=1; }
+  yes() { echo "ok   $*"; }
+  local compat code='' d img want='' have info rel='' why now
+  compat=$(tr '\0' '\n' 2>/dev/null < "$COMPAT" | head -n1)
+  for d in "$KSHARE"/*/; do
+    [[ -n $compat && -f ${d}compatible && $(head -n1 "${d}compatible") == "$compat" ]] && code=$(basename "$d")
+  done
+  [[ -x $BOOTUPDATE && -n $code ]] || die "no kernel package for this phone (${compat:-unknown}): nothing here can write boot_b"
+  if ((undo)); then img=$KSHARE/$code/boot.img; else img=$BOOTDIR/boot_b.prev; fi
+
+  # where it goes
+  if [[ ! -e $BOOT_B || ( -z ${OMAMOBILE_UPDATE_TEST:-} && ! -b $(readlink -f -- "$BOOT_B") ) ]]; then no "boot_b: $BOOT_B is missing"
+  else
+    now=$("$IMGINFO" "$BOOT_B" 2>/dev/null | sed -n 's/^release=//p')
+    yes "boot_b now: ${now:-not a whole image}, sha256 $(sha256sum < "$BOOT_B" | cut -c1-16); running: $(uname -r)"
+  fi
+  grep -qw -- 'androidboot.slot_suffix=_b' "$CMDLINE" || no "the phone didn't start from slot b"
+  [[ ! -e $WRITING ]] || echo "note an earlier write of boot_b was not finished: this one repairs it"
+
+  # what would be written
+  if [[ ! -f $img || ! -f $img.sha256 ]]; then no "image: no $img with its sha256: no earlier kernel was kept"
+  else
+    want=$(cut -d' ' -f1 "$img.sha256"); have=$(sha256sum < "$img" | cut -d' ' -f1)
+    if [[ $want == "$have" ]]; then yes "image: $img, sha256 ${have:0:16}, as recorded"
+    else no "image: $img is damaged: sha256 ${have:0:16}, recorded ${want:0:16}"; fi
+    if info=$("$IMGINFO" "$img" 2>/dev/null); then
+      rel=$(sed -n 's/^release=//p' <<<"$info"); d=$(sed -n 's/^compatible=//p' <<<"$info" | head -n1)
+      if [[ $d == "$compat" ]]; then yes "phone: $d"; else no "phone: the image is for $d, this is $compat"; fi
+      why=$(modules_missing "$rel")
+      if [[ -z $why ]]; then yes "modules: $rel, all here"; else no "modules: $rel: $why (no Wi-Fi, modem or sound with it)"; fi
+    else no "image: can't tell which kernel and phone it is for"; fi
+    if encrypted; then
+      if "$IMGINFO" --unlock "$img" >/dev/null 2>&1; then yes "encrypted phone: the image has the PIN screen"
+      else no "encrypted phone, and the image has no PIN screen: it would not start"; fi
+    fi
+    [[ ! -e $BOOT_B ]] || (( $(stat -c %s "$img") <= $(if [[ -b $BOOT_B ]]; then blockdev --getsize64 "$BOOT_B"; else stat -c %s "$BOOT_B"; fi) )) \
+      || no "image: larger than boot_b"
+  fi
+
+  # what else is going on
+  if [[ -f $STATE/pending && $(getp state) =~ ^(upgrading|failed-changed|boot-b-failed|rolled-back)$ ]]; then
+    no "update $(getp id) is unfinished ($(getp state)): boot-previous --yes puts back the system and the kernel together"
+  fi
+  ! pgrep -x pacman >/dev/null 2>&1 || no "pacman is running"
+  if [[ -e $BOOTDIR/lock ]] && ! flock -n "$BOOTDIR/lock" true; then no "boot_b is being written right now"; fi
+  ! grep -qs '^AUTO_WRITE=yes' "${OMAMOBILE_UPDATE_BOOTCONF:-/etc/omamobile/boot-update.conf}" \
+    || echo "note AUTO_WRITE=yes: the next kernel package writes boot_b again"
+
+  if ((bad)); then log "kernel-previous: refused, nothing written"; return 1; fi
+  if ((undo)); then set -- write --force; else set -- rollback --force; fi
+  if ((dry)); then
+    echo "would run: ${BOOTUPDATE##*/} $*  (saves boot_b, writes $rel by label, reads it back; no restart)"; return 0
+  fi
+  local out rc=0 size log=$BOOTDIR/kernel-previous.log
+  hist "kernel-previous start ${now:-unknown} -> $rel"
+  rm -f -- "$log"
+  # shellcheck disable=SC2086   # a command with its options
+  out=$($KJOB "$BOOTUPDATE" "$@" 2>&1) || rc=$?
+  { cat "$log" 2>/dev/null; [[ -z $out ]] || echo "$out"; } || true
+  # its word is not enough: read boot_b once more. The package's image gets this phone's Bluetooth address on its way
+  # (--undo), so there the staged copy counts
+  if ((undo)); then img=/boot/omamobile/boot-$code.img; img=${OMAMOBILE_UPDATE_STAGED:-$img}; want=$(cut -d' ' -f1 "$img.sha256" 2>/dev/null); fi
+  size=$(stat -c %s "$img" 2>/dev/null || echo 0)
+  if ((rc == 0)) && [[ ! -e $WRITING && -n $want && $(head -c "$size" "$BOOT_B" | sha256sum | cut -d' ' -f1) == "$want" ]]; then
+    hist "kernel-previous written $rel"
+    log "boot_b holds $rel (sha256 ${want:0:16}), read back. Restart the phone to use it: sudo systemctl reboot"
+    return 0
+  fi
+  hist "kernel-previous FAILED $rel (rc $rc)"
+  if [[ -e $WRITING ]]; then loud "boot_b could not be written and could not be put back. DO NOT RESTART THE PHONE: it may not start. Try again: sudo omamobile-sm8150-update kernel-previous; or write boot_b from the computer."
+  else TITLE="The older kernel was not written" loud "boot_b was not changed to $rel; it holds what it held before."; fi
+  return 1
+}
+
 cmd_status() {
   if [[ ${1:-} == --json ]]; then # flat: the pending keys (pending_*), the last history line, for fleet tools
     local k v sep='' last
@@ -796,5 +901,6 @@ case ${1:-} in
   previous) shift; cmd_previous "$@" ;;
   usable) shift; cmd_usable "$@" ;;
   boot-previous) shift; cmd_boot_previous "$@" ;;
+  kernel-previous) shift; cmd_kernel_previous "$@" ;;
   *) sed -n '3,/^set -uo/p' "$0" | sed '$d'; exit 2 ;;
 esac
