@@ -1,5 +1,9 @@
 # Changelog: squeekboard-omamobile
 
+## 1.43.1-44.102
+
+- The ?123 keys have Esc at the top left, where the letters have Mic (to leave a full screen, close a menu).
+
 ## 1.43.1-44.101
 
 - No empty suggestion bar above the keys on the lock screen and in password prompts.

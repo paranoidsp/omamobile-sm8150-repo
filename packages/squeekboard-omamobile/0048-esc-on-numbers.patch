@@ -1,0 +1,302 @@
+From cc2af23e135b1226ed558897fc369e3bf61a6e39 Mon Sep 17 00:00:00 2001
+From: karvi <karthik@wisefowl.org>
+Date: Wed, 30 Dec 2026 05:33:25 +0530
+Subject: [PATCH] keyboard: Esc on ?123, where the letters have Mic
+
+A phone has no Esc key and only the terminal's keyboard had one. Password fields and terminals keep Mic there.
+---
+ data/keyboards/email/us.yaml         |  7 ++++++-
+ data/keyboards/email/us_wide.yaml    |  7 ++++++-
+ data/keyboards/terminal/us.yaml      |  5 +++++
+ data/keyboards/terminal/us_wide.yaml |  5 +++++
+ data/keyboards/url/us.yaml           |  7 ++++++-
+ data/keyboards/url/us_wide.yaml      |  7 ++++++-
+ data/keyboards/us.yaml               |  7 ++++++-
+ data/keyboards/us_wide.yaml          |  7 ++++++-
+ src/data/loading.rs                  | 13 +++++++++----
+ src/data/parsing.rs                  | 19 +++++++++++++++++++
+ tools/gen-fields.py                  |  1 +
+ 11 files changed, 75 insertions(+), 10 deletions(-)
+
+diff --git a/data/keyboards/email/us.yaml b/data/keyboards/email/us.yaml
+index d54ff3b..6a38276 100644
+--- a/data/keyboards/email/us.yaml
++++ b/data/keyboards/email/us.yaml
+@@ -33,7 +33,7 @@ views:
+         - "show_upper Z X C V B N M BackSpace"
+         - "show_numbers comma-at space-letters . Return-letters"
+     numbers:
+-        - "Mic show_compact Paste Emoji Hide"
++        - "Esc-numbers show_compact Paste Emoji Hide"
+         - "1 2 3 4 5 6 7 8 9 0"
+         - "@ # $ _ & - + ( ) /"
+         - "show_symbols * \" ' : ; ! ? BackSpace"
+@@ -93,6 +93,11 @@ buttons:
+         icon: "key-enter"
+         keysym: "Return"
+     # The action row (hypr/phone.lua binds the keysyms)
++    # ?123 has Esc where the letters have Mic: a phone has no other (parsing.rs keeps Mic for a password)
++    Esc-numbers:
++        outline: "mic"
++        keysym: "Escape"
++        label: "Esc"
+     Mic:
+         outline: "mic"
+         keysym: "XF86Dictate"
+diff --git a/data/keyboards/email/us_wide.yaml b/data/keyboards/email/us_wide.yaml
+index a218266..5cd1d41 100644
+--- a/data/keyboards/email/us_wide.yaml
++++ b/data/keyboards/email/us_wide.yaml
+@@ -33,7 +33,7 @@ views:
+         - "show_upper Z X C V B N M BackSpace"
+         - "show_numbers comma-at space-letters . Return-letters"
+     numbers:
+-        - "Mic show_compact Paste Emoji Hide"
++        - "Esc-numbers show_compact Paste Emoji Hide"
+         - "1 2 3 4 5 6 7 8 9 0"
+         - "@ # $ _ & - + ( ) /"
+         - "show_symbols * \" ' : ; ! ? BackSpace"
+@@ -93,6 +93,11 @@ buttons:
+         icon: "key-enter"
+         keysym: "Return"
+     # The action row (hypr/phone.lua binds the keysyms)
++    # ?123 has Esc where the letters have Mic: a phone has no other (parsing.rs keeps Mic for a password)
++    Esc-numbers:
++        outline: "mic"
++        keysym: "Escape"
++        label: "Esc"
+     Mic:
+         outline: "mic"
+         keysym: "XF86Dictate"
+diff --git a/data/keyboards/terminal/us.yaml b/data/keyboards/terminal/us.yaml
+index db3f2b3..c9aef19 100644
+--- a/data/keyboards/terminal/us.yaml
++++ b/data/keyboards/terminal/us.yaml
+@@ -112,6 +112,11 @@ buttons:
+         icon: "key-enter"
+         keysym: "Return"
+     # The action row (hypr/phone.lua binds the keysyms)
++    # ?123 has Esc where the letters have Mic: a phone has no other (parsing.rs keeps Mic for a password)
++    Esc-numbers:
++        outline: "mic"
++        keysym: "Escape"
++        label: "Esc"
+     Mic:
+         outline: "mic"
+         keysym: "XF86Dictate"
+diff --git a/data/keyboards/terminal/us_wide.yaml b/data/keyboards/terminal/us_wide.yaml
+index 4ff65fb..ca9b3a3 100644
+--- a/data/keyboards/terminal/us_wide.yaml
++++ b/data/keyboards/terminal/us_wide.yaml
+@@ -112,6 +112,11 @@ buttons:
+         icon: "key-enter"
+         keysym: "Return"
+     # The action row (hypr/phone.lua binds the keysyms)
++    # ?123 has Esc where the letters have Mic: a phone has no other (parsing.rs keeps Mic for a password)
++    Esc-numbers:
++        outline: "mic"
++        keysym: "Escape"
++        label: "Esc"
+     Mic:
+         outline: "mic"
+         keysym: "XF86Dictate"
+diff --git a/data/keyboards/url/us.yaml b/data/keyboards/url/us.yaml
+index 0f35f1f..97ef426 100644
+--- a/data/keyboards/url/us.yaml
++++ b/data/keyboards/url/us.yaml
+@@ -33,7 +33,7 @@ views:
+         - "show_upper Z X C V B N M BackSpace"
+         - "show_numbers comma-slash space-letters . Return-letters"
+     numbers:
+-        - "Mic show_compact Paste Emoji Hide"
++        - "Esc-numbers show_compact Paste Emoji Hide"
+         - "1 2 3 4 5 6 7 8 9 0"
+         - "@ # $ _ & - + ( ) /"
+         - "show_symbols * \" ' : ; ! ? BackSpace"
+@@ -93,6 +93,11 @@ buttons:
+         icon: "key-enter"
+         keysym: "Return"
+     # The action row (hypr/phone.lua binds the keysyms)
++    # ?123 has Esc where the letters have Mic: a phone has no other (parsing.rs keeps Mic for a password)
++    Esc-numbers:
++        outline: "mic"
++        keysym: "Escape"
++        label: "Esc"
+     Mic:
+         outline: "mic"
+         keysym: "XF86Dictate"
+diff --git a/data/keyboards/url/us_wide.yaml b/data/keyboards/url/us_wide.yaml
+index bf86c2c..0e7f7a4 100644
+--- a/data/keyboards/url/us_wide.yaml
++++ b/data/keyboards/url/us_wide.yaml
+@@ -33,7 +33,7 @@ views:
+         - "show_upper Z X C V B N M BackSpace"
+         - "show_numbers comma-slash space-letters . Return-letters"
+     numbers:
+-        - "Mic show_compact Paste Emoji Hide"
++        - "Esc-numbers show_compact Paste Emoji Hide"
+         - "1 2 3 4 5 6 7 8 9 0"
+         - "@ # $ _ & - + ( ) /"
+         - "show_symbols * \" ' : ; ! ? BackSpace"
+@@ -93,6 +93,11 @@ buttons:
+         icon: "key-enter"
+         keysym: "Return"
+     # The action row (hypr/phone.lua binds the keysyms)
++    # ?123 has Esc where the letters have Mic: a phone has no other (parsing.rs keeps Mic for a password)
++    Esc-numbers:
++        outline: "mic"
++        keysym: "Escape"
++        label: "Esc"
+     Mic:
+         outline: "mic"
+         keysym: "XF86Dictate"
+diff --git a/data/keyboards/us.yaml b/data/keyboards/us.yaml
+index 19d0e9c..2d2fe7e 100644
+--- a/data/keyboards/us.yaml
++++ b/data/keyboards/us.yaml
+@@ -38,7 +38,7 @@ views:
+         - "show_upper Z X C V B N M BackSpace"
+         - "show_numbers comma space-letters . Return-letters"
+     numbers:
+-        - "Mic show_compact Paste Emoji Hide"
++        - "Esc-numbers show_compact Paste Emoji Hide"
+         - "1 2 3 4 5 6 7 8 9 0"
+         - "@ # $ _ & - + ( ) /"
+         - "show_symbols * \" ' : ; ! ? BackSpace"
+@@ -98,6 +98,11 @@ buttons:
+         icon: "key-enter"
+         keysym: "Return"
+     # The action row (hypr/phone.lua binds the keysyms)
++    # ?123 has Esc where the letters have Mic: a phone has no other (parsing.rs keeps Mic for a password)
++    Esc-numbers:
++        outline: "mic"
++        keysym: "Escape"
++        label: "Esc"
+     Mic:
+         outline: "mic"
+         keysym: "XF86Dictate"
+diff --git a/data/keyboards/us_wide.yaml b/data/keyboards/us_wide.yaml
+index 3fe59b8..5a9f2a4 100644
+--- a/data/keyboards/us_wide.yaml
++++ b/data/keyboards/us_wide.yaml
+@@ -38,7 +38,7 @@ views:
+         - "show_upper Z X C V B N M BackSpace"
+         - "show_numbers comma space-letters . Return-letters"
+     numbers:
+-        - "Mic show_compact Paste Emoji Hide"
++        - "Esc-numbers show_compact Paste Emoji Hide"
+         - "1 2 3 4 5 6 7 8 9 0"
+         - "@ # $ _ & - + ( ) /"
+         - "show_symbols * \" ' : ; ! ? BackSpace"
+@@ -98,6 +98,11 @@ buttons:
+         icon: "key-enter"
+         keysym: "Return"
+     # The action row (hypr/phone.lua binds the keysyms)
++    # ?123 has Esc where the letters have Mic: a phone has no other (parsing.rs keeps Mic for a password)
++    Esc-numbers:
++        outline: "mic"
++        keysym: "Escape"
++        label: "Esc"
+     Mic:
+         outline: "mic"
+         keysym: "XF86Dictate"
+diff --git a/src/data/loading.rs b/src/data/loading.rs
+index 3932119..e62bcd2 100644
+--- a/src/data/loading.rs
++++ b/src/data/loading.rs
+@@ -191,7 +191,7 @@ fn iter_layout_sources(
+     to_layout_sources(paths, layout_storage)
+ }
+ 
+-fn load_layout_data(source: DataSource, number_row: bool)
++fn load_layout_data(source: DataSource, number_row: bool, password: bool)
+     -> Result<crate::layout::LayoutParseData, LoadError>
+ {
+     let handler = logging::Print {};
+@@ -200,18 +200,23 @@ fn load_layout_data(source: DataSource, number_row: bool)
+             parsing::Layout::from_file(path.clone())
+                 .map_err(LoadError::BadData)
+                 .and_then(|layout|
+-                    (if number_row { layout.with_number_row() } else { layout }).build(handler).0.map_err(LoadError::BadKeyMap)
++                    fitted(layout, number_row, password).build(handler).0.map_err(LoadError::BadKeyMap)
+                 )
+         },
+         DataSource::Resource(name) => {
+             parsing::Layout::from_resource(&name)
+                 .and_then(|layout|
+-                    (if number_row { layout.with_number_row() } else { layout }).build(handler).0.map_err(LoadError::BadKeyMap)
++                    fitted(layout, number_row, password).build(handler).0.map_err(LoadError::BadKeyMap)
+                 )
+         },
+     }
+ }
+ 
++fn fitted(layout: parsing::Layout, number_row: bool, password: bool) -> parsing::Layout {
++    let layout = if password { layout.for_password() } else { layout };
++    if number_row { layout.with_number_row() } else { layout }
++}
++
+ /// Where omamobile-shell keeps the keyboards it links into the owner's folder
+ const SHELL_KEYBOARDS: &str = "/usr/share/omamobile/squeekboard/keyboards";
+ 
+@@ -243,7 +248,7 @@ fn load_layout_data_with_fallback(
+         if let DataSource::File(file) = &source {
+             if is_the_shells_english(file) { continue; }
+         }
+-        let layout = load_layout_data(source.clone(), number_row);
++        let layout = load_layout_data(source.clone(), number_row, purpose == ContentPurpose::Password);
+         match layout {
+             Err(e) => match (e, source) {
+                 (
+diff --git a/src/data/parsing.rs b/src/data/parsing.rs
+index b9ecdd0..8e217d8 100644
+--- a/src/data/parsing.rs
++++ b/src/data/parsing.rs
+@@ -161,6 +161,14 @@ impl Layout {
+         serde_yaml::from_reader(infile).map_err(Error::Yaml)
+     }
+ 
++    /// A password field keeps the keys it had: Mic on ?123, where text fields have Esc.
++    pub fn for_password(mut self) -> Layout {
++        for rows in self.views.values_mut() {
++            for row in rows.iter_mut() { *row = row.replace("Esc-numbers ", "Mic "); }
++        }
++        self
++    }
++
+     /// Digits above the first row of letters. Views without letters stay as
+     /// they are; `build` keeps their keys at the bottom, where they were.
+     pub fn with_number_row(mut self) -> Layout {
+@@ -649,6 +657,17 @@ mod tests {
+             }
+             l.build(ProblemPanic).0.unwrap();
+         }
++        // ?123 has Esc on top where the letters have Mic; a password field and a terminal (its own Esc) do not
++        for name in ["us", "us_wide", "url/us", "email/us", "terminal/us"] {
++            let l = Layout::from_resource(name).unwrap();
++            let terminal = name.starts_with("terminal");
++            let top = |l: &Layout, view: &str| l.views[view][0].split_ascii_whitespace().next().unwrap().to_string();
++            assert_eq!(top(&l, "numbers"), if terminal { "Mic" } else { "Esc-numbers" }, "{}", name);
++            assert_eq!(top(&l, if terminal { "numbers" } else { "base" }), "Mic", "{}", name);
++            assert_eq!(top(&l.for_password(), "numbers"), "Mic", "{}", name);
++        }
++        let esc = &Layout::from_resource("us").unwrap().buttons["Esc-numbers"];
++        assert_eq!(esc.keysym.as_deref(), Some("Escape"));
+     }
+ 
+     #[test]
+diff --git a/tools/gen-fields.py b/tools/gen-fields.py
+index 16e3815..fa962e8 100644
+--- a/tools/gen-fields.py
++++ b/tools/gen-fields.py
+@@ -24,6 +24,7 @@ def address(s, key, sign):
+ def terminal(s, wide):
+     ratio, row, bar = (1.15, 26, 30) if wide else (404.1 / 356.57, 32, 36)
+     head, rest = s.split("views:\n"); views, buttons = rest.split("buttons:\n")
++    views = views.replace('"Esc-numbers ', '"Mic ')   # it has its Esc in the row above
+     def scale(m):
+         name, w, h = m[1], float(m[2]) * ratio, bar if m[1] in ("mic", "paste", "emoji", "hide") else m[3]
+         return "    %-20s { width: %.3f, height: %s }" % (name + ":", w, h)
+-- 
+2.56.1
+
