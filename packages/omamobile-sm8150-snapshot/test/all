@@ -9,7 +9,8 @@ cat > "$t/bin/btrfs" <<EOF
 #!/bin/bash
 case "\$1 \$2" in
   "subvolume show") p=\${3#$t/top/}; echo "\$p"; echo "  Subvolume ID:  \$p" ;;
-  "subvolume snapshot") d=\$4; [[ -d \$d ]] && d=\$d/\${3##*/}; cp -r "\$3" "\$d" ;;
+  "subvolume snapshot") [[ \$3 != -r ]] || exit 1   # no copy of the running system here: test/going-back has the real thing
+    d=\$4; [[ -d \$d ]] && d=\$d/\${3##*/}; cp -r "\$3" "\$d" ;;
   "subvolume set-default") echo "\$3" > $t/default ;;
 esac
 EOF
@@ -23,4 +24,6 @@ go; [[ $def =~ ^@rollback-[0-9]+-update-20261221T000000Z$ && $(cat "$t/top/$def/
 [[ ! -e $t/top/@rollback-update-20261221T000000Z/update-20261221T000000Z ]] || { echo "FAIL a copy landed inside the first one"; exit 1; }
 # omamobile-sm8150-update reads the snapshot's time off the end of the root's name (boot-previous goes back past it)
 [[ $def == *-20261221T000000Z ]] || { echo "FAIL the snapshot's time is not at the end of $def"; exit 1; }
+echo "ok - going back works without a copy of the running system too"
 echo "ok - rollback, twice to the same snapshot: a fresh copy each time, without pacman's lock"
+"$here/going-back"
