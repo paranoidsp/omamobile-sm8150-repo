@@ -3,6 +3,11 @@
 What changes for someone using the phone, newest first. A version is what `pacman -Q` shows (without the
 final `-1`). Versions up to 0.1.0-N counted builds; from here features raise the middle number, fixes the last.
 
+## 0.1.14 (unreleased)
+
+- In a call each press of the volume keys can be heard, on the earpiece and on the loudspeaker (with 7T support 0.2.13).
+- A call on a Bluetooth headset: the keys and the slider change the headset's own volume. Before, they changed nothing there.
+
 ## 0.1.13 (unreleased)
 
 - The volume keys change one volume at a time and stay with it until the box on the screen has gone: in a call always
