@@ -3,6 +3,10 @@
 What changes for someone using the phone, newest first. A version is what `pacman -Q` shows (without the
 final `-1`). Features raise the middle number, fixes the last.
 
+## 0.7.10 (unreleased)
+
+- An update that brings a new kernel says, before the phone restarts, what to do if the screen then stays dark.
+
 ## 0.7.8 (unreleased)
 
 - Each restart it orders is noted in the phone's record of restarts.
