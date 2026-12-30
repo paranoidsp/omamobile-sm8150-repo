@@ -4,6 +4,11 @@ What changes for someone using the phone, newest first. A version is what `pacma
 final `-1`). Features raise the middle number, fixes the last.
 mobile-os `tools/release/cut` copies the entries between two releases into the release notes.
 
+## 0.1.4 (unreleased)
+
+- Going back to an earlier system keeps your Wi-Fi networks, Bluetooth pairings, battery history, unlock pattern, password and VPN logins as they are now. Before, they went back too: new networks were gone, and old passwords worked again.
+- If the phone loses power while going back, it starts the system it had.
+
 ## 0.1.3 (unreleased)
 
 - On an encrypted phone, `rollback` refuses a snapshot from before the PIN screen and says why (`--without-pin-screen` to do it all the same).

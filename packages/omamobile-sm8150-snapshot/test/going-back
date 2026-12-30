@@ -1,0 +1,175 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Going back keeps what is the owner's (mobile-os #173): the real tools on a real btrfs disk in a file, laid out like our phones, started
+# from its default subvolume as they are. Twice back, forward again, and the power gone at every step. Needs root for mount and chroot
+# (sudo without a password, else it is skipped). Touches only its own file and its own mounts.
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+if [[ ${1:-} != inside ]]; then
+  sudo -n true 2>/dev/null && command -v mkfs.btrfs sqlite3 >/dev/null || { echo "skip going-back: needs sudo, mkfs.btrfs and sqlite3"; exit 0; }
+  big=$HOME/mobile-os-artifacts/scratch; [[ -d $big ]] || big=/var/tmp
+  T=$(mktemp -d "${TMPDIR:-$big}/going-back.XXXXXX")
+  sudo -n unshare -mpf --mount-proc --propagation private "$0" inside "$T"; rc=$?
+  sudo -n rm -rf --one-file-system -- "${T:?}"; exit $rc
+fi
+T=${2:?}; R=$T/root TOP=$T/top; mkdir -p "$R" "$TOP" "$T/tools/cut"; pass=0; fail=0; LOOP=''
+ok() { echo "ok   $1"; pass=$((pass + 1)); }
+bad() { echo "FAIL $1"; [[ -z ${2:-} ]] || sed 's/^/     /' <<<"$2"; fail=$((fail + 1)); }
+is() { if [[ $2 == "$3" ]]; then ok "$1"; else bad "$1" "want: $3"$'\n'"got:  $2"; fi; }
+cp "$here/../pacman-snapshot" "$T/tools/snapshot"; cp "$here/../../omamobile-sm8150-update/omamobile-sm8150-update" "$T/tools/update"; chmod 755 "$T"/tools/*
+trap 'off' EXIT
+
+# --- the phone
+plug() { LOOP=$(losetup -f --show "$1") || exit 1; mount -o subvolid=5 "$LOOP" "$TOP" || exit 1; } # IMAGE
+off() { # everything unmounted, the disk taken out
+  [[ -n $LOOP ]] || return 0
+  umount -R "$R" 2>/dev/null; umount "$TOP" 2>/dev/null; losetup -d "$LOOP"; LOOP=''
+}
+start() { # IMAGE: as a phone does: no subvol=, the default subvolume decides; /home and /.snapshots from its fstab
+  plug "$1"; mount "$LOOP" "$R" || exit 1
+  mount -o subvol=@snapshots "$LOOP" "$R/.snapshots" || exit 1
+  if grep -q ' /home ' "$R/etc/fstab"; then mount -o subvol=@home-omamobile "$LOOP" "$R/home" || exit 1; fi
+  mount --bind /usr "$R/usr"; mount -o remount,ro,bind "$R/usr"; mount -t proc proc "$R/proc"; mount --bind /dev "$R/dev"
+  mount -t tmpfs tmpfs "$R/run"; mkdir "$R/run/tools"; mount --bind "$T/tools" "$R/run/tools"
+}
+phone() { # COMMAND... on it. No boot_b, no restart, nobody to tell
+  chroot "$R" /usr/bin/env -i PATH="${CUT:+/run/tools/cut:}/usr/bin" CUT="${CUT:-}" LC_ALL=C OMAMOBILE_UPDATE_SNAPTOOL=/run/tools/snapshot OMAMOBILE_UPDATE_BOOT_B=/nonexistent \
+    OMAMOBILE_UPDATE_REBOOT=true OMAMOBILE_UPDATE_INHIBIT='' OMAMOBILE_UPDATE_WAIT_PERCENT=1 OMAMOBILE_RESTART_NOTE=/nonexistent "$@" </dev/null
+}
+root() { btrfs subvolume get-default "$TOP" | sed 's/.* path //'; }
+system() { echo "$(cat "$R/etc/version") $(ls "$R/var/lib/pacman/local") rmtfs=$(cat "$R/var/lib/rmtfs/modem_fs1") seed=$(cat "$R/var/lib/mobile-os/efs-seed/modem_fsg")"; }
+KEEP="etc/NetworkManager/system-connections var/lib/NetworkManager var/lib/bluetooth var/lib/mobile-os/battery-stats var/lib/upower var/lib/tailscale var/lib/omarchy/sleep-history.tsv etc/omamobile/lock-pattern"
+owners() { # everything of the owner's: names, kinds, owners, modes, times, contents, attributes; and the password
+  (cd "$R" && for k in $KEEP; do [[ -e $k ]] && find "$k" ! -name '*-shm' -printf '%p %y %U:%G %m %T@ %s %l\n' | sort; done
+   for k in $KEEP; do [[ -e $k ]] && find "$k" -type f ! -name '*-shm' -exec sha256sum {} +; done | sort
+   getfattr -dR -m user. etc/NetworkManager 2>/dev/null; grep '^kv:' etc/shadow | cut -d: -f1-3) | sha256sum | cut -c1-16
+}
+leftovers() { find "$R/etc" "$R/var" -name '*.keep-*'; compgen -G "$TOP/*unfinished*"; }
+
+release() { # N: what an update brings, and what isn't the owner's
+  echo "system-$1" > "$R/etc/version"; rm -rf "$R"/var/lib/pacman/local/*; mkdir -p "$R/var/lib/pacman/local/core-$1"
+  echo "modem-$1" > "$R/var/lib/rmtfs/modem_fs1"; echo "seed-$1" > "$R/var/lib/mobile-os/efs-seed/modem_fsg"
+  printf 'root:!:1::::::\nkv:%s:20%s:0:99999:7:::\nsvc%s:!*:1::::::\n' "$(sed -n 's/^kv:\([^:]*\).*/\1/p' "$R/etc/shadow" 2>/dev/null)" "$1" "$1" > "$R/etc/shadow.n"
+  chmod 600 "$R/etc/shadow.n"; mv "$R/etc/shadow.n" "$R/etc/shadow"
+  printf 'root:x:0:0::/root:/bin/sh\nkv:x:1000:1000::/home/kv:/bin/sh\nsvc%s:x:900:900::/:/bin/false\n' "$1" > "$R/etc/passwd"
+}
+use() { # N: the owner uses the phone: a network more, one forgotten, a pairing, history, a password, a file
+  local c=$R/etc/NetworkManager/system-connections b=$R/var/lib/bluetooth/AA:00
+  rm -f "$c/net-$(($1 - 1)).nmconnection"; echo "psk=secret-$1" > "$c/net-$1.nmconnection"; chmod 600 "$c"/*; setfattr -n user.t -v "$1" "$c/net-$1.nmconnection"
+  mkdir -p "$b/BB:0$1"; echo "key-$1" > "$b/BB:0$1/info"; chmod -R go= "$R/var/lib/bluetooth"
+  mkdir -p "$R/var/lib/mobile-os/crash"; echo "$(cat /proc/sys/kernel/random/boot_id) x" > "$R/var/lib/mobile-os/crash/current-boot"
+  echo "$1" >> "$R/var/lib/upower/history"; echo "seen $1" >> "$R/var/lib/NetworkManager/timestamps"; echo "login-$1" > "$R/var/lib/tailscale/tailscaled.state"
+  echo "$1" >> "$R/var/lib/omarchy/sleep-history.tsv"; echo "pattern-$1" > "$R/etc/omamobile/lock-pattern"; chmod 600 "$R/etc/omamobile/lock-pattern"
+  sqlite3 "$R/var/lib/mobile-os/battery-stats/history.db" "PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS h(n); INSERT INTO h VALUES($1);" >/dev/null
+  chown -R 0:998 "$R/var/lib/mobile-os/battery-stats"; chmod 750 "$R/var/lib/mobile-os/battery-stats"
+  sed -i "s/^kv:[^:]*:[^:]*/kv:\$y\$hash-$1:209$1/" "$R/etc/shadow"; echo "file $1" > "$R/home/kv/note-$1"
+}
+new_phone() { # IMAGE [home-inside]: system 1, used once
+  rm -f "$1"; truncate -s 1G "$1"; mkfs.btrfs -q -L pmOS_root "$1" || exit 1; plug "$1"
+  btrfs -q subvolume create "$TOP/@omamobile"; btrfs -q subvolume create "$TOP/@snapshots"; btrfs -q subvolume create "$TOP/@home-omamobile"
+  btrfs subvolume set-default "$TOP/@omamobile"; local r=$TOP/@omamobile d
+  for d in usr proc dev run home .snapshots tmp etc/NetworkManager/system-connections etc/omamobile var/lib/{NetworkManager,bluetooth,upower,tailscale,omarchy,rmtfs,pacman/local,mobile-os/{battery-stats,efs-seed}}; do mkdir -p "$r/$d"; done
+  chmod 700 "$r"/var/lib/{NetworkManager,bluetooth,tailscale,mobile-os/efs-seed} "$r/etc/NetworkManager/system-connections"
+  for d in bin lib lib64 sbin; do ln -s "usr/$([[ $d == sbin ]] && echo bin || echo "${d%64}")" "$r/$d"; done
+  echo 'kv:none:1:0:99999:7:::' > "$r/etc/shadow"
+  [[ ${2:-} == home-inside ]] || echo 'LABEL=pmOS_root /home btrfs subvol=/@home-omamobile 0 0' >> "$r/etc/fstab"; touch "$r/etc/fstab"
+  off; start "$1"; mkdir -p "$R/home/kv"; release 1; use 1
+}
+snap() { btrfs -q subvolume snapshot -r "$R" "$R/.snapshots/$1" || exit 1; } # NAME
+
+# --- 1. back, back again, forward, with the update tool as the power menu runs it
+I=$T/disk
+new_phone "$I"; snap update-20260101T000000Z; release 2; use 2; snap update-20260102T000000Z; release 3; use 3
+now=$(owners); before=$(root)
+is "before: system 3" "$(system)" "system-3 core-3 rmtfs=modem-3 seed=seed-3"
+out=$(phone /run/tools/update boot-previous --yes --no-reboot 2>&1); rc=$?
+is "one back: the tool says yes" "$rc" 0; grep -i warning <<<"$out" && bad "one back: a warning" "$out"
+is "the running system isn't touched" "$(system) $(owners)" "system-3 core-3 rmtfs=modem-3 seed=seed-3 $now"
+off; start "$I"
+is "one back: the older system, whole, the modem's files its own" "$(system)" "system-2 core-2 rmtfs=modem-2 seed=seed-2"
+is "one back: all of the owner's as it was" "$(owners)" "$now"
+is "one back: a forgotten network stays forgotten" "$(ls "$R/etc/NetworkManager/system-connections")" net-3.nmconnection
+is "one back: the new file in /home" "$(cat "$R/home/kv/note-3")" "file 3"
+is "one back: the snapshot's own accounts" "$(grep -c '^svc2:' "$R/etc/shadow") $(stat -c %a "$R/etc/shadow") $(wc -l < "$R/etc/shadow")" "1 600 3"
+is "one back: the crash record knows this start was ended on purpose" "$(ls "$R/var/lib/mobile-os/crash/clean-shutdown")" "$(cat /proc/sys/kernel/random/boot_id)"
+is "one back: nothing half left" "$(leftovers)" ""
+is "the snapshot itself is as it was" "$(ls "$R/.snapshots/update-20260102T000000Z/etc/NetworkManager/system-connections")" net-2.nmconnection
+phone /run/tools/update verify >/dev/null 2>&1; use 4; now=$(owners)
+phone /run/tools/update boot-previous --yes --no-reboot >/dev/null 2>&1; off; start "$I"
+is "two back: the oldest system" "$(system)" "system-1 core-1 rmtfs=modem-1 seed=seed-1"
+is "two back: all of the owner's, with what came in between" "$(owners)" "$now"
+phone /run/tools/update verify >/dev/null 2>&1
+use 5; now=$(owners); phone /run/tools/snapshot rollback update-20260102T000000Z --yes >/dev/null 2>&1; off; start "$I"
+is "forward to a newer snapshot: that system" "$(system)" "system-2 core-2 rmtfs=modem-2 seed=seed-2"
+is "forward: all of the owner's" "$(owners)" "$now"
+release 6; is "forward by an update: all of the owner's" "$(owners | wc -c) $(ls "$R/etc/NetworkManager/system-connections")" "17 net-5.nmconnection"
+[[ $(root) != "$before" ]] && ok "another root is the default" || bad "still the first root"
+
+# --- 2. back by itself after an update that didn't pass (verify at the next start)
+use 6; phone /run/tools/update begin >/dev/null 2>&1; id=$(sed -n 's/^id=//p' "$R/.snapshots/omamobile-update/pending"); release 7; use 7; now=$(owners)
+off; start "$I"; phone /run/tools/update verify >/dev/null 2>&1; off; start "$I"
+is "by itself, after a broken update ($id): the system from before" "$(system)" "system-6 core-6 rmtfs=modem-6 seed=seed-6"
+is "by itself: all of the owner's" "$(owners)" "$now"
+
+# --- 3. odd states
+rm "$R/etc/omamobile/lock-pattern"; phone /run/tools/snapshot rollback update-20260101T000000Z --yes >/dev/null 2>&1; off; start "$I"
+[[ ! -e $R/etc/omamobile/lock-pattern ]] && ok "a removed pattern doesn't come back" || bad "the old pattern is back"
+rm -rf "$R/var/lib/upower"; mkdir "$R/x"; mv "$R/var/lib/tailscale" "$R/x/"; ln -s /x/tailscale "$R/var/lib/tailscale"
+out=$(phone /run/tools/snapshot rollback update-20260102T000000Z --yes 2>&1); off; start "$I"
+is "a folder that is missing now: the snapshot's" "$(cat "$R/var/lib/upower/history")" $'1\n2'
+is "a folder that is a link now: the snapshot's, and it says so" "$(cat "$R/var/lib/tailscale/tailscaled.state") $(grep -c 'through a link' <<<"$out")" "login-2 1"
+use 8; printf '#!/bin/sh\ncase "$*" in *bluetooth*) exit 1;; esac\nexec /usr/bin/cp "$@"\n' > "$T/tools/cut/cp"; chmod +x "$T/tools/cut/cp"
+out=$(CUT=x phone /run/tools/snapshot rollback update-20260101T000000Z --yes 2>&1); rc=$?; rm "$T/tools/cut/cp"; off; start "$I"
+is "one folder can't be copied: goes back all the same, with a warning, that folder as in the snapshot" \
+  "$rc $(grep -c 'WARNING: could not take /var/lib/bluetooth' <<<"$out") $(ls "$R/var/lib/bluetooth/AA:00") $(ls "$R/etc/NetworkManager/system-connections") [$(leftovers)]" "0 1 BB:01 net-8.nmconnection []"
+off
+
+start "$I"; for i in 1 2 3; do out=$(phone /run/tools/snapshot rollback update-20260101T000000Z --yes 2>&1) || bad "three times within a moment: try $i" "$out"; done; now=$(owners); off; start "$I"
+is "three times to the same snapshot within a moment: the last one counts" "$(system) $(owners) [$(leftovers)] $(root | grep -c '^@rollback-[0-9-]*update-20260101T000000Z$')" "system-1 core-1 rmtfs=modem-1 seed=seed-1 $now [] 1"; off
+
+# --- 4. a database that is being written while the phone goes back
+new_phone "$T/db"; snap update-20260101T000000Z; release 2; use 2; db=$R/var/lib/mobile-os/battery-stats/history.db
+(i=100; while [[ ! -e $T/stop ]]; do i=$((i + 1)); echo "INSERT INTO h VALUES($i);"; done | sqlite3 "$db") & w=$!
+sleep 1; low=$(sqlite3 "$db" 'SELECT max(n) FROM h'); phone /run/tools/snapshot rollback update-20260101T000000Z --yes >/dev/null 2>&1; touch "$T/stop"; wait $w
+off; start "$T/db"; hi=$(sqlite3 "$db" 'SELECT max(n) FROM h')
+is "a database in use: whole ($low rows before, $hi after)" "$(sqlite3 "$db" 'PRAGMA integrity_check') $((hi >= low && low > 100)) $(cat "$R/etc/version")" "ok 1 system-1"; off
+
+# --- 5. power gone before each step (every btrfs, cp, mv, rm, mkdir and awk the tool runs), then again to the end
+new_phone "$T/base"; snap update-20260101T000000Z; release 2; use 2; now=$(owners); off
+for c in btrfs cp mv rm mkdir awk; do cat > "$T/tools/cut/$c" <<'C'
+#!/bin/bash
+n=$(($(cat /run/n 2>/dev/null) + 1)); echo $n > /run/n
+[[ $n != "$CUT" ]] || kill -9 0
+exec /usr/bin/${0##*/} "$@"
+C
+done; chmod +x "$T"/tools/cut/*
+old="system-2 core-2 rmtfs=modem-2 seed=seed-2 $now" new="system-1 core-1 rmtfs=modem-1 seed=seed-1 $now"
+n=0; cuts=0; wrong=''; done_=0; olds=0; news=0
+while ((n < 200 && !done_)); do
+  n=$((n + 1)); cp --reflink=auto "$T/base" "$T/run"; start "$T/run"
+  CUT=$n phone setsid -w /run/tools/snapshot rollback update-20260101T000000Z --yes >/dev/null 2>&1 && done_=1
+  cp --reflink=auto "$T/run" "$T/cut"; off   # what the disk held at that moment, no goodbye
+  ((done_)) && break
+  cuts=$((cuts + 1)); start "$T/cut"; got="$(system) $(owners)"
+  if [[ $got == "$old" ]]; then olds=$((olds + 1)); elif [[ $got == "$new" ]]; then news=$((news + 1)); else wrong+="cut $n: $got"$'\n'; fi
+  phone /run/tools/snapshot rollback update-20260101T000000Z --yes >/dev/null 2>&1 || wrong+="cut $n: the second try failed"$'\n'
+  off; start "$T/cut"; [[ "$(system) $(owners)" == "$new" && -z $(leftovers) ]] || wrong+="cut $n, then again: $(system) $(owners) $(leftovers)"$'\n'
+  off; btrfs check --readonly "$T/cut" >/dev/null 2>&1 || wrong+="cut $n: btrfs check"$'\n'
+done
+((done_ && cuts > 20)) && [[ -z $wrong ]] && ok "stopped before each of $cuts steps: starts whole each time ($olds today's system, $news the older one), the second try finishes" || bad "stopped at each step ($cuts, finished $done_)" "$wrong"
+
+# --- 6. power gone at any moment: copies of the disk while it goes back
+rm -f "$T"/tools/cut/*; mkdir "$T/shots"; k=0; wrong=''; olds=0; news=0
+for ((round = 0; round < 6; round++)); do
+  cp --reflink=auto "$T/base" "$T/run"; start "$T/run"
+  phone /run/tools/snapshot rollback update-20260101T000000Z --yes >/dev/null 2>&1 & w=$!
+  while kill -0 $w 2>/dev/null; do k=$((k + 1)); cp --reflink=auto "$T/run" "$T/shots/$k"; done; wait $w; k=$((k + 1)); cp --reflink=auto "$T/run" "$T/shots/$k"; off
+done
+for s in "$T"/shots/*; do
+  start "$s"; got="$(system) $(owners)"
+  if [[ $got == "$old" ]]; then olds=$((olds + 1)); elif [[ $got == "$new" ]]; then news=$((news + 1)); else wrong+="${s##*/}: $got"$'\n'; fi
+  off; rm "$s"
+done
+((k > 12 && news >= 6 && olds > 0)) && [[ -z $wrong ]] && ok "$k copies of the disk taken while it went back: each starts whole ($olds today's, $news the older one)" || bad "copies while going back ($k, $olds, $news)" "$wrong"
+
+echo "going-back: $pass ok, $fail failed"; ((fail == 0))
