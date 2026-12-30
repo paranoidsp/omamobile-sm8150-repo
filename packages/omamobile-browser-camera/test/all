@@ -3,7 +3,7 @@
 # The script's rules (needs node, else skipped) and the packed files: signed, and named alike in all three places.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
-if command -v node >/dev/null; then node "$here/test/cameras.js"; else echo "cameras: skipped, no node"; fi
+if command -v node >/dev/null; then node "$here/test/cameras.js"; node "$here/test/desktop.js"; else echo "cameras: skipped, no node"; fi
 root=$(mktemp -d); trap 'rm -rf "$root"' EXIT
 "$here/install" "$root"
 python3 - "$root" "$(<"$here/version")" <<'P'
