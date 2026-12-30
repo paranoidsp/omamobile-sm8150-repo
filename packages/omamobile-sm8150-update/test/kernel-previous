@@ -4,6 +4,7 @@
 # made-up images, partitions and phones. Never a real partition: every path is below a temporary folder.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd); tool=$here/../omamobile-sm8150-update; k=$here/../../linux-omamobile-sm8150
+[[ -x $k/bin/omamobile-sm8150-boot-update ]] || { echo "SKIP kernel-previous: packages/linux-omamobile-sm8150 isn't next to this package; run it in the repository"; exit 0; }
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); sed 's/^/     /' <<<"$out"; fi; }
 OLD=7.0.0-sm8150-omamobile-r23 NEW=7.3.11-sm8150-omamobile-r10
