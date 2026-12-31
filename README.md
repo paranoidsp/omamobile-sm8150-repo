@@ -57,7 +57,7 @@ Other projects with our patches (upstream's version plus our build number):
 - `modemmanager`, `mesa` (adds the Adreno drivers), `aquamarine` (Arch's recipe, rebuilt for libdisplay-info 0.4).
 
 CI (`.github/workflows/sm8150-packages.yml`) builds these and the fork's packages for aarch64, unsigned. Signing and
-publishing happen off CI, with `tools/repo-publish.sh` in the (private) mobile-os project.
+publishing happen off CI, with the maintainers' own tools.
 
 ## Signing key
 

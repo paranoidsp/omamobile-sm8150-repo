@@ -20,8 +20,8 @@ keeps the release or goes back. The restart waits until the phone charges with t
 tried once; one that couldn't start (the network went) changed nothing and gets three tries. An update that failed halfway is
 undone by a restart too, and that also waits: for the screen to be off and a call to end.
 
-daresso publishes one signed file per channel, small-updates.json.asc: the exact packages that are low risk and passed on
-the lab phone (mobile-os tools/fleet small-list). A run installs exactly those, and nothing else:
+The maintainers publish one signed file per channel, small-updates.json.asc: the exact packages that are low risk and passed on
+the lab phone. A run installs exactly those, and nothing else:
   - the file is signed by a key of this repository's keyring, for the channel this phone follows, and not older than
     the last one seen;
   - newer than what is installed, or marked "new" (a small package the phone doesn't have yet);

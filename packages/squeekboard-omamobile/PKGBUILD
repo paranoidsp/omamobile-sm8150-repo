@@ -91,15 +91,14 @@
 #  - 0047: a held BackSpace is let go as soon as the focus leaves its field
 #  - 45-squeekboard.toml: the Keyboard settings page entries (omamobile-settings
 #    settings.d + its generic gsettings backend, 0.2.0-9 or later).
-# Source tree with history: ~/locker/src/squeekboard on daresso (not pushed
-# anywhere), branch bilbo/fewer-corrections; applying 0001-0018 to v1.43.1
+# Source tree with history: not published, branch bilbo/fewer-corrections; applying 0001-0018 to v1.43.1
 # reproduces it.
 
 pkgname=squeekboard-omamobile
 _pkgname=squeekboard
 #  - 0048: ?123 has Esc where the letters have Mic (not in a password field or the terminal).
 pkgver=1.43.1
-pkgrel=44.102
+pkgrel=44.103
 pkgdesc='On-screen keyboard for Wayland, with autocorrect and word suggestions (omamobile)'
 arch=(aarch64 x86_64)
 url='https://gitlab.gnome.org/World/Phosh/squeekboard'
@@ -180,7 +179,7 @@ sha256sums=('64c73636f6d8a6ffe9f1094c4084b184db3f60ac4e02bf8bff860060308c61ab'
             '0380f2a7c9c8b32aca105f0bf0baab792df0aaac817cf0144115a297b0188934'
             '3a89157a4ee54a4eb0d2644c7e232a8674eccafe02c2f87c0fcf1ac707bd7479'
             '124e0fa5173ae47830f174dcfd4aef639183b58639dfa36919d5e942d02243b8'
-            '85da8f57c980cbe694ac0f7a41407c177edff5e5f7adb9dfc236145cfda35ce7'
+            'c6c381aa9fd13f02c39edb23530ac4e8211f9343d04205ab7c81e78bf70d2b1a'
             'bf8a88c607f09ae3adaf68174faa2d837d0d765dcb2bc3631f28d67377e9aebf'
             '2d32941c92f7db51b191ab25b3e580ee741bcc8bf7ffe4daeede141531a224a0'
             '1a4f309c57d51d0a690cbf75cbead795c496430b95ac367989d108dc4c175377'

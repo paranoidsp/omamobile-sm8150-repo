@@ -1,8 +1,8 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
 # ./stage BUILD_DIR|APK OP7_BOOT_IMG OP7T_BOOT_IMG TAG COMMIT [PREBUILT]
-# Fill prebuilt/ from a finished SM8150 kernel release: the daresso build
-# directory of mobile-os tools/kernel-build.sh (Image.gz, both DTBs,
+# Fill prebuilt/ from a finished SM8150 kernel release: the build
+# directory of the maintainers' kernel build (Image.gz, both DTBs,
 # modules-<release>.tar, SHA256SUMS; the unified path) or, for old releases,
 # the pmbootstrap kernel apk; plus the two boot images built from it with
 # tools/kernel-bootimg.sh. Checks each boot image carries that kernel and its own
