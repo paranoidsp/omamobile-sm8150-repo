@@ -1,0 +1,53 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Take the file system ids of the phone a boot image was made on out of its kernel command line.
+
+  drop-storage-ids IMG OUT      IMG without the words pmos_root_uuid=, pmos_boot_uuid= (and pmos.*) into OUT
+  drop-storage-ids --check IMG  exit 0 when it has none, 1 (one line each) when it has
+
+With such a word the ramdisk waits for exactly that file system, so the image starts one phone only. Without it the
+ramdisk looks for the label pmOS_root, and on an encrypted phone for the LUKS partition, whose PIN it then asks.
+Only the command line changes: kernel, device tree, ramdisk and size stay. Header v0 only.
+Exit 0 done, 1 refused or found, 2 usage.
+"""
+import struct
+import sys
+
+WORDS = tuple(p + w for p in (b'pmos_', b'pmos.') for w in (b'root_uuid=', b'boot_uuid='))
+
+
+def split(img):
+    """the words of the command line; its second field goes on where the first ends, in the middle of a word too"""
+    if len(img) < 1632 or img[:8] != b'ANDROID!':
+        raise ValueError('not an Android boot image')
+    if struct.unpack_from('<I', img, 40)[0] != 0:
+        raise ValueError('not a header v0 image')
+    return (img[64:576].split(b'\0')[0] + img[608:1632].split(b'\0')[0]).split()
+
+
+def main(a):
+    if len(a) != 2 or a[1].startswith('-'):
+        print(__doc__, file=sys.stderr)
+        return 2
+    try:
+        with open(a[1] if a[0] == '--check' else a[0], 'rb') as f:
+            img = f.read()
+        words = split(img)
+    except (OSError, ValueError) as e:
+        print(f'drop-storage-ids: {e}', file=sys.stderr)
+        return 1
+    ids = [w for w in words if w.startswith(WORDS)]
+    if a[0] == '--check':
+        for w in ids:
+            print(f'{a[1]}: names one phone\'s storage: {w.decode(errors="replace")}', file=sys.stderr)
+        return 1 if ids else 0
+    if ids:
+        line = b' '.join(w for w in words if w not in ids)
+        img = img[:64] + line[:511].ljust(512, b'\0') + img[576:608] + line[511:].ljust(1024, b'\0') + img[1632:]
+    with open(a[1], 'wb') as f:
+        f.write(img)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

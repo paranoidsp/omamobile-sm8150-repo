@@ -9,7 +9,7 @@
 #   /usr/share/omamobile/sm8150/kernel.release, SOURCE
 #   /usr/share/omamobile/sm8150/<codename>/boot.img, boot.img.sha256, compatible
 #       (codename guacamoleb = OnePlus 7, hotdogb = OnePlus 7T; the image is
-#       exactly the one tested with `fastboot boot`)
+#       exactly the one tested with `fastboot boot`, and names no phone's storage)
 #   /usr/bin/omamobile-sm8150-boot-update, the pacman hook, a config example
 #
 #   ./install DESTDIR [PREBUILT]     (PREBUILT: default prebuilt/)
@@ -50,6 +50,9 @@ install -Dm644 "$pre/dtbs/qcom/sm8150-oneplus-guacamoleb.dtb" "$s/dtbs/qcom/sm81
 install -Dm644 "$pre/dtbs/qcom/sm8150-oneplus-hotdogb.dtb" "$s/dtbs/qcom/sm8150-oneplus-hotdogb.dtb"
 install -Dm644 "$pre/SOURCE" "$s/SOURCE"
 printf '%s\n' "$rel" > "$s/kernel.release"; chmod 644 "$s/kernel.release"
+for cn in guacamoleb hotdogb; do
+  ./lib/drop-storage-ids --check "$pre/boot-$cn.img" || die "boot-$cn.img would start one phone only"
+done
 for pair in guacamoleb:oneplus,guacamoleb hotdogb:oneplus,hotdogb; do
   cn=${pair%%:*}; compat=${pair#*:}
   install -Dm644 "$pre/boot-$cn.img" "$s/$cn/boot.img"

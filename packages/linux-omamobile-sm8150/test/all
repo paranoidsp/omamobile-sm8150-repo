@@ -47,7 +47,11 @@ tar -C "$t/mods" -cf "$pre/modules.tar" "$rel"
 printf 'fake image gz' > "$pre/Image.gz"
 printf 'dtb1' > "$pre/dtbs/qcom/sm8150-oneplus-guacamoleb.dtb"
 printf 'dtb2' > "$pre/dtbs/qcom/sm8150-oneplus-hotdogb.dtb"
-mkimg() { { printf 'ANDROID!'; printf '%s' "$1"; head -c 4000 /dev/zero | tr '\0' "$2"; } > "$3"; }
+# the header's version (0) and command lines are real, the rest is filling
+mkimg() {
+  { printf 'ANDROID!'; printf '%-32.32s' "$1"; head -c 24 /dev/zero; printf 'quiet pmos.stowaway'; head -c 1550 /dev/zero
+    head -c 2400 /dev/zero | tr '\0' "$2"; } > "$3"
+}
 mkimg op7-image a "$pre/boot-guacamoleb.img"
 mkimg op7t-image b "$pre/boot-hotdogb.img"
 printf '%s\n' "$rel" > "$pre/kernel.release"
@@ -75,6 +79,34 @@ grep -q '^When = PostTransaction$' libalpm/90-omamobile-sm8150-boot.hook || fail
 printf 'x' >> "$pre/Image.gz"
 if ./install "$t/root2" "$pre" >/dev/null 2>&1; then fail "install refuses a prebuilt that fails its checksums"; fi
 printf 'fake image gz' > "$pre/Image.gz"
+# no image names one phone's storage: such an image starts that phone only
+python3 -I - "$t" "$pre/boot-guacamoleb.img" <<'P'
+import subprocess, sys
+t, base = sys.argv[1], open(sys.argv[2], 'rb').read()
+u = b'11111111-2222-3333-4444-555555555555'
+def image(line):
+    return base[:64] + line[:511].ljust(512, b'\0') + base[576:608] + line[511:].ljust(1024, b'\0') + base[1632:]
+def tool(*a):
+    return subprocess.run(['lib/drop-storage-ids', *a], capture_output=True).returncode
+keep = b'quiet panic=5 pmos_rootfsopts=noatime pmos.stowaway x=pmos_root_uuid=1'
+cases = {'none': (keep, keep), 'three': (b'pmos_boot_uuid=' + u + b' ' + keep + b' pmos_root_uuid=' + u + b' pmos.root_uuid=' + u, keep)}
+for at in range(480, 520, 3):    # the field's end anywhere in the word
+    pad = b'p' * at
+    cases[f'cut{at}'] = (pad + b' pmos_root_uuid=' + u + b' ' + keep, pad + b' ' + keep)
+for name, (line, want) in cases.items():
+    a, b = f'{t}/{name}.img', f'{t}/{name}.out'
+    open(a, 'wb').write(image(line))
+    assert tool('--check', a) == (line != want), name
+    assert tool(a, b) == 0 and open(b, 'rb').read() == image(want) and tool('--check', b) == 0, name
+open(t + '/bad.img', 'wb').write(b'ANDROID!' + b'\1' * 4000)
+assert tool(t + '/bad.img', t + '/bad.out') == 1 and tool('--check', t + '/bad.img') == 1
+P
+cp "$pre/boot-hotdogb.img" "$t/hotdogb.keep"; cp "$t/three.img" "$pre/boot-hotdogb.img"
+sums() { (cd "$pre" && find . -type f ! -name SHA256SUMS | sed 's|^\./||' | LC_ALL=C sort | xargs sha256sum > ../SHA256SUMS.new && mv ../SHA256SUMS.new SHA256SUMS); }
+sums
+if ./install "$t/root3" "$pre" >/dev/null 2>&1; then fail "install refuses an image that names one phone's storage"; fi
+cp "$t/hotdogb.keep" "$pre/boot-hotdogb.img"; sums
+pass "drop-storage-ids takes only those words off, install refuses an image that has one"
 pass "install lays out Image, DTBs, both boot images, modules (no depmod files), hook; refuses a tampered prebuilt"
 
 # static rules on the writer: one writable target, no other partition names
