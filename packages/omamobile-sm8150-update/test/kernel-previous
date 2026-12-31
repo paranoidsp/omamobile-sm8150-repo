@@ -1,0 +1,133 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# omamobile-sm8150-update kernel-previous, with the kernel package's real writer (omamobile-sm8150-boot-update) behind it and
+# made-up images, partitions and phones. Never a real partition: every path is below a temporary folder.
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd); tool=$here/../omamobile-sm8150-update; k=$here/../../linux-omamobile-sm8150
+[[ -x $k/bin/omamobile-sm8150-boot-update ]] || { echo "SKIP kernel-previous: packages/linux-omamobile-sm8150 isn't next to this package; run it in the repository"; exit 0; }
+pass=0 fail=0
+check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); sed 's/^/     /' <<<"$out"; fi; }
+OLD=7.0.0-sm8150-omamobile-r23 NEW=7.3.11-sm8150-omamobile-r10
+ORIG=$PATH
+T=$(mktemp -d "${TMPDIR:-/tmp}/kernel-previous-test.XXXXXX"); trap 'rm -rf -- "${T:?}"' EXIT
+
+img() { # FILE RELEASE PHONE pin|nopin : a small boot image boot-image-info can read
+  python3 -I - "$@" <<'P'
+import gzip, struct, sys, os
+f, rel, phone, pin = sys.argv[1:]
+pad = lambda b, n: b + b'\0' * (-len(b) % n)
+strs = b'compatible\0'
+v = phone.encode() + b'\0qcom,sm8150\0'
+body = struct.pack('>I', 1) + b'\0\0\0\0' + struct.pack('>III', 3, len(v), 0) + pad(v, 4) + struct.pack('>II', 2, 9)
+dtb = struct.pack('>10I', 0xd00dfeed, 40 + len(body) + len(strs), 40, 40 + len(body), 40, 17, 16, 0, len(strs), len(body)) + body + strs
+kernel = gzip.compress(b'Linux version ' + rel.encode() + b' (made up) ' + os.urandom(9000)) + dtb
+def entry(n, d):
+    n = n.encode() + b'\0'
+    h = b'070701' + b''.join(b'%08x' % x for x in (1, 0o100755, 0, 0, 1, 0, len(d), 0, 0, 0, 0, len(n), 0))
+    return pad(pad(h + n, 4) + d, 4)
+rd = entry('init', b'x')
+if pin == 'pin':
+    rd += entry('etc/unlock/version', b'1\n') + entry('usr/bin/pinpad', b'x') + entry('usr/bin/fde-unlock', b'x')
+rd = gzip.compress(rd + entry('TRAILER!!!', b''))
+h = b'ANDROID!' + struct.pack('<10I', len(kernel), 0, len(rd), 0, 0, 0, 0, 4096, 0, 0)
+open(f, 'wb').write(pad(h, 4096) + pad(kernel, 4096) + pad(rd, 4096))
+P
+}
+sha() { sha256sum < "$1" | cut -d' ' -f1; }
+part() { cp "$1" "$2"; truncate -s 200K "$2"; } # an image in a partition: the rest is empty
+rec() { echo "$(sha "$1")  $(basename "$1")" > "$1.sha256"; }
+mods() { mkdir -p "$T/modules/$1/kernel"; echo m > "$T/modules/$1/kernel/a.ko"; echo m > "$T/modules/$1/kernel/b.ko"
+  printf 'kernel/a.ko: kernel/b.ko\nkernel/b.ko:\n' > "$T/modules/$1/modules.dep"; }
+
+setup() { # [pin of the saved image] [its phone]
+  rm -rf -- "${T:?}"/*; mkdir -p "$T"/{bin,state,boot,stage,dev,snap,share/guacamoleb,share/hotdogb}
+  echo oneplus,guacamoleb > "$T/share/guacamoleb/compatible"; echo oneplus,hotdogb > "$T/share/hotdogb/compatible"
+  printf 'oneplus,guacamoleb\0oneplus,oneplus7\0qcom,sm8150\0' > "$T/compat"; echo "x androidboot.slot_suffix=_b y" > "$T/cmdline"
+  img "$T/share/guacamoleb/boot.img" $NEW oneplus,guacamoleb pin; rec "$T/share/guacamoleb/boot.img"
+  img "$T/share/hotdogb/boot.img" $NEW oneplus,hotdogb nopin; rec "$T/share/hotdogb/boot.img"; echo $NEW > "$T/share/kernel.release"
+  part "$T/share/guacamoleb/boot.img" "$T/dev/boot_b"
+  img "$T/old.img" $OLD "${2:-oneplus,guacamoleb}" "${1:-pin}"; part "$T/old.img" "$T/boot/boot_b.prev"; rec "$T/boot/boot_b.prev"
+  mods $OLD; mods $NEW
+  echo slot-a > "$T/dev/boot_a"; echo cal > "$T/dev/modemst1"; decoys=$(cat "$T/dev/boot_a" "$T/dev/modemst1" | sha256sum)
+  : > "$T/calls"; printf '#!/bin/bash\nexit 1\n' > "$T/bin/pgrep"; printf '#!/bin/bash\necho "wall $*" >> %s/calls\n' "$T" > "$T/bin/wall"
+  printf '#!/bin/bash\n' > "$T/bin/loginctl"; printf '#!/bin/bash\n' > "$T/bin/logger"
+  # a write to boot_b fails half-way while dd-fails counts down; dd-slow makes it last
+  cat > "$T/bin/dd" <<EOF
+#!/bin/bash
+for a; do case \$a in if=*) i=\${a#if=} ;; of=*) o=\${a#of=} ;; esac; done
+[[ \$o == $T/dev/boot_b ]] || exec /usr/bin/dd "\$@"
+echo "dd \$*" >> $T/calls
+n=\$(cat $T/dd-fails 2>/dev/null || echo 0)
+if ((n > 0)); then
+  echo \$((n - 1)) > $T/dd-fails
+  # odd: an error half-way; even: it reports success, but a byte is wrong
+  if ((n % 2)); then head -c 9000 "\$i" | /usr/bin/dd of="\$o" conv=notrunc,nocreat status=none; exit 1; fi
+  /usr/bin/dd "\$@"; printf X | /usr/bin/dd of="\$o" bs=1 seek=5000 conv=notrunc status=none; exit 0
+fi
+[[ ! -e $T/dd-slow ]] || { touch $T/writing-now; sleep 2; }
+exec /usr/bin/dd "\$@"
+EOF
+  chmod +x "$T"/bin/*
+  export PATH=$T/bin:$ORIG OMAMOBILE_UPDATE_TEST=1 OMAMOBILE_UPDATE_STATE=$T/snap/omamobile-update OMAMOBILE_UPDATE_SNAPDIR=$T/snap \
+    OMAMOBILE_UPDATE_BOOT_B=$T/dev/boot_b OMAMOBILE_UPDATE_WRITING=$T/boot/writing-boot_b OMAMOBILE_UPDATE_INHIBIT='' \
+    OMAMOBILE_UPDATE_IMGINFO=$k/lib/boot-image-info OMAMOBILE_UPDATE_BOOTUPDATE=$k/bin/omamobile-sm8150-boot-update OMAMOBILE_UPDATE_KJOB='' \
+    OMAMOBILE_UPDATE_KSHARE=$T/share OMAMOBILE_UPDATE_MODULES=$T/modules OMAMOBILE_UPDATE_COMPAT=$T/compat OMAMOBILE_UPDATE_CMDLINE=$T/cmdline \
+    OMAMOBILE_UPDATE_ROOT_SOURCE=/dev/mapper/root OMAMOBILE_UPDATE_BOOTCONF=$T/conf OMAMOBILE_UPDATE_STAGED=$T/stage/boot-guacamoleb.img \
+    OMA_TESTING=1 OMA_SHARE=$T/share OMA_MODULES=$T/modules OMA_STAGE_DIR=$T/stage OMA_STATE_DIR=$T/boot OMA_CONF=$T/conf OMA_COMPAT_FILE=$T/compat \
+    OMA_CMDLINE_FILE=$T/cmdline OMA_BOOT_DEV=$T/dev/boot_b OMA_FILL=$T/no-fill OMA_INFO=$k/lib/boot-image-info OMA_ROOT_SOURCE=/dev/mapper/root
+}
+run() { out=$("$tool" kernel-previous "$@" 2>&1); rc=$?; }
+all() { find "$T" -type f ! -path "$T/calls" -exec sha256sum {} + | sort; }
+new_there() { cmp -s <(head -c "$(stat -c %s "$T/share/guacamoleb/boot.img")" "$T/dev/boot_b") "$T/share/guacamoleb/boot.img"; }
+old_there() { cmp -s "$T/dev/boot_b" "$T/boot/boot_b.prev"; }
+refused() { # WHAT WORDS: refused with and without --dry-run, no write, and it said why
+  run --dry-run; local a=$rc; run
+  check "refused: $1" "[[ $a == 1 && $rc == 1 && \$out == *\"$2\"* ]] && ! grep -q ^dd $T/calls && [[ \$(sha $T/dev/boot_b 2>/dev/null) == '$before' ]]"
+}
+start() { setup "$@"; before=$(sha "$T/dev/boot_b"); }
+
+start; was=$(all); run --dry-run
+check "--dry-run: says what it would do and changes no file" "[[ $rc == 0 && \$out == *'would run: omamobile-sm8150-boot-update rollback --force'*$OLD* && \$(all) == \"\$was\" ]]"
+run
+check "the old kernel is in boot_b, by label, nocreat and fsync, one write" "[[ $rc == 0 ]] && old_there && [[ \$(grep -c ^dd $T/calls) == 1 ]] && grep -q 'of=$T/dev/boot_b .*conv=nocreat,.*fsync' $T/calls"
+check "the new one was saved whole first, with its sha256" "[[ \$(sha $T/boot/boot_b.rolledback) == '$before' ]] && grep -q '^$before' $T/boot/boot_b.rolledback.sha256"
+check "slot a and the modem storage are untouched" "[[ \$(cat $T/dev/boot_a $T/dev/modemst1 | sha256sum) == '$decoys' ]]"
+check "it says to restart, and doesn't" "[[ \$out == *'Restart the phone to use it'* ]] && grep -q 'kernel-previous written $OLD' $T/snap/omamobile-update/history"
+: > "$T/calls"; run
+check "a second time: nothing to write" "[[ $rc == 0 ]] && old_there && ! grep -q ^dd $T/calls"
+run --undo --dry-run; a=$rc; run --undo
+check "--undo: the package's kernel again; the older one stays the way back" "[[ $a == 0 && $rc == 0 ]] && new_there && grep -q $OLD <($k/lib/boot-image-info $T/boot/boot_b.prev)"
+
+start; printf X | /usr/bin/dd of="$T/boot/boot_b.prev" bs=1 seek=6000 conv=notrunc status=none; refused "the saved image doesn't match its sha256" "is damaged"
+start; rm "$T/boot/boot_b.prev.sha256"; refused "no sha256 recorded" "no earlier kernel was kept"
+start; rm "$T"/boot/boot_b.prev*; refused "no saved image" "no earlier kernel was kept"
+start pin oneplus,hotdogb; refused "an image for the other phone" "the image is for oneplus,hotdogb"
+start; head -c 60000 /dev/urandom > "$T/boot/boot_b.prev"; rec "$T/boot/boot_b.prev"; refused "an image nobody can read" "can't tell which kernel"
+start; rm -r "${T:?}/modules/$OLD"; refused "no modules" "its modules are not in"
+start; rm "$T/modules/$OLD/kernel/b.ko"; refused "one module missing" "1 of its modules are missing"
+start nopin; refused "encrypted phone, no PIN screen in the image" "no PIN screen"
+start nopin; export OMAMOBILE_UPDATE_ROOT_SOURCE=/dev/sda22 OMA_ROOT_SOURCE=/dev/sda22; run
+check "a phone that isn't encrypted takes that image" "[[ $rc == 0 ]] && old_there"
+start; rm "$T/dev/boot_b"; before=$(sha "$T/dev/boot_b" 2>/dev/null); refused "no partition with that label" "boot_b is missing"
+check "and it made no file in its place" "[[ ! -e $T/dev/boot_b ]]"
+start; echo "androidboot.slot_suffix=_a" > "$T/cmdline"; refused "started from slot a" "didn't start from slot b"
+start; mkdir -p "$T/snap/omamobile-update"; printf 'id=update-x\nstate=upgrading\n' > "$T/snap/omamobile-update/pending"; refused "an update is half done" "is unfinished (upgrading)"
+start; printf '#!/bin/bash\nexit 0\n' > "$T/bin/pgrep"; refused "pacman runs" "pacman is running"
+
+start; touch "$T/dd-slow"; "$tool" kernel-previous > "$T/first" 2>&1 & p=$!
+for ((i = 0; i < 100; i++)); do [[ ! -e $T/writing-now ]] || break; sleep 0.1; done
+run; second=$rc; wait $p; first=$?
+check "a second run while one writes: refused, the first one finishes" "[[ $second == 1 && $first == 0 && \$out == *'being written right now'* ]] && old_there && [[ \$(grep -c ^dd $T/calls) == 1 ]]"
+
+start; echo 1 > "$T/dd-fails"; run
+check "a write that breaks off once is done again" "[[ $rc == 0 ]] && old_there && [[ ! -e $T/boot/writing-boot_b ]]"
+start; echo 3 > "$T/dd-fails"; run
+check "wrong read-back every time: the saved image goes back, and it says so to everyone" "[[ $rc == 1 && \$(sha $T/dev/boot_b) == '$before' && ! -e $T/boot/writing-boot_b ]] && grep -q 'wall.*was not changed to $OLD' $T/calls"
+start; echo 99 > "$T/dd-fails"; run
+check "that fails too: DO NOT RESTART, and the mark stays" "[[ $rc == 1 && -e $T/boot/writing-boot_b ]] && grep -q 'wall.*DO NOT RESTART' $T/calls"
+rm "$T/dd-fails"; run
+check "and the next run repairs it" "[[ $rc == 0 && ! -e $T/boot/writing-boot_b ]] && old_there"
+start; echo AUTO_WRITE=yes > "$T/conf"; run --dry-run
+check "AUTO_WRITE=yes is said" "[[ $rc == 0 && \$out == *'AUTO_WRITE=yes: the next kernel package writes boot_b again'* ]]"
+
+echo "$pass passed, $fail failed"; ((fail == 0))

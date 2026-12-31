@@ -3,6 +3,10 @@
 What changes for someone using the phone, newest first. A version is what `pacman -Q` shows (without the
 final `-1`). Features raise the middle number, fixes the last.
 
+## 0.7.11 (unreleased)
+
+- A new kernel that starts but misbehaves can be taken back with one command, also from afar: `sudo omamobile-sm8150-update kernel-previous`, then a restart. With `--dry-run` it only says what it would do.
+
 ## 0.7.10 (unreleased)
 
 - An update that brings a new kernel says, before the phone restarts, what to do if the screen then stays dark.

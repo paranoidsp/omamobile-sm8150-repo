@@ -50,6 +50,16 @@ made are never touched.
 Offline tests: `test/all`. `test/drill-broken` is the never-published package
 used for the rollback drill.
 
+## The kernel before this one
+
+    sudo omamobile-sm8150-update kernel-previous --dry-run   # every check, nothing written; exit 1 = it would refuse
+    sudo omamobile-sm8150-update kernel-previous             # writes boot_b, then restart by hand
+    sudo omamobile-sm8150-update kernel-previous --undo      # the installed kernel package's image again
+
+For a new kernel that starts but misbehaves. Only the kernel goes back; the
+system and the newer kernel package stay. `omamobile-sm8150-boot-update` (the
+kernel package) kept the old boot_b and its modules and does the write.
+
 ## Boot the previous snapshot from the phone (R13a)
 
     omamobile-sm8150-update previous [--json]          # what boot-previous would go back to
