@@ -9,7 +9,7 @@ A new kernel (7.3), the screen wakes about twice as fast, and a crash of the mod
 
 Tried on one OnePlus 7 (no SIM card, encrypted): updated from v1.5.8 on the old kernel, switched to the new kernel by hand, back to the old one and forward again, then a selftest and the test suite. No real call.
 
-**OnePlus 7T:** _results to be filled in before publishing._
+**OnePlus 7T:** tried on one phone with a SIM card: the new kernel, 20 automatic sleeps and an hour and a half of longer ones without a restart, a text that woke it, mobile data, a selftest, and its storage encrypted. No real call yet with this release.
 
 ### The new kernel: read this first
 
@@ -23,7 +23,8 @@ The update installs kernel 7.3, but **your phone goes on running the old one** u
 
 - If the audio processor crashes, the phone stays up (before, it restarted). The speaker then needs a restart of the phone.
 - A crashed sensor processor no longer blocks the phone.
-- On the OnePlus 7T it is meant to stop restarts while asleep. _To be confirmed on the 7T._
+- The PIN screen of an encrypted OnePlus 7T shows up (it stayed dark before).
+- On the OnePlus 7T it stops the restarts while asleep: none in about 70 sleeps, before about one in 18.
 
 **If the new kernel starts but something is wrong** (sound, Wi-Fi, calls): `sudo omamobile-sm8150-update kernel-previous`, then restart. Your files and apps stay.
 
@@ -40,9 +41,8 @@ The update installs kernel 7.3, but **your phone goes on running the old one** u
 - Automatic sleep is off on the OnePlus 7T unless you switch it on (on the OnePlus 7 it is on). On the 7T, data that arrives over mobile data while it sleeps is lost.
 - There is no sound recorder app yet.
 - Wi-Fi can be slow to come back after a drop.
-- Scrolling a web page now and then stutters.
 - The phone gets warm in a long video call.
-- On the OnePlus 7T, "Previous snapshot" also takes your files back to that moment.
+- On the OnePlus 7T, "Previous snapshot" also takes your files back to that moment, unless its storage is encrypted.
 - The faults listed for v1.5.3 still hold.
 
 ### Battery stats (omamobile-battery-stats 0.6.9)
@@ -72,7 +72,7 @@ The update installs kernel 7.3, but **your phone goes on running the old one** u
 
 ## Package versions since v1.5.8
 
-- linux-omamobile-sm8150 7.0.0.r23-3 -> 7.3.11.r13-3  (built by hand src=paranoidsp/omamobile-sm8150-repo@7fb12a53:packages/linux-omamobile-sm815)
+- linux-omamobile-sm8150 7.0.0.r23-3 -> 7.3.11.r13-4  (built by hand src=paranoidsp/omamobile-sm8150-repo@6b06121f:packages/linux-omamobile-sm815)
 - omamobile-battery-stats 0.6.8-1 -> 0.6.9-1  (tools/cross-build.sh <pkgdir> -- -f -C --noconfirm --nocheck src=paranoidsp/omamobile-batt)
 - omamobile-device-sm8150-oneplus 0.13.22-1 -> 0.13.24-1  (tools/cross-build.sh <pkgdir> -- -f -C --noconfirm --nocheck --nodeps --nodeps src=paranoi)
 - omamobile-shell 0.2.189-1.40 -> 0.2.189-1.42  (tools/cross-build.sh <pkgdir> -- -f -C --noconfirm --nocheck --nodeps --nodeps src=paranoi)
