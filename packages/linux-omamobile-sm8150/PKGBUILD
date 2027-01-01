@@ -17,8 +17,13 @@ pkgrel=$(cat "${startdir:-.}/version")
 pkgdesc="Omamobile kernel for the OnePlus 7 and 7T (SM8150): Image, modules, DTBs and per-phone boot images; guarded boot_b hook"
 arch=(aarch64)
 url="https://github.com/paranoidsp/linux-sm8150-oneplus"
-license=(GPL-2.0-only)
+# The kernel is GPL-2.0-only. The rest comes with the programs in the boot images' start ramdisk (initramfs/).
+license=(GPL-2.0-only GPL-2.0-or-later GPL-1.0-only GPL-3.0-or-later LGPL-2.0-or-later LGPL-2.1-or-later Apache-2.0
+  MIT 0BSD BSD-1-Clause BSD-3-Clause BSD-4-Clause-UC ISC X11 Zlib bzip2-1.0.6 Libpng FTL HPND HPND-sell-variant
+  MIT-open-group SSH-OpenSSH libselinux-1.0 CC-BY-SA-3.0 OFL-1.1 'GPL-2.0-or-later WITH cryptsetup-OpenSSL-exception'
+  LicenseRef-digital-equipment-corporation LicenseRef-util-linux-Public-Domain)
 depends=(bash coreutils util-linux kmod grep sed python zstd)
+makedepends=(licenses)
 checkdepends=(shellcheck)
 install=linux-omamobile-sm8150.install
 # The Image is not ELF, the modules are stripped already, and the boot
@@ -32,4 +37,10 @@ check() {
 package() {
   [[ $pkgver != 0 ]] || { echo "no staged release in $_prebuilt (run ./stage)" >&2; return 1; }
   "$startdir/install" "$pkgdir" "$_prebuilt"
+  # what the licences of the start ramdisk's programs want beside them: notices, common texts, where the source is
+  local l="$pkgdir/usr/share/licenses/$pkgname" n
+  install -Dm644 -t "$l" "$startdir/initramfs/SOURCE-OFFER" "$startdir"/initramfs/licenses/*.txt
+  for n in GPL-1.0-only GPL-2.0-only GPL-3.0-or-later LGPL-2.0-or-later LGPL-2.1-or-later Apache-2.0 CC-BY-SA-3.0; do
+    install -Dm644 "/usr/share/licenses/spdx/$n.txt" "$l/$n.txt"
+  done
 }

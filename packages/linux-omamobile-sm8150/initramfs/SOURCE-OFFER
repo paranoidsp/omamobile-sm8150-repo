@@ -1,0 +1,9 @@
+The start images (boot-*.img) in this package hold, besides the Linux kernel, a start ramdisk with programs from Alpine
+Linux and postmarketOS and what the PIN screen adds to it. Each keeps its own licence. Their versions, licences and
+recipes: packages/linux-omamobile-sm8150/initramfs/ (packages.tsv, added.tsv) in
+https://github.com/paranoidsp/omamobile-sm8150-repo
+
+The source of those under the GPL and LGPL is attached to the release that carries this package, as
+omamobile-vX.Y.Z-initramfs-sources.tar: https://github.com/paranoidsp/omamobile-sm8150-repo/releases
+
+The licence files and copyright notices of the programs are beside this file.
