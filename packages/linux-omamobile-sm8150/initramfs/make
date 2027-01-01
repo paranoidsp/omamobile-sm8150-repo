@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""make PHONE OUT [--cache DIR] [--today] [--compare TREE]: the base of the start ramdisk in the boot images, from public packages.
+
+PHONE is guacamoleb (OnePlus 7) or hotdogb (OnePlus 7T). Writes the tree to OUT/root and packs it as OUT/initramfs.cpio.zst
+(needs cpio and zstd). packages.tsv names each package, files.tsv each entry of the ramdisk with its package and sha256.
+No root, no phone, no pmbootstrap. --cache DIR keeps the .apk files and takes those already there.
+The mirrors drop old versions. Without --today a version that is neither in the cache nor on the mirror stops the run;
+with it, the mirror's current version is taken and every file that differs is printed.
+--compare TREE checks the result against an unpacked ramdisk.
+
+How the original was made (December 2026): pmbootstrap 3.12.1, pmaports at bbdc9a2b3cabadd65b167e5bc9c420a59eda60fd,
+channel edge, device oneplus-guacamoleb / oneplus-hotdogb with the device packages of deviceinfo/, then
+`pmbootstrap install` and the boot partition's /initramfs (written by postmarketos-mkinitfs 2.12.2-r1). pmbootstrap takes
+whatever the mirrors serve that day, so running it again gives another ramdisk; this script pins the versions instead.
+Not made here: the kernel modules (evdev, uinput, xfs of a 7.0 kernel) and their indices. The 7.3 kernel cannot load them.
+What is added to this base is ../unlock/.
+"""
+import argparse
+import gzip
+import hashlib
+import io
+import os
+import re
+import subprocess
+import sys
+import tarfile
+import urllib.error
+import urllib.request
+import zlib
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPOS = {
+    "alpine-main": "https://dl-cdn.alpinelinux.org/alpine/edge/main/aarch64",
+    "alpine-community": "https://dl-cdn.alpinelinux.org/alpine/edge/community/aarch64",
+    "pmos-main": "https://mirror.postmarketos.org/postmarketos/main/aarch64",
+    "pmos-systemd": "https://mirror.postmarketos.org/postmarketos/extra-repos/systemd/main/aarch64",
+}
+
+
+def rows(name):
+    return [line.split("\t") for line in (HERE / name).read_text().splitlines() if line and not line.startswith("#")]
+
+
+def get(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "initramfs-recipe"})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return r.read()
+
+
+def control_sha1(apk):
+    """The checksum apk keeps for a package: sha1 of the second gzip stream of the file."""
+    rest = apk
+    for n in range(2):
+        d = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        d.decompress(rest)
+        used = len(rest) - len(d.unused_data)
+        if n == 1:
+            return hashlib.sha1(rest[:used]).hexdigest()
+        rest = d.unused_data
+
+
+def current(repo, name):
+    with tarfile.open(fileobj=io.BytesIO(get(REPOS[repo] + "/APKINDEX.tar.gz")), mode="r:gz") as t:
+        text = t.extractfile("APKINDEX").read().decode()
+    for block in text.split("\n\n"):
+        d = dict(line.split(":", 1) for line in block.splitlines() if ":" in line)
+        if d.get("P") == name:
+            return d["V"]
+    raise SystemExit(f"{name}: not in {repo} any more")
+
+
+def fetch(row, cache, today):
+    """(bytes of the .apk, version taken)"""
+    name, version, _, _, _, repo, sha256, control = row
+    have = cache / f"{name}-{version}.apk"
+    if have.exists():
+        apk = have.read_bytes()
+    else:
+        try:
+            apk = get(f"{REPOS[repo]}/{name}-{version}.apk") if repo in REPOS else None
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                raise
+            apk = None
+    if apk is not None:
+        if (sha256 != "-" and hashlib.sha256(apk).hexdigest() != sha256) or (control != "-" and control_sha1(apk) != control):
+            raise SystemExit(f"{name} {version}: not the package packages.tsv names")
+        have.write_bytes(apk)
+        return apk, version
+    if not today:
+        raise SystemExit(f"{name} {version}: no longer on the mirror (--today takes the current one)")
+    for r in [repo] if repo in REPOS else REPOS:
+        new = current(r, name)
+        apk = get(f"{REPOS[r]}/{name}-{new}.apk")
+        (cache / f"{name}-{new}.apk").write_bytes(apk)
+        return apk, new
+
+
+def contents(apk):
+    """{path: bytes or ('link', target)} of a package, read in memory."""
+    out = {}
+    with tarfile.open(fileobj=io.BytesIO(gzip.decompress(apk)), mode="r:", ignore_zeros=True) as t:
+        for m in t:
+            if m.isfile() or m.islnk():
+                out[m.name] = t.extractfile(m).read()
+            elif m.issym():
+                out[m.name] = ("link", m.linkname)
+    return out
+
+
+def unversioned(path):
+    return re.sub(r"[-\d._]+$", "", os.path.basename(path))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("phone", choices=("guacamoleb", "hotdogb"))
+    ap.add_argument("out", type=Path)
+    ap.add_argument("--cache", type=Path)
+    ap.add_argument("--today", action="store_true")
+    ap.add_argument("--compare", type=Path)
+    a = ap.parse_args()
+    root = a.out / "root"
+    if root.exists():
+        raise SystemExit(f"{root} is there already")
+    cache = a.cache or a.out / "apk"
+    cache.mkdir(parents=True, exist_ok=True)
+    root.mkdir(parents=True)
+    packages = {r[0]: r for r in rows("packages.tsv")}
+    got, other, differs, absent, left = {}, {}, [], [], []
+    for name, row in packages.items():
+        apk, version = fetch(row, cache, a.today)
+        got[name] = contents(apk)
+        if version != row[1]:
+            other[name] = (row[1], version)
+    for path, kind, mode, package, source, sha256 in rows("files.tsv"):
+        path = path.replace("hotdogb", a.phone)
+        if path.startswith("/") or ".." in path.split("/"):
+            raise SystemExit(f"files.tsv: bad path {path}")
+        dest = root / path
+        if kind in ("module", "depmod"):
+            left.append(path)
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if kind == "dir":
+            dest.mkdir(exist_ok=True)
+        elif kind == "link":
+            dest.symlink_to(source.replace("hotdogb", a.phone))
+            continue
+        else:
+            if kind == "device":
+                data = (HERE / f"deviceinfo/device-oneplus-{a.phone}").read_bytes()
+            else:
+                files = got[package]
+                data = files.get(source)
+                if data is None and package in other:  # another version: a library's number or a folder changed
+                    same = [p for p in files if unversioned(p) == unversioned(source)]
+                    data = files[same[0]] if len(same) == 1 else None
+                if not isinstance(data, bytes):
+                    absent.append(f"{path} ({package})")
+                    continue
+            dest.write_bytes(data)
+            # the OnePlus 7's deviceinfo is its own file, everything else is the same on both phones
+            if (kind != "device" or a.phone == "hotdogb") and hashlib.sha256(data).hexdigest() != sha256:
+                differs.append(f"{path} ({package})")
+        os.chmod(dest, int(mode, 8))
+    subprocess.run("find . -exec touch -h -d @0 {} + && find . -mindepth 1 | LC_ALL=C sort | "
+                   "cpio -o -H newc --owner 0:0 --reproducible --quiet | zstd -q -19 -T1 > ../initramfs.cpio.zst",
+                   shell=True, cwd=root, check=True)
+    for name, (old, new) in other.items():
+        print(f"version: {name} {old} -> {new}")
+    for what, names in (("differs", differs), ("missing", absent), ("not made here", left)):
+        for n in names:
+            print(f"{what}: {n}")
+    print(f"{len(other)} packages in another version, {len(differs)} files differ, {len(absent)} missing, {len(left)} not made here")
+    if a.compare:
+        def tree(top):
+            return {str(p.relative_to(top)): os.readlink(p) if p.is_symlink() else None if p.is_dir()
+                    else hashlib.sha256(p.read_bytes()).hexdigest() for p in top.rglob("*")}
+        mine, theirs = tree(root), tree(a.compare)
+        only_theirs = sorted(set(theirs) - set(mine))
+        only_mine = sorted(set(mine) - set(theirs))
+        changed = sorted(k for k in set(mine) & set(theirs) if mine[k] != theirs[k])
+        for what, names in (("only in TREE", only_theirs), ("only in the result", only_mine), ("changed", changed)):
+            for n in names:
+                print(f"{what}: {n}")
+        print(f"compare: {len(set(mine) & set(theirs)) - len(changed)} entries the same, {len(changed)} changed, "
+              f"{len(only_theirs)} only in TREE, {len(only_mine)} only in the result")
+    return 1 if absent or differs else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
