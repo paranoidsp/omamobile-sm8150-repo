@@ -2,7 +2,7 @@
 # The key that signs the [omamobile-sm8150] repository, its pacman.conf section and its mirrorlist.
 # Phones install it once by hand (see the repository README); after that it updates itself like any package.
 pkgname=omamobile-sm8150-keyring
-pkgver=20261228
+pkgver=20261229
 pkgrel=1
 pkgdesc="Signing key, pacman.conf section and mirrorlist for the [omamobile-sm8150] repository (OnePlus 7 / 7T)"
 arch=(any)
