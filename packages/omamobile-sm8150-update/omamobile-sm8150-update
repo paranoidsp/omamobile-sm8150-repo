@@ -425,6 +425,16 @@ adopt_hand_modules() {
     || log "could not install $k $new ahead of the update"
 }
 
+# What works before an update is what has to work after it, so the phone has to be up: in the first two minutes after a
+# start the desktop may be missing from that list, and the check after the update would not miss it either.
+settled() {
+  local up
+  up=$(cut -d. -f1 "$PROC/uptime" 2>/dev/null)
+  [[ $up =~ ^[0-9]+$ ]] && ((up < 120)) || return 0
+  log "the phone has just started: waiting $((120 - up)) s"
+  sleep $((120 - up))
+}
+
 begin_update() { # $1 mode, $2 force: baseline, boot_b copy, snapshot; sets ID and D
   local mode=$1 force=$2
   [[ $(id -u) == 0 || -n ${OMAMOBILE_UPDATE_TEST:-} ]] || die "run as root"
@@ -434,6 +444,7 @@ begin_update() { # $1 mode, $2 force: baseline, boot_b copy, snapshot; sets ID a
   if [[ -f $STATE/pending && $force == 0 ]]; then
     die "update $(getp id) is pending ($(getp state)): 'verify' finishes it; --force starts anew"
   fi
+  settled
   # where a new kernel is written by itself: refuse now, before anything is downloaded or changed, what the kernel
   # package would refuse half way through (battery, slot, room). As omamobile-boot-update's preflight does upstream
   local why rc=0
@@ -457,7 +468,7 @@ begin_update() { # $1 mode, $2 force: baseline, boot_b copy, snapshot; sets ID a
   fi
   $BTRFS subvolume snapshot -r / "$SNAP/$ID" >/dev/null || die "snapshot failed: not updating"
   rm -f -- "$STATE/pending"
-  setp id "$ID"; setp snapshot "$ID"; setp boot_b_sha "$bsha"; setp attempts 0; setp mode "$mode"; setp state upgrading
+  setp id "$ID"; setp snapshot "$ID"; setp boot_b_sha "$bsha"; setp attempts 0; setp mode "$mode"; setp boot "$(boot_id)"; setp state upgrading
   [[ $mode == files ]] || adopt_hand_modules
 }
 
@@ -586,6 +597,12 @@ cmd_verify() {
   [[ -f $STATE/pending ]] || exit 0
   local id state a out rc BOOTED=1
   id=$(getp id); state=$(getp state)
+  # begun since this start: it still runs, or waits for its restart. Without this, an update begun in the seconds before
+  # this check runs after a start was taken for one that a restart had cut off, and was undone while it ran (2027-01-01)
+  a=$(getp boot)
+  if [[ -n $a && $a == "$(boot_id)" && $state =~ ^(upgrading|pending-reboot|failed-changed)$ ]]; then
+    log "$id was begun since this start: it is checked after the next one"; exit 0
+  fi
   case $state in
     rolled-back)
       out=$(health "$STATE/$id/baseline" 2>&1)

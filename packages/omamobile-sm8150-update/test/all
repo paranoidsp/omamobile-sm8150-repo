@@ -374,6 +374,23 @@ out=$("$tool" verify 2>&1); rc=$?
 check "failed-changed: the next boot rolls back" "[[ $rc == 1 ]] && grep -q 'snaptool rollback' $T/calls && [[ \$(st) == rolled-back ]]" "$out"
 teardown
 setup
+mkdir -p "$T/proc/sys/kernel/random"; echo start-1 > "$T/proc/sys/kernel/random/boot_id"; echo "110.5 1" > "$T/proc/uptime"
+t0=$SECONDS; "$tool" begin >/dev/null 2>&1; took=$((SECONDS - t0)); echo "a 2" > "$T/installed"; : > "$T/calls"
+check "begun 110 s after a start: waits until the phone is up" "((took >= 9 && took < 60)) && [[ \$(st) == upgrading ]]" "$took s"
+out=$("$tool" verify 2>&1); rc=$?
+check "the check after a start leaves an update alone that began since" "[[ $rc == 0 && \$(st) == upgrading ]] && ! grep -q snaptool $T/calls && ! grep -q interrupted $S/history" "$out"
+"$tool" commit --rc 0 >/dev/null 2>&1; out=$("$tool" verify 2>&1); rc=$?
+check "... and one that waits for its restart" "[[ $rc == 0 && \$(st) == pending-reboot ]] && ! grep -q kept $S/history" "$out"
+echo start-2 > "$T/proc/sys/kernel/random/boot_id"; out=$("$tool" verify 2>&1)
+check "... and the next start keeps it" "grep -q kept $S/history && [[ ! -f $S/pending ]]" "$out"
+teardown
+setup
+mkdir -p "$T/proc/sys/kernel/random"; echo start-1 > "$T/proc/sys/kernel/random/boot_id"
+"$tool" begin >/dev/null 2>&1; echo "a 2" > "$T/installed"; echo start-2 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/calls"
+"$tool" verify >/dev/null 2>&1
+check "begin, then a restart in the middle: rolled back" "grep -q 'snaptool rollback' $T/calls && grep -q interrupted $S/history"
+teardown
+setup
 "$tool" begin >/dev/null 2>&1; echo "a 2" > "$T/installed"; : > "$T/calls"
 "$tool" verify >/dev/null 2>&1
 check "begin without commit (the update died): the next boot rolls back" "grep -q 'snaptool rollback' $T/calls && grep -q interrupted $S/history"
