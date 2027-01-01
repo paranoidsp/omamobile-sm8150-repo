@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: MIT
+# Omarchy's own package 4.6.3-1, unchanged, under the number 4.6.3-1.1. Nothing is built: its files are taken out of the
+# package Omarchy signed, and packed again.
+# Why: omamobile-update up to omamobile-omarchy 0.1.68-1.11 installs new phone patches only together with an Omarchy that
+# counts as new, and otherwise ends with an error after everything else is installed. With this number the update that brings
+# the repair goes through. Omarchy's next package, 4.6.3-2 or 4.6.4-1, is newer than this one.
+pkgname=omarchy
+pkgver=4.6.3
+pkgrel=1.1
+pkgdesc="Beautiful, modern, and opinionated Arch Linux by DHH"
+arch=(aarch64)
+url="https://github.com/omacom/omarchy"
+license=(MIT)
+depends=(
+  'omarchy-keyring'
+  'omarchy-themes-intros>=2026.11.18'
+  'omarchy-themes-backgrounds>=2026.11.25'
+  'omarchy-settings=4.6.3'
+  'hyprland'
+  'quickshell'
+  'uwsm'
+  'xdg-desktop-portal-hyprland'
+  'wireplumber'
+  'pipewire'
+  'gnome-keyring'
+  'gum'
+  'jq'
+  'git'
+  'perl'
+  'omarchy-speedtest'
+  'fakeroot'
+  'pacman-contrib'
+  'ttf-jetbrains-mono-nerd-basic'
+  'networkmanager'
+  'omarchy-security-functions'
+  'greetd'
+  'sway'
+  'seatd'
+  'wlroots0.20'
+  'inotify-tools'
+  'python'
+)
+conflicts=(omarchy-dev)
+install=omarchy.install
+options=(!strip !zipman !purge !debug !lto docs libtool staticlibs emptydirs)
+_file=omarchy-4.6.3-1-aarch64.pkg.tar.zst
+source=("https://pkgs.omarchy.org/stable/aarch64/$_file"{,.sig})
+noextract=("$_file")
+sha256sums=('f447ec9097916ce2bd918fc9a8c2bac3096ab64ae65122003f52c36caf7da207'
+            'SKIP')
+validpgpkeys=(40DFB630FF42BCFFB047046CF0134EE680CAC571)  # Omarchy <pkgs@omarchy.org>
+
+package() {
+  bsdtar -xpf "$srcdir/$_file" -C "$pkgdir" --exclude '.PKGINFO' --exclude '.BUILDINFO' --exclude '.MTREE' --exclude '.INSTALL'
+}
