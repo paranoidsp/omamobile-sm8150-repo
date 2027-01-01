@@ -1,0 +1,202 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# A phone that gets its kernel from the channel "stable" with nobody at a computer: omamobile-sm8150-update and the kernel
+# package's real writer (omamobile-sm8150-boot-update) together, on a made-up phone, once for each thing that can go wrong.
+# Images, partitions, battery and pacman are files and fakes below a temporary folder. "The power goes" is SIGKILL to both
+# tools and all their children at that moment.
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd); tool=$here/../omamobile-sm8150-update; k=$here/../../linux-omamobile-sm8150
+[[ -x $k/bin/omamobile-sm8150-boot-update ]] || { echo "SKIP auto-write: packages/linux-omamobile-sm8150 isn't next to this package; run it in the repository"; exit 0; }
+pass=0 fail=0
+check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); sed 's/^/     /' <<<"$out"; fi; }
+OLD=7.0.0-sm8150-omamobile-r23 NEW=7.3.11-sm8150-omamobile-r13
+ORIG=$PATH
+T=$(mktemp -d "${TMPDIR:-/tmp}/auto-write-test.XXXXXX"); trap 'rm -rf -- "${T:?}"' EXIT
+# the made-up images are the ones of test/kernel-previous
+eval "$(sed -n '/^img() {/,/^}/p; /^sha() {/p; /^part() {/p; /^rec() {/p' "$here/kernel-previous")"
+mods() { mkdir -p "$1/kernel"; echo m > "$1/kernel/a.ko"; echo 'kernel/a.ko:' > "$1/modules.dep"; }
+
+setup() { # a phone on release 1 (kernel OLD), on the channel "stable", encrypted, at 80 %; release 2 waits in $T/new
+  rm -rf -- "${T:?}"/*; mkdir -p "$T"/{bin,boot,stage,dev,snap,dri,proc/sys/kernel/random,share/guacamoleb,new/share/guacamoleb,power/battery,power/usb,modules}
+  printf 'oneplus,guacamoleb\0oneplus,oneplus7\0qcom,sm8150\0' > "$T/compat"; echo "x androidboot.slot_suffix=_b y" > "$T/cmdline"
+  echo boot-1 > "$T/proc/sys/kernel/random/boot_id"
+  local s; for s in "$T/share" "$T/new/share"; do echo oneplus,guacamoleb > "$s/guacamoleb/compatible"; done
+  img "$T/share/guacamoleb/boot.img" $OLD oneplus,guacamoleb pin; rec "$T/share/guacamoleb/boot.img"; echo $OLD > "$T/share/kernel.release"
+  img "$T/new/share/guacamoleb/boot.img" $NEW oneplus,guacamoleb pin; rec "$T/new/share/guacamoleb/boot.img"; echo $NEW > "$T/new/share/kernel.release"
+  part "$T/share/guacamoleb/boot.img" "$T/dev/boot_b"; cp "$T/dev/boot_b" "$T/old_b"
+  part "$T/new/share/guacamoleb/boot.img" "$T/new_b"
+  echo slot-a > "$T/dev/boot_a"; echo cal > "$T/dev/modemst1"
+  mods "$T/modules/$OLD"; mods "$T/new/$NEW"
+  printf 'Server = https://example.org/releases/download/%s\n#Server = https://example.org/releases/download/testing\n' "${CHANNEL:-stable}" > "$T/mirrorlist"
+  power 80 Discharging 0
+  printf 'app 1-1\nlinux-omamobile-sm8150 7.0.0.r23-3\n' > "$T/installed"; printf 'app 2-1\nlinux-omamobile-sm8150 7.3.11.r13-6\n' > "$T/new/installed"
+  : > "$T/calls"; : > "$T/failed"; echo " 0 [O7 ]: card" > "$T/cards"
+  local b; for b in logger loginctl journalctl qbootctl pacman-conf; do printf '#!/bin/bash\n' > "$T/bin/$b"; done
+  printf '#!/bin/bash\nexit 1\n' > "$T/bin/pgrep"; printf '#!/bin/bash\necho "wall $*" >> %s/calls\n' "$T" > "$T/bin/wall"
+  cat > "$T/bin/systemctl" <<EOF
+#!/bin/bash
+case \$1 in --failed) cat $T/failed ;; is-active) echo inactive ;; is-system-running) echo running ;; reboot) echo RESTART >> $T/calls ;; esac
+EOF
+  cat > "$T/bin/btrfs" <<EOF
+#!/bin/bash
+[[ \$2 != snapshot ]] || { echo snapshot >> $T/calls; mkdir -p "\${@: -1}"; cp -R $T/installed $T/share $T/modules "\${@: -1}/"; }
+[[ \$2 != delete ]] || rm -rf "\$3"
+[[ \$2 != show ]] || echo @omamobile
+EOF
+  cat > "$T/bin/snaptool" <<EOF
+#!/bin/bash
+echo "snaptool \$*" >> $T/calls; s=$T/snap/\$2
+rm -rf $T/share $T/modules; cp -R "\$s/share" "\$s/modules" $T/; cp "\$s/installed" $T/installed
+EOF
+  # pacman: the new release's files, then the kernel package's hook when the kernel is among them. pacman ends well whatever
+  # a hook says, as the real one does
+  cat > "$T/bin/pacman" <<EOF
+#!/bin/bash
+echo "pacman \$1" >> $T/calls
+case \$1 in
+  -Q) cat $T/installed ;;
+  -Syu) [[ ! -x $T/meanwhile ]] || $T/meanwhile
+    kernel() { grep linux- \$1/installed; }; changed=\$(diff <(kernel $T) <(kernel $T/new))
+    cp $T/new/installed $T/installed; cp -R $T/new/share/. $T/share/; cp -R $T/new/7* $T/modules/ 2>/dev/null
+    [[ -z \$changed ]] || $k/bin/omamobile-sm8150-boot-update hook; exit 0 ;;
+esac
+EOF
+  # writes to boot_b: "fail" stops half way with an error, "lie" reports success with a wrong byte, "cut" is the power going
+  # half way, "cut-after" right after the last byte; the number says for how many writes
+  cat > "$T/bin/dd" <<EOF
+#!/bin/bash
+for a; do case \$a in if=*) i=\${a#if=} ;; of=*) o=\${a#of=} ;; esac; done
+[[ \$o == $T/dev/boot_b ]] || exec /usr/bin/dd "\$@"
+echo "write boot_b" >> $T/calls
+read -r how n < $T/dd-how 2>/dev/null || how=''
+[[ \${n:-0} -gt 0 ]] || exec /usr/bin/dd "\$@"
+echo "\$how \$((n - 1))" > $T/dd-how
+case \$how in
+  fail) head -c 9000 /dev/urandom | /usr/bin/dd of="\$o" conv=notrunc,nocreat status=none ;;   # not half the old one over the half new one
+  cut) head -c 9000 "\$i" | /usr/bin/dd of="\$o" conv=notrunc,nocreat status=none ;;
+  *) /usr/bin/dd "\$@" ;;
+esac
+case \$how in
+  fail) exit 1 ;;
+  lie) printf X | /usr/bin/dd of="\$o" bs=1 seek=5000 conv=notrunc status=none ;;
+  *) kill -9 -- -\$(ps -o pgid= -p \$\$ | tr -d ' ') ;;
+esac
+EOF
+  chmod +x "$T"/bin/*
+  export PATH=$T/bin:$ORIG OMAMOBILE_UPDATE_TEST=1 OMAMOBILE_UPDATE_STATE=$T/snap/omamobile-update OMAMOBILE_UPDATE_SNAPDIR=$T/snap \
+    OMAMOBILE_UPDATE_SNAPTOOL=snaptool OMAMOBILE_UPDATE_REBOOT="systemctl reboot" OMAMOBILE_RESTART_NOTE=$T/none OMAMOBILE_UPDATE_WAIT_PERCENT=1 \
+    OMAMOBILE_UPDATE_CARDS=$T/cards OMAMOBILE_UPDATE_DRI=$T/dri OMAMOBILE_UPDATE_PROC=$T/proc OMAMOBILE_UPDATE_HEALTHD=$T/none OMAMOBILE_UPDATE_IGNORE=$T/none \
+    OMAMOBILE_UPDATE_IGNORED=$T/none OMAMOBILE_UPDATE_ROOT_BORN=0 OMAMOBILE_UPDATE_HOME_MOUNTED=1 OMAMOBILE_UPDATE_TOP=$T/top OMAMOBILE_UPDATE_CACHE=$T/none \
+    OMAMOBILE_UPDATE_BOOT_B=$T/dev/boot_b OMAMOBILE_UPDATE_WRITING=$T/boot/writing-boot_b OMAMOBILE_UPDATE_INHIBIT='' \
+    OMAMOBILE_UPDATE_IMGINFO=$k/lib/boot-image-info OMAMOBILE_UPDATE_BOOTUPDATE=$k/bin/omamobile-sm8150-boot-update \
+    OMAMOBILE_UPDATE_MODULES=$T/modules OMAMOBILE_UPDATE_ROOT_SOURCE=/dev/mapper/root \
+    OMA_TESTING=1 OMA_SHARE=$T/share OMA_MODULES=$T/modules OMA_STAGE_DIR=$T/stage OMA_STATE_DIR=$T/boot OMA_CONF=$T/conf OMA_COMPAT_FILE=$T/compat \
+    OMA_CMDLINE_FILE=$T/cmdline OMA_BOOT_DEV=$T/dev/boot_b OMA_FILL=$T/no-fill OMA_INFO=$k/lib/boot-image-info OMA_ROOT_SOURCE=/dev/mapper/root \
+    OMA_BOOT_ID=$T/proc/sys/kernel/random/boot_id OMA_MIRRORLIST=$T/mirrorlist OMA_POWER=$T/power
+}
+power() { echo Battery > "$T/power/battery/type"; echo "$1" > "$T/power/battery/capacity"; echo "$2" > "$T/power/battery/status"; echo USB > "$T/power/usb/type"; echo "$3" > "$T/power/usb/online"; }
+update() { out=$(setsid -w "$tool" run --syu "$@" 2>&1); rc=$?; }   # a group of its own: the power goes for all of it
+restart() { echo "boot-$RANDOM$RANDOM" > "$T/proc/sys/kernel/random/boot_id"; : > "$T/calls"; out=$("$tool" verify 2>&1); rc=$?; }
+state() { sed -n 's/^state=//p' "$T/snap/omamobile-update/pending" 2>/dev/null; }
+b_is() { cmp -s "$T/dev/boot_b" "$T/$1_b"; }
+on() { grep -q "^app $1-" "$T/installed"; }
+starts() { "$k/lib/boot-image-info" "$T/dev/boot_b" >/dev/null 2>&1 && "$k/lib/boot-image-info" --unlock "$T/dev/boot_b" >/dev/null 2>&1; }   # whole, with the PIN screen
+calm() { ! grep -qE '^RESTART|^snaptool' "$T/calls"; }
+others() { [[ $(cat "$T/dev/boot_a") == slot-a && $(cat "$T/dev/modemst1") == cal ]]; }
+untouched() { b_is old && on 1 && ! grep -qE 'snapshot|write|pacman -Syu' "$T/calls" && [[ -z $(state) ]]; }
+all_back() { b_is old && on 1 && starts && others && [[ ! -e $T/boot/writing-boot_b && -d $T/modules/$OLD ]]; }
+
+# --- as it should be
+setup; update
+check "a release with a new kernel: written by itself, the old one kept, then one restart" \
+  "[[ $rc == 0 ]] && b_is new && on 2 && cmp -s $T/boot/boot_b.prev $T/old_b && grep -q ^RESTART $T/calls && others && [[ \$(state) == pending-reboot ]]"
+restart
+check "the phone comes back healthy: the release and its kernel stay" "[[ $rc == 0 ]] && b_is new && on 2 && calm && [[ -z \$(state) ]]"
+setup; sed -i 's/^linux.*/linux-omamobile-sm8150 7.0.0.r23-4/' "$T/new/installed"; cp "$T"/share/guacamoleb/* "$T/new/share/guacamoleb/"; echo $OLD > "$T/new/share/kernel.release"; update; restart
+check "the same kernel under a new package number: nothing is written, the release stays" "[[ $rc == 0 ]] && b_is old && on 2 && ! grep -q 'write boot_b' $T/calls"
+setup; sed -i 's/^linux.*/linux-omamobile-sm8150 7.0.0.r23-3/' "$T/new/installed"; update
+check "a release without a new kernel: boot_b isn't touched" "[[ $rc == 0 ]] && b_is old && on 2 && ! grep -q 'write boot_b' $T/calls"
+
+# --- who writes by itself
+CHANNEL=testing setup; update; restart
+check "the channel testing: only staged, as before; the release stays" "[[ $rc == 0 ]] && b_is old && on 2"
+setup; echo AUTO_WRITE=no > "$T/conf"; power 5 Discharging 0; update
+check "AUTO_WRITE=no on the channel stable: not written, and the battery isn't asked" "[[ $rc == 0 ]] && b_is old && on 2"
+CHANNEL=testing setup; echo AUTO_WRITE=yes > "$T/conf"; update
+check "AUTO_WRITE=yes on the channel testing: written" "[[ $rc == 0 ]] && b_is new && on 2"
+CHANNEL=stable-old setup; update
+check "a channel whose name only begins like it: not written" "[[ $rc == 0 ]] && b_is old"
+setup; sed -i 's/^#//; 1!G;h;$!d' "$T/mirrorlist"; update
+check "the first active server is the one that counts" "[[ $rc == 0 ]] && b_is old"
+
+# --- refused before anything is downloaded or changed
+no() { # WHAT WORDS
+  update; check "refused before it starts: $1" "[[ $rc == 1 && \$out == *\"$2\"* ]] && untouched && calm"
+}
+setup; power 29 Discharging 0; no "29 % and no charger" "battery at 29 %: charge to 30 %"
+setup; power 9 Charging 1; no "9 %, charging" "let it charge to 10 %"
+setup; rm "$T/power/battery/capacity"; no "a battery nobody can read" "level can't be read"
+setup; echo "androidboot.slot_suffix=_a" > "$T/cmdline"; no "started from slot a" "not booted from slot b"
+setup; echo "AUTO_WRITE=perhaps" > "$T/conf"; no "a setting nobody can read" "must be yes or no"
+setup; printf '#!/bin/bash\necho Avail; echo 1000\n' > "$T/bin/df"; chmod +x "$T/bin/df"; no "no room for the copy of the old one" "no room for a copy of boot_b"
+setup; rm "$T/dev/boot_b"; update; check "refused before it starts: no such partition, and none is made" "[[ $rc == 1 && ! -e $T/dev/boot_b ]] && on 1"
+setup; power 10 Charging 1; update; check "10 % and a charger is enough" "[[ $rc == 0 ]] && b_is new"
+setup; power 10 Discharging 1; update; check "also when only the plug says so" "[[ $rc == 0 ]] && b_is new"
+
+setup; printf '#!/bin/bash\nexit 2\n' > "$T/old-writer"; chmod +x "$T/old-writer"; OMAMOBILE_UPDATE_BOOTUPDATE=$T/old-writer update
+check "a kernel package too old to be asked: as before" "[[ $rc == 0 ]] && on 2"
+
+# --- the kernel package refuses when the rest is already installed: the release goes back whole
+whole() { # WHAT WORDS
+  update
+  check "goes back whole: $1" "[[ $rc == 1 && \$out == *\"$2\"* ]] && all_back && grep -q ^RESTART $T/calls && grep -q 'wall.*could not be written' $T/calls && [[ \$(state) == rolled-back ]]"
+  restart; check "  and the next start is a quiet one" "[[ $rc == 0 && -z \$(state) ]] && all_back && calm"
+}
+setup; printf '#!/bin/bash\necho 12 > %s/power/battery/capacity\n' "$T" > "$T/meanwhile"; chmod +x "$T/meanwhile"
+whole "the battery ran down during the download" "battery at 12 %"
+setup; img "$T/new/share/guacamoleb/boot.img" $NEW oneplus,guacamoleb nopin; rec "$T/new/share/guacamoleb/boot.img"; whole "an image without the PIN screen on an encrypted phone" "has no PIN screen"
+setup; img "$T/new/share/guacamoleb/boot.img" $NEW oneplus,hotdogb pin; rec "$T/new/share/guacamoleb/boot.img"; whole "an image for the other phone" "is not for this phone"
+setup; printf X | /usr/bin/dd of="$T/new/share/guacamoleb/boot.img" bs=1 seek=6000 conv=notrunc status=none; whole "a damaged image" "does not match its recorded sha256"
+setup; rm "$T/new/$NEW/modules.dep"; whole "a kernel without its modules" "no modules.dep"
+setup; echo "fail 1" > "$T/dd-how"; whole "the write breaks off once" "restored the previous boot_b"
+setup; echo "lie 1" > "$T/dd-how"; whole "it reads back wrong once" "restored the previous boot_b"
+setup; echo "fail 5" > "$T/dd-how"; update   # the package's own write and its three tries fail; the updater's second one works
+check "the package can't put it back, the updater can" "[[ $rc == 1 ]] && all_back && [[ \$(state) == rolled-back ]]"
+setup; echo "fail 99" > "$T/dd-how"; update
+check "nobody can put it back: DO NOT RESTART, no restart, the mark and both copies stay" \
+  "[[ $rc == 1 && -e $T/boot/writing-boot_b ]] && calm && grep -q 'wall.*DO NOT RESTART' $T/calls && cmp -s $T/boot/boot_b.prev $T/old_b && cmp -s $T/snap/omamobile-update/update-*/boot_b.img $T/old_b"
+rm "$T/dd-how"; "$tool" boot-previous --yes >/dev/null 2>&1; out=''
+check "  a second try from the running phone repairs it" "all_back && [[ \$(state) == rolled-back ]]"
+setup; printf 'printf "app 1-1\\n" > %s/installed; exit 1\n' "$T" | cat <(echo '#!/bin/bash') - > "$T/meanwhile"; chmod +x "$T/meanwhile"; update --next-boot
+check "--next-boot: a kernel that got in needs no second look" "b_is new && calm"
+setup; echo "lie 1" > "$T/dd-how"; update --next-boot
+check "--next-boot: a kernel that didn't get in restarts nothing now" "[[ $rc == 1 && \$(state) == failed-changed ]] && b_is old && on 2 && calm"
+restart; check "  the next start puts the rest back" "all_back && [[ \$(state) == rolled-back ]]"
+
+# --- the new kernel starts, but something is broken with it
+setup; update; echo "new-broken.service loaded failed failed x" > "$T/failed"; restart
+check "a broken release: the old kernel and the old system come back together" "[[ $rc == 1 ]] && all_back && grep -q ^RESTART $T/calls && [[ \$(state) == rolled-back ]]"
+: > "$T/failed"; restart; check "  once, and that is all" "[[ $rc == 0 && -z \$(state) ]] && all_back && calm"
+setup; update; : > "$T/cards"; restart; check "a kernel without sound: the same" "all_back && [[ \$(state) == rolled-back ]]"
+setup; update; for ((i = 0; i < 3; i++)); do sed -i "s/^attempts=.*/attempts=$i/" "$T/snap/omamobile-update/pending"; done; sed -i 's/^attempts=.*/attempts=3/; s/^state=.*/state=checking/' "$T/snap/omamobile-update/pending"; restart
+check "a kernel that starts and dies three times before the check ends: goes back at the fourth start" "all_back && [[ \$(state) == rolled-back ]]"
+
+# --- the power goes
+setup; echo "cut 1" > "$T/dd-how"; update
+check "in the middle of the write: boot_b is half an image, so the phone does NOT start by itself" "[[ $rc != 0 ]] && ! starts && ! b_is old && ! b_is new"
+check "  both copies of the old kernel are whole, for the repair from a computer" "cmp -s $T/boot/boot_b.prev $T/old_b && cmp -s $T/snap/omamobile-update/update-*/boot_b.img $T/old_b && [[ -e $T/boot/writing-boot_b ]]"
+rm "$T/dd-how"; restart     # the repair started it once from memory (fastboot boot), boot_b as it was
+check "  started once from a computer, the phone repairs itself: old kernel and old system" "all_back && [[ \$(state) == rolled-back ]]"
+restart; check "  and stays so" "[[ -z \$(state) ]] && all_back && calm"
+setup; echo "cut-after 1" > "$T/dd-how"; update; rm "$T/dd-how"
+check "right after the last byte: the new kernel starts" "b_is new && starts && [[ \$(state) == upgrading ]]"
+restart; check "  and it goes back whole, since nobody saw the update end" "all_back && [[ \$(state) == rolled-back ]]"
+setup; printf '#!/bin/bash\nkill -9 -- -$(ps -o pgid= -p $$ | tr -d " ")\n' > "$T/meanwhile"; chmod +x "$T/meanwhile"; update; rm "$T/meanwhile"
+check "before the write: the old kernel is whole" "b_is old && starts && [[ \$(state) == upgrading ]]"
+restart; check "  and the half installed system goes back" "all_back && [[ \$(state) == rolled-back ]]"
+setup; update; echo "new-broken.service loaded failed failed x" > "$T/failed"; echo "cut 1" > "$T/dd-how"
+echo boot-2 > "$T/proc/sys/kernel/random/boot_id"; out=$(setsid -w "$tool" verify 2>&1); rm "$T/dd-how"
+check "while the old kernel is put back: half an image again, the copy is whole" "! starts && cmp -s $T/snap/omamobile-update/update-*/boot_b.img $T/old_b"
+: > "$T/failed"; restart; check "  started once from a computer, it finishes going back" "all_back && [[ \$(state) == rolled-back ]]"
+
+echo "$pass passed, $fail failed"; ((fail == 0))

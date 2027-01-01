@@ -37,11 +37,15 @@
 #        boot_b copy differs, then reboot. A pending update is rolled back the usual way instead.
 #   omamobile-sm8150-update kernel-previous [--dry-run] [--undo]
 #        the kernel before this one back into boot_b: for a new kernel that starts but misbehaves. Only the kernel goes back,
-#        / stays (its package too: an update leaves boot_b alone unless AUTO_WRITE=yes). Checks that the saved image is
+#        / stays (its package too: an update leaves boot_b alone unless AUTO_WRITE is on). Checks that the saved image is
 #        whole, for this phone, has its modules here and the PIN screen on an encrypted phone; then
 #        omamobile-sm8150-boot-update writes it, in a system job of its own, so a lost ssh connection can't cut it. Never restarts.
 #        --dry-run: every check, every reason it would refuse (exit 1), nothing written. --undo: the installed kernel package's
 #        image again.
+#
+# A new kernel is written by the kernel package itself where AUTO_WRITE is on (omamobile-sm8150-boot-update; a phone on the
+# channel "stable" by default). begin and run refuse before they start when it couldn't be written now, and an update whose
+# kernel didn't get into boot_b is undone as a whole.
 #
 # State: /.snapshots/omamobile-update (the @snapshots subvolume, so a rollback of / keeps it).
 # Gate, each part against the baseline taken just before the update: the boot finishes
@@ -68,6 +72,7 @@ WRITING=${OMAMOBILE_UPDATE_WRITING:-/var/lib/omamobile/boot/writing-boot_b}
 INHIBIT=${OMAMOBILE_UPDATE_INHIBIT-systemd-inhibit --what=shutdown:sleep --mode=block --who=omamobile-sm8150-update --why=boot_b}
 # says whether a boot image can ask for the PIN of an encrypted phone (linux-omamobile-sm8150)
 IMGINFO=${OMAMOBILE_UPDATE_IMGINFO:-/usr/lib/omamobile/sm8150/boot-image-info}
+BOOTUPDATE=${OMAMOBILE_UPDATE_BOOTUPDATE:-/usr/bin/omamobile-sm8150-boot-update}   # writes a new kernel
 CARDS=${OMAMOBILE_UPDATE_CARDS:-/proc/asound/cards}
 DRI=${OMAMOBILE_UPDATE_DRI:-/dev/dri}
 PROC=${OMAMOBILE_UPDATE_PROC:-/proc}
@@ -429,6 +434,13 @@ begin_update() { # $1 mode, $2 force: baseline, boot_b copy, snapshot; sets ID a
   if [[ -f $STATE/pending && $force == 0 ]]; then
     die "update $(getp id) is pending ($(getp state)): 'verify' finishes it; --force starts anew"
   fi
+  # where a new kernel is written by itself: refuse now, before anything is downloaded or changed, what the kernel
+  # package would refuse half way through (battery, slot, room). As omamobile-boot-update's preflight does upstream
+  local why rc=0
+  if [[ -x $BOOTUPDATE ]]; then
+    why=$("$BOOTUPDATE" preflight 2>&1) || rc=$?      # 2: a kernel package too old to be asked
+    ((rc != 1)) || die "not updating: ${why##*refused: }"
+  fi
   if [[ -z ${OMAMOBILE_UPDATE_TEST:-} ]]; then
     [[ $(findmnt -no FSTYPE / 2>/dev/null) == btrfs && $(findmnt -no FSTYPE "$SNAP" 2>/dev/null) == btrfs ]] \
       || die "/ and $SNAP must be btrfs (no way back): not updating"
@@ -449,6 +461,8 @@ begin_update() { # $1 mode, $2 force: baseline, boot_b copy, snapshot; sets ID a
   [[ $mode == files ]] || adopt_hand_modules
 }
 
+kernel_in() { awk '$1 == "linux-omamobile-sm8150" { print $2 }' "$1"; }
+
 # $1 = the package step's exit code, $2 = 1: roll back now on a failed change (run), 0: at the next boot (commit).
 # Returns 0 nothing changed, 10 changed and pending, 1 failed.
 finish_update() {
@@ -459,6 +473,18 @@ finish_update() {
     log "the kernel package left boot_b unverified: putting it back"; hist "$ID boot_b-write-failed"
     if [[ -z $(getp boot_b_sha) ]] || ! restore_boot_b "$D/boot_b.img" "$(getp boot_b_sha)"; then boot_b_failed "$ID"; return 1; fi
     ((rc)) || rc=1
+  fi
+  # the hook can also refuse, or be cut off, without having touched boot_b. The system would then run on with the old
+  # kernel and nobody would know: a release comes in whole or not at all
+  if ((rc == 0)) && [[ -x $BOOTUPDATE && $(kernel_in "$D/packages.before") != "$(kernel_in "$D/packages.after")" ]]; then
+    local why wrc=0
+    why=$("$BOOTUPDATE" check-written 2>&1) || wrc=$?
+    if ((wrc == 1)); then
+      why=${why##*refused: }
+      hist "$ID kernel-not-written: $why"
+      TITLE="Update not installed" loud "The new kernel could not be written, so the whole update goes back: $why"
+      rc=1
+    fi
   fi
   if cmp -s "$D/packages.before" "$D/packages.after"; then
     if ((rc)); then log "the update failed (rc $rc) and changed nothing"; hist "$ID pacman-failed unchanged"
@@ -772,7 +798,6 @@ cmd_boot_previous() {
 
 # --- kernel-previous (#186) ---
 BOOTDIR=$(dirname "$WRITING")
-BOOTUPDATE=${OMAMOBILE_UPDATE_BOOTUPDATE:-/usr/bin/omamobile-sm8150-boot-update}
 KSHARE=${OMAMOBILE_UPDATE_KSHARE:-/usr/share/omamobile/sm8150}
 MODDIR=${OMAMOBILE_UPDATE_MODULES:-/usr/lib/modules}
 COMPAT=${OMAMOBILE_UPDATE_COMPAT:-/proc/device-tree/compatible}
@@ -839,8 +864,8 @@ cmd_kernel_previous() {
   fi
   ! pgrep -x pacman >/dev/null 2>&1 || no "pacman is running"
   if [[ -e $BOOTDIR/lock ]] && ! flock -n "$BOOTDIR/lock" true; then no "boot_b is being written right now"; fi
-  ! grep -qs '^AUTO_WRITE=yes' "${OMAMOBILE_UPDATE_BOOTCONF:-/etc/omamobile/boot-update.conf}" \
-    || echo "note AUTO_WRITE=yes: the next kernel package writes boot_b again"
+  [[ $("$BOOTUPDATE" auto 2>/dev/null) != yes ]] \
+    || echo "note a new kernel is written by itself on this phone: the next kernel package writes boot_b again"
 
   if ((bad)); then log "kernel-previous: refused, nothing written"; return 1; fi
   if ((undo)); then set -- write --force; else set -- rollback --force; fi

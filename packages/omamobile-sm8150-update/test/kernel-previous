@@ -72,7 +72,7 @@ EOF
     OMAMOBILE_UPDATE_BOOT_B=$T/dev/boot_b OMAMOBILE_UPDATE_WRITING=$T/boot/writing-boot_b OMAMOBILE_UPDATE_INHIBIT='' \
     OMAMOBILE_UPDATE_IMGINFO=$k/lib/boot-image-info OMAMOBILE_UPDATE_BOOTUPDATE=$k/bin/omamobile-sm8150-boot-update OMAMOBILE_UPDATE_KJOB='' \
     OMAMOBILE_UPDATE_KSHARE=$T/share OMAMOBILE_UPDATE_MODULES=$T/modules OMAMOBILE_UPDATE_COMPAT=$T/compat OMAMOBILE_UPDATE_CMDLINE=$T/cmdline \
-    OMAMOBILE_UPDATE_ROOT_SOURCE=/dev/mapper/root OMAMOBILE_UPDATE_BOOTCONF=$T/conf OMAMOBILE_UPDATE_STAGED=$T/stage/boot-guacamoleb.img \
+    OMAMOBILE_UPDATE_ROOT_SOURCE=/dev/mapper/root OMAMOBILE_UPDATE_STAGED=$T/stage/boot-guacamoleb.img \
     OMA_TESTING=1 OMA_SHARE=$T/share OMA_MODULES=$T/modules OMA_STAGE_DIR=$T/stage OMA_STATE_DIR=$T/boot OMA_CONF=$T/conf OMA_COMPAT_FILE=$T/compat \
     OMA_CMDLINE_FILE=$T/cmdline OMA_BOOT_DEV=$T/dev/boot_b OMA_FILL=$T/no-fill OMA_INFO=$k/lib/boot-image-info OMA_ROOT_SOURCE=/dev/mapper/root
 }
@@ -128,6 +128,6 @@ check "that fails too: DO NOT RESTART, and the mark stays" "[[ $rc == 1 && -e $T
 rm "$T/dd-fails"; run
 check "and the next run repairs it" "[[ $rc == 0 && ! -e $T/boot/writing-boot_b ]] && old_there"
 start; echo AUTO_WRITE=yes > "$T/conf"; run --dry-run
-check "AUTO_WRITE=yes is said" "[[ $rc == 0 && \$out == *'AUTO_WRITE=yes: the next kernel package writes boot_b again'* ]]"
+check "a phone that writes kernels by itself: said" "[[ $rc == 0 && \$out == *'the next kernel package writes boot_b again'* ]]"
 
 echo "$pass passed, $fail failed"; ((fail == 0))

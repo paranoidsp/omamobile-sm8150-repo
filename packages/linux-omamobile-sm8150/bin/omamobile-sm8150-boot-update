@@ -3,9 +3,14 @@
 # omamobile-sm8150-boot-update: stage and (only when allowed) write this
 # OnePlus 7 / 7T's boot image from linux-omamobile-sm8150.
 #
-#   hook            pacman hook entry: stage; write boot_b only if AUTO_WRITE=yes
+#   hook            pacman hook entry: stage; write boot_b only if AUTO_WRITE is on
 #   stage           stage the image under /boot/omamobile/ only
 #   write [--force] write boot_b now (--force: when the config does not allow it)
+#   auto            "yes" or "no": does this phone write boot_b by itself
+#   preflight       before an update: could boot_b be written by itself now? Changes nothing; exit 1 with the
+#                   reason (0 when it isn't written by itself). omamobile-sm8150-update asks before it starts
+#   check-written   after an update: does boot_b hold the installed kernel package's image, where it is written by
+#                   itself? exit 1 with the reason. omamobile-sm8150-update then undoes the whole update
 #   status          what this phone is, what the package holds, what boot_b holds
 #   rollback --force [--no-modules]
 #                   write boot_b.prev back to boot_b (same checks as write; refused when
@@ -16,8 +21,10 @@
 #  - writes only the partition named boot_b, by partlabel
 #    (/dev/disk/by-partlabel/boot_b, conv=nocreat,notrunc,fsync), and only when the
 #    phone booted from slot b; no other partition path appears in this file;
-#  - writes only if /etc/omamobile/boot-update.conf says AUTO_WRITE=yes
-#    (absent file = no), or `write --force` was typed by a person;
+#  - writes only if /etc/omamobile/boot-update.conf says AUTO_WRITE=yes, or `write --force` was
+#    typed by a person. Without that file (or that line) a phone that follows the channel "stable" writes, since
+#    only releases that passed the gate get there and nobody else would ever write it; any other phone doesn't;
+#  - by itself only with 30 % battery, or 10 % and a charger: a phone that goes off half way through needs a computer;
 #  - the image must be this phone's and this package's kernel: the DTB and the kernel
 #    in it are read (boot-image-info), because both phones' images carry the same kernel;
 #  - on an encrypted phone the image must have the PIN screen in its ramdisk (boot-image-info --unlock), a
@@ -44,6 +51,7 @@ if [[ ${OMA_TESTING:-} == 1 ]]; then
   SHARE=${OMA_SHARE:?}; MODULES=${OMA_MODULES:?}; STAGE_DIR=${OMA_STAGE_DIR:?}; STATE_DIR=${OMA_STATE_DIR:?}
   CONF=${OMA_CONF:?}; COMPAT_FILE=${OMA_COMPAT_FILE:?}; CMDLINE_FILE=${OMA_CMDLINE_FILE:?}; BOOT_DEV=${OMA_BOOT_DEV:?}; FILL=${OMA_FILL:?}
   # tests with made-up images leave OMA_INFO unset (images are then not looked into); a phone always checks
+  MIRRORLIST=${OMA_MIRRORLIST:-/nonexistent}; POWER=${OMA_POWER:-/nonexistent}
   INFO=${OMA_INFO:-}; ROOT_SOURCE=${OMA_ROOT_SOURCE:-/dev/sda1}; BOOT_ID_FILE=${OMA_BOOT_ID:-/nonexistent}
   read -r -a INHIBIT <<<"${OMA_INHIBIT:-}"
 else
@@ -58,6 +66,8 @@ else
   BOOT_DEV=/dev/disk/by-partlabel/boot_b
   FILL=/usr/lib/omamobile/sm8150/fill-bd-address
   INFO=/usr/lib/omamobile/sm8150/boot-image-info
+  MIRRORLIST=/etc/pacman.d/omamobile-sm8150-mirrorlist
+  POWER=/sys/class/power_supply
   ROOT_SOURCE=$(findmnt -nro SOURCE / || echo /dev/mapper/unknown)   # not known: as if encrypted
   BOOT_ID_FILE=/proc/sys/kernel/random/boot_id
   INHIBIT=(systemd-inhibit --what=shutdown:sleep --mode=block --who=omamobile-sm8150-boot-update --why=boot_b)
@@ -66,7 +76,14 @@ WRITING=$STATE_DIR/writing-boot_b
 KEEP_DIR=$MODULES/.omamobile-keep   # filled by the package's pre_upgrade
 
 say() { printf '%s: %s\n' "${0##*/}" "$*"; }
-die() { printf '%s: refused: %s\n' "${0##*/}" "$*" >&2; exit 1; }
+# why boot_b wasn't written by itself, for check-written; only the hook leaves it
+REFUSED=$STATE_DIR/auto-refused
+NOTE_REFUSAL=0
+die() {
+  printf '%s: refused: %s\n' "${0##*/}" "$*" >&2
+  if ((NOTE_REFUSAL)); then { mkdir -p "$STATE_DIR" && printf '%s\n' "$*" > "$REFUSED"; } 2>/dev/null || true; fi
+  exit 1
+}
 
 sha_of() { sha256sum < "$1" | cut -d' ' -f1; }
 sha_head() { head -c "$2" "$1" | sha256sum | cut -d' ' -f1; } # file bytes
@@ -106,8 +123,15 @@ verify_package_image() {
 
 # ---- config ---------------------------------------------------------------
 AUTO_WRITE=no
+# the first active Server line is the channel this phone follows
+follows_stable() {
+  local server
+  server=$(sed -n 's/^[[:space:]]*Server[[:space:]]*=[[:space:]]*//p' "$MIRRORLIST" 2>/dev/null | head -n1) || true
+  [[ $server =~ /releases/download/stable/?[[:space:]]*$ ]]
+}
 read_conf() {
   AUTO_WRITE=no
+  if follows_stable; then AUTO_WRITE=yes; fi
   [[ -e $CONF ]] || return 0
   local line n=0 v
   while IFS= read -r line || [[ -n $line ]]; do
@@ -173,6 +197,32 @@ verify_staged() {
 }
 
 # ---- write ----------------------------------------------------------------
+MIN_BATTERY=30 MIN_CHARGING=10
+check_battery() {
+  local d level='' charging=0 n
+  for d in "$POWER"/*/; do   # as omamobile-sm8150-small-updates looks: one part has the level, another may have the plug
+    [[ ${d##*/power_supply/} != tcpm-source-psy-* && $(cat "${d}scope" 2>/dev/null) != Device ]] || continue
+    if [[ $(cat "${d}type" 2>/dev/null) == Battery ]]; then
+      n=$(cat "${d}capacity" 2>/dev/null) || n=''
+      if [[ -z $level && $n =~ ^[0-9]+$ ]]; then level=$n; fi
+      case $(cat "${d}status" 2>/dev/null) in Charging | Full) charging=1 ;; esac
+    elif [[ $(cat "${d}online" 2>/dev/null) == 1 ]]; then charging=1; fi
+  done
+  [[ -n $level ]] || die "the battery's level can't be read, so boot_b is not written by itself"
+  if ((level >= MIN_BATTERY || (charging && level >= MIN_CHARGING))); then return 0; fi
+  if ((charging)); then die "battery at $level %: let it charge to $MIN_CHARGING % first"; fi
+  die "battery at $level %: charge to $MIN_BATTERY % or plug in the charger first"
+}
+
+# room for a copy of boot_b in STATE_DIR (it replaces one, but only once it is whole) and for the image to check
+check_space() {
+  local d=$STATE_DIR need avail
+  while [[ ! -d $d ]]; do d=$(dirname "$d"); done
+  need=$(($(size_of "$BOOT_DEV") + $(size_of "$IMG") + 16 * 1024 * 1024))
+  avail=$(df -B1 --output=avail "$d" | tail -n1)
+  ((avail >= need)) || die "no room for a copy of boot_b in $d ($((need / 1048576)) MB needed, $((avail / 1048576)) MB free)"
+}
+
 check_slot_b() {
   grep -qw -- 'androidboot.slot_suffix=_b' "$CMDLINE_FILE" \
     || die "not booted from slot b (no androidboot.slot_suffix=_b in $CMDLINE_FILE)"
@@ -401,6 +451,35 @@ with_lock() {
   flock -n 9 || die "another omamobile-sm8150-boot-update is running"
 }
 
+# holds_package_image: boot_b holds this package's image for this phone
+holds_package_image() {
+  local t want
+  mkdir -p "$STATE_DIR"
+  t=$(mktemp -p "$STATE_DIR" ".check.XXXXXX"); STAGED=$t   # cleanup() removes it
+  make_phone_image "$t"
+  want=$(sha_of "$t")
+  [[ $(sha_head "$BOOT_DEV" "$(size_of "$t")") == "$want" ]]
+}
+
+cmd_preflight() {
+  read_conf
+  [[ $AUTO_WRITE == yes ]] || { say "boot_b is not written by itself on this phone"; return 0; }
+  detect_device
+  check_slot_b; check_boot_dev
+  [[ ! -e $WRITING ]] || die "an earlier write of boot_b was not finished: run ${0##*/} rollback --force first"
+  check_battery; check_space
+  say "boot_b can be written"
+}
+
+cmd_check_written() {
+  read_conf
+  [[ $AUTO_WRITE == yes ]] || { say "boot_b is not written by itself on this phone"; return 0; }
+  detect_device; verify_package_image; check_boot_dev
+  [[ ! -e $WRITING ]] || die "boot_b was being written and is not verified"
+  holds_package_image || die "boot_b does not hold the installed kernel $RELEASE: $(cat "$REFUSED" 2>/dev/null || echo 'the package never wrote it')"
+  say "boot_b holds the installed kernel $RELEASE"
+}
+
 cmd_status() {
   detect_device
   read_conf
@@ -421,14 +500,17 @@ cmd_status() {
 main() {
   local cmd=${1:-}; shift || true
   # before anything that can refuse: the running kernel needs its modules whatever happens to the image
-  if [[ $cmd == hook ]]; then keep_modules; fi
+  if [[ $cmd == hook ]]; then keep_modules; rm -f -- "$REFUSED"; NOTE_REFUSAL=1; fi
   case $cmd in
     hook | stage | write | rollback)
       detect_device
       verify_package_image
       ;;
     status) cmd_status; return ;;
-    *) echo "usage: ${0##*/} hook|stage|write [--force]|rollback --force|status" >&2; exit 2 ;;
+    auto) read_conf; echo "$AUTO_WRITE"; return ;;
+    preflight) cmd_preflight; return ;;
+    check-written) cmd_check_written; return ;;
+    *) echo "usage: ${0##*/} hook|stage|write [--force]|rollback --force|auto|preflight|check-written|status" >&2; exit 2 ;;
   esac
   read_conf
   case $cmd in
@@ -436,11 +518,14 @@ main() {
     hook)
       do_stage
       if [[ $AUTO_WRITE != yes ]]; then
-        say "AUTO_WRITE is not yes in $CONF: boot_b left alone. To write it: sudo ${0##*/} write --force"
+        say "AUTO_WRITE is not on ($CONF): boot_b left alone. To write it: sudo ${0##*/} write --force"
         drop_unused_modules
         return 0
       fi
-      check_slot_b; check_boot_dev; with_lock
+      check_slot_b; check_boot_dev
+      # nothing to write needs no battery
+      if ! holds_package_image; then check_battery; fi
+      rm -f -- "$STAGED"; with_lock
       verify_staged; do_write "$STAGED" write; rm -f "$STAGED"; drop_unused_modules
       ;;
     write)
@@ -448,7 +533,7 @@ main() {
       [[ ${1:-} == --force ]] && force=1
       do_stage
       if [[ $AUTO_WRITE != yes && $force != 1 ]]; then
-        die "AUTO_WRITE is not yes in $CONF (use --force to write by hand)"
+        die "AUTO_WRITE is not on ($CONF; use --force to write by hand)"
       fi
       check_slot_b; check_boot_dev; with_lock
       verify_staged; do_write "$STAGED" write; rm -f "$STAGED"; drop_unused_modules

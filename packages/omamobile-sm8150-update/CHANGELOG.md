@@ -3,6 +3,12 @@
 What changes for someone using the phone, newest first. A version is what `pacman -Q` shows (without the
 final `-1`). Features raise the middle number, fixes the last.
 
+## 0.7.13 (unreleased)
+
+- On a phone that follows the channel `stable`, an update that brings a new kernel also writes its start image, and keeps the old one. Phones on another channel write it only with `AUTO_WRITE=yes` in `/etc/omamobile/boot-update.conf`, as before; `AUTO_WRITE=no` switches it off everywhere.
+- Before such an update it looks at the battery (30 %, or 10 % on a charger), the room for the copies and the start image that is there now, and says why it doesn't begin.
+- If the new start image was not written, the whole update is taken back, instead of leaving new modules with the old kernel.
+
 ## 0.7.12 (unreleased)
 
 - No change on the phone: comments only.

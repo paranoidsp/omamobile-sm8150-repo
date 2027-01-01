@@ -133,13 +133,16 @@ fresh() { # recreate the fake phone: boot_b (64 KiB of 'O'), decoy partitions, s
   printf dep > "$t/phone/modules/$rel/modules.dep"
   rm -f "$t/phone/etc/boot-update.conf"
   printf '0123456789abcdef0123456789abcdef\n' > "$t/phone/machine-id"
+  mkdir -p "$t/phone/power/bms" "$t/phone/power/usb"; echo Battery > "$t/phone/power/bms/type"; echo USB > "$t/phone/power/usb/type"
+  battery 80 Discharging 0; printf 'Server = https://example.org/releases/download/testing\n' > "$t/phone/mirrorlist"
   O_BOOT_B=$(sha256sum < "$t/phone/dev/boot_b" | cut -d' ' -f1)
   O_DECOYS=$(cat "$t/phone/dev/boot_a" "$t/phone/dev/modemst1" | sha256sum)
 }
+battery() { echo "$1" > "$t/phone/power/bms/capacity"; echo "$2" > "$t/phone/power/bms/status"; echo "$3" > "$t/phone/power/usb/online"; }
 run() { # args...: run the tool against the fake phone; sets rc and out
   set +e
   out=$(OMA_TESTING=1 OMA_SHARE="$S" OMA_MODULES="$t/phone/modules" OMA_STAGE_DIR="$t/phone/boot/omamobile" \
-        OMA_STATE_DIR="$t/phone/state" OMA_CONF="$t/phone/etc/boot-update.conf" OMA_COMPAT_FILE="$t/phone/compat" \
+        OMA_STATE_DIR="$t/phone/state" OMA_CONF="$t/phone/etc/boot-update.conf" OMA_POWER="$t/phone/power" OMA_MIRRORLIST="$t/phone/mirrorlist" OMA_COMPAT_FILE="$t/phone/compat" \
         OMA_CMDLINE_FILE="$t/phone/cmdline" OMA_BOOT_DEV="$t/phone/dev/boot_b" \
         OMA_FILL="$t/root/usr/lib/omamobile/sm8150/fill-bd-address" OMA_MACHINE_ID="$t/phone/machine-id" "$BIN" "$@" 2>&1)
   rc=$?
@@ -182,11 +185,45 @@ grep -q 'read back OK' <<<"$out" || fail "says it read back"
 grep -q 'nothing was rebooted' <<<"$out" || fail "never reboots"
 pass "AUTO_WRITE=yes: boot_b written by the package image, previous boot_b kept as boot_b.prev (sha256 recorded), slot a and modem untouched"
 
+run check-written; [[ $rc == 0 ]] || fail "check-written: boot_b holds the image ($out)"
+battery 5 Discharging 0; run hook
+[[ $rc == 0 ]] || fail "nothing to write: an empty battery doesn't matter ($out)"
+
 # idempotent: a second run writes nothing and keeps the same prev
 run hook
 [[ $rc == 0 && $(sha256sum < "$t/phone/state/boot_b.prev" | cut -d' ' -f1) == "$O_BOOT_B" ]] || fail "second run keeps boot_b.prev"
 grep -q 'already holds this image' <<<"$out" || fail "second run is a no-op"
 pass "second run is a no-op and keeps boot_b.prev"
+
+# without the file: the channel decides; the file wins over the channel
+keep_phone=$t/phone.keep; cp -R "$t/phone" "$keep_phone"
+fresh; run auto; [[ $rc == 0 && $out == no ]] || fail "the channel testing: not by itself ($out)"
+run check-written; [[ $rc == 0 ]] || fail "check-written says nothing where it isn't written by itself ($out)"
+printf '# x\nServer = https://example.org/releases/download/stable\n' > "$t/phone/mirrorlist"
+run auto; [[ $out == yes ]] || fail "the channel stable: by itself ($out)"
+run check-written; [[ $rc == 1 ]] || fail "check-written: an older image is seen ($out)"
+run hook; [[ $rc == 0 && $(boot_b_head) == "$img_sha" ]] || fail "the channel stable: the hook writes ($out)"
+fresh; printf 'Server = https://example.org/releases/download/stable\n' > "$t/phone/mirrorlist"; echo AUTO_WRITE=no > "$t/phone/etc/boot-update.conf"
+run hook; [[ $rc == 0 && $(boot_b_all) == "$O_BOOT_B" ]] || fail "AUTO_WRITE=no wins over the channel ($out)"
+for l in '#Server = https://example.org/releases/download/stable' 'Server = https://example.org/releases/download/stable2' 'Server = https://example.org/stable'; do
+  printf '%s\n' "$l" > "$t/phone/mirrorlist"; rm -f "$t/phone/etc/boot-update.conf"; run auto; [[ $out == no ]] || fail "'$l' is not the channel stable"
+done
+pass "without a setting only a phone on the channel stable writes by itself"
+
+# the battery: 30 %, or 10 % and a charger; asked before an update (preflight) and again by the hook, never by --force
+for c in '29 Discharging 0:1' '30 Discharging 0:0' '9 Charging 1:1' '10 Charging 0:0' '10 Discharging 1:0' ' Full 1:1'; do
+  fresh; echo AUTO_WRITE=yes > "$t/phone/etc/boot-update.conf"; IFS=' ' read -r a b d <<<"${c%:*}"
+  if [[ $c == ' '* ]]; then a='' b=Full d=1; fi
+  battery "$a" "$b" "$d"; run preflight; [[ $rc == "${c#*:}" && $(boot_b_all) == "$O_BOOT_B" ]] || fail "preflight with battery '$c' ($out)"
+  run hook; [[ $rc == "${c#*:}" ]] || fail "hook with battery '$c' ($out)"
+  if [[ $rc == 1 ]]; then
+    [[ $(boot_b_all) == "$O_BOOT_B" && -s $t/phone/state/auto-refused ]] || fail "battery '$c': boot_b left alone, the reason kept"
+    run check-written; { [[ $rc == 1 ]] && grep -q battery <<<"$out"; } || fail "check-written gives the hook's reason ($out)"
+    run write --force; [[ $rc == 0 && $(boot_b_head) == "$img_sha" ]] || fail "a person with --force decides ($out)"
+  fi
+done
+pass "the battery decides whether boot_b is written by itself"
+rm -rf "$t/phone"; mv "$keep_phone" "$t/phone"
 
 # rollback
 run rollback
