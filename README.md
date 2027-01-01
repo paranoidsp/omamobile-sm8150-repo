@@ -11,6 +11,10 @@ their own repositories ([omamobile-crash-forensics](https://github.com/paranoids
 
 Work in progress, for our own two phones. Use at your own risk.
 
+## A OnePlus 7 that no longer starts
+
+[Repair it from a computer with Linux, and keep your files](docs/repair-oneplus-7.md).
+
 ## Channels
 
 Each channel is a GitHub Release of this repository whose assets are the repository files:
