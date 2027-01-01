@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""bootimg: take an Android start image (header version 0, no second stage) apart, and put changed parts back.
+
+  bootimg unpack IMG DIR                            DIR/kernel, DIR/ramdisk, DIR/cmdline (DIR is new)
+  bootimg pack BASE OUT [--kernel FILE] [--ramdisk FILE] [--cmdline TEXT]
+                                                    BASE with these parts in place of its own; all else of its header stays
+
+Writes the same bytes as AOSP's mkbootimg. Not that one, because Ubuntu 24.04's doesn't start (it lacks a module of its own)."""
+import argparse
+import hashlib
+import os
+import struct
+import sys
+
+
+def read(path):
+    data = open(path, "rb").read()
+    ksize, _, rsize, _, ssize, _, _, page, version = struct.unpack_from("<9I", data, 8)
+    if data[:8] != b"ANDROID!" or version != 0 or ssize != 0 or page not in (2048, 4096, 8192, 16384):
+        sys.exit(f"bootimg: {path}: not a start image with header version 0 and no second stage")
+    at = page + (ksize + page - 1) // page * page
+    if len(data) < at + rsize:
+        sys.exit(f"bootimg: {path} is cut off")
+    words = data[64:576].split(b"\0")[0] + (data[608:1632].split(b"\0")[0] if data[575] else b"")
+    return bytearray(data[:page]), data[page:page + ksize], data[at:at + rsize], words
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="what", required=True)
+    u = sub.add_parser("unpack")
+    u.add_argument("image")
+    u.add_argument("dir")
+    p = sub.add_parser("pack")
+    p.add_argument("image")
+    p.add_argument("out")
+    for part in ("--kernel", "--ramdisk", "--cmdline"):
+        p.add_argument(part)
+    a = ap.parse_args()
+    head, kernel, ramdisk, words = read(a.image)
+    if a.what == "unpack":
+        os.makedirs(a.dir)
+        for name, data in (("kernel", kernel), ("ramdisk", ramdisk), ("cmdline", words)):
+            open(os.path.join(a.dir, name), "wb").write(data)
+        return
+    kernel = open(a.kernel, "rb").read() if a.kernel else kernel
+    ramdisk = open(a.ramdisk, "rb").read() if a.ramdisk else ramdisk
+    words = a.cmdline.encode() if a.cmdline is not None else words
+    if len(words) > 1535:
+        sys.exit("bootimg: the command line is too long")
+    struct.pack_into("<I", head, 8, len(kernel))
+    struct.pack_into("<I", head, 16, len(ramdisk))
+    head[64:576] = words[:512].ljust(512, b"\0")
+    head[608:1632] = words[512:].ljust(1024, b"\0")
+    digest = hashlib.sha1()
+    for part in (kernel, ramdisk, b""):
+        digest.update(part + struct.pack("<I", len(part)))
+    head[576:608] = digest.digest().ljust(32, b"\0")
+    with open(a.out, "wb") as f:
+        for part in (bytes(head), kernel, ramdisk):
+            f.write(part.ljust(-(-len(part) // len(head)) * len(head), b"\0"))
+
+
+if __name__ == "__main__":
+    main()

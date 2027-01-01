@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 # The system image for the OnePlus 7 from a published release (image/README.md), on GitHub's free arm64 runner (free for
 # public repositories). Only by hand. It uses public downloads and no secret, signs nothing and publishes no release:
-# the image, its start image and their sha256 stay on the run's page as an artifact for a few days.
-# A check that finds something makes the run fail; the image is kept all the same, with FAILED-CHECKS in its name.
+# the folder one installs from stays on the run's page as an artifact for a few days.
+# A check that finds something makes the run fail; then there is no such folder, only what the check said.
 name: image
 
 on:
@@ -34,7 +34,8 @@ jobs:
         run: |
           echo "IMAGE_WORK=$RUNNER_TEMP/image" >> "$GITHUB_ENV"
           sudo apt-get update -qq
-          sudo apt-get install -y -qq systemd-container libarchive-tools btrfs-progs zstd lz4 gnupg curl >/dev/null
+          sudo apt-get install -y -qq systemd-container libarchive-tools btrfs-progs zstd lz4 gnupg curl \
+            cpio clang lld device-tree-compiler >/dev/null
           df -h / "$RUNNER_TEMP"
       - name: The checks find what they should
         run: for t in image/checks/test_*.py; do python3 -B "$t"; done
@@ -58,13 +59,19 @@ jobs:
       - name: Image
         run: |
           image/build image a
+          find "$IMAGE_WORK/out" -maxdepth 1 -name '*.img' ! -name '*.boot.img' -delete   # the unpacked image, 7 GB
+          df -h "$IMAGE_WORK"
+      - name: The installer's folder
+        if: steps.check.outcome == 'success'
+        run: |
+          image/build kit a
           df -h "$IMAGE_WORK"
       - name: Summary
         run: |
           {
             echo "### Image from $IMAGE_RELEASE"
             echo '```'
-            cat "$IMAGE_WORK"/out/*.sha256
+            cat "$IMAGE_WORK"/out/install-a/*.sha256 || echo "no installer's folder: a check found something"
             echo
             cat "$IMAGE_WORK"/out/a.check
             echo
@@ -76,9 +83,7 @@ jobs:
         with:
           name: omamobile-guacamoleb-${{ inputs.release }}
           path: |
-            ${{ runner.temp }}/image/out/*.img.zst
-            ${{ runner.temp }}/image/out/*.boot.img
-            ${{ runner.temp }}/image/out/*.sha256
+            ${{ runner.temp }}/image/out/install-a/
             ${{ runner.temp }}/image/out/*.check
             ${{ runner.temp }}/image/out/*.files
             ${{ runner.temp }}/image/inputs/lock.sha256

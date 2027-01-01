@@ -1,0 +1,27 @@
+#!/bin/busybox ash
+# /init of the installer's reader image: runs from memory only (fastboot boot). It mounts nothing from the
+# phone's storage, sets every block device read-only, brings up USB networking with postmarketOS's own functions
+# (from the base image's ramdisk) and serves a shell on port 5000 to the computer on the other end of the cable.
+# It restarts the phone by itself after 20 minutes. Built by build-reader-img.sh.
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+/bin/busybox --install -s
+[ -e /etc/unudhcpd.conf ] && . /etc/unudhcpd.conf
+. /init_functions.sh
+. /usr/share/misc/source_deviceinfo
+mount_proc_sys_dev
+( sleep 1200; reboot -f ) &
+setup_mdev
+load_modules /lib/modules/initramfs.load
+
+lock_disks() { for d in /sys/class/block/sd* /sys/class/block/vd* /sys/class/block/mmcblk*; do
+	[ -e "$d" ] && blockdev --setro "/dev/${d##*/}"; done; }
+n=0
+while [ $n -lt 60 ] && ! grep -qx PARTNAME=modemst1 /sys/class/block/*/uevent 2>/dev/null; do sleep 1; n=$((n+1)); done
+sleep 2
+lock_disks
+echo "mobile-os-reader: disks locked, partitions: $(grep -h ^PARTNAME= /sys/class/block/*/uevent 2>/dev/null | wc -l)"
+deviceinfo_usb_serialnumber=mobile-os-reader
+setup_usb_network
+start_unudhcpd
+echo "mobile-os-reader: ready"
+while :; do nc -lk -p 5000 -e /bin/sh; sleep 1; done

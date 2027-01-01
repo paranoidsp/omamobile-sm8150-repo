@@ -1,6 +1,6 @@
 Parts of this folder come from omamobile, https://github.com/derekross/omamobile (commit b101b53 and later), under the
 MIT licence below: the package lists (packages.txt, packages.skip) and the order of the steps in in-root.sh, which
-follows its rootfs/build-inside. Everything else here is under the MIT licence in the LICENSE file of this repository.
+follows its rootfs/build-inside; and installer/tools/nv-backup, unchanged (commit b101b53). Everything else here is under the MIT licence in the LICENSE file of this repository.
 
 MIT License
 

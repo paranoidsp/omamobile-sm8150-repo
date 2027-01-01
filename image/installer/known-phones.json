@@ -1,0 +1,15 @@
+{
+  "guacamoleb": {
+    "name": "OnePlus 7",
+    "fastboot_product": "msmnile",
+    "prjname": "18857",
+    "min_battery": 30,
+    "min_battery_mv": 3800,
+    "nv_parts": ["modemst1", "modemst2", "fsg", "fsc", "persist"],
+    "start_parts": ["xbl", "xbl_config", "abl", "tz", "hyp", "aop", "devcfg", "keymaster"],
+    "_tried": "what has run on a phone of ours. Anything else is named, not refused: what is demanded stands in precheck.py judge()",
+    "tried_slot_a_android": [["11.0.0", "2021-12"]],
+    "tried_slot_a_modem": ["MPSS.HE.1.0.c11.1-00007-SM8150_GEN_PACK-2.387049.1.399262.2"],
+    "tried_slot_b_modem": ["MPSS.HE.1.0.c10-00031-SM8150_GEN_PACK-1"]
+  }
+}

@@ -1,0 +1,26 @@
+# shellcheck shell=sh
+# Shared by first-start and first-start-make (sourced). The disk: note at 16 GiB, the system 1 MiB after it (seed).
+. /usr/bin/unlock-lib
+NOTE_MIB=16384 SEED_MIB=16385 TOKEN=21
+NOTE=$RUN/seed.note
+nv() { sed -n "s/^$1=//p" $NOTE | head -1; }
+# the note into $NOTE; 1 when there is none or it makes no sense
+read_note() {
+	dd if="$1" bs=4096 skip=$((NOTE_MIB * 256)) count=1 2>/dev/null | tr -d '\000' > $NOTE
+	[ "$(head -1 $NOTE)" = "omamobile-seed 1" ] || return 1
+	nv size_mib | grep -qx '[1-9][0-9]*' && nv sha256 | grep -qx '[0-9a-f]\{64\}' && nv uuid | grep -qx '[0-9a-f-]\{36\}' &&
+		[ "$(nv size_mib)" -lt $((NOTE_MIB - 16)) ] && [ $(($(sectors "$1") / 2048)) -ge $((SEED_MIB + $(nv size_mib))) ]
+}
+# the commit: from this mark on the disk is the owner's, and nothing here ever writes it as a new one again
+committed() { cryptsetup token export --token-id $TOKEN "$1" 2>/dev/null | grep -q omamobile-first-start; }
+wipe_note() { dd if=/dev/zero of="$1" bs=4096 seek=$((NOTE_MIB * 256)) count=1 conv=notrunc,fsync 2>/dev/null; sync; klog "first: note erased"; }
+# ROOT COPY: the mark that omamobile-onboarding reads as the user, so readable whatever the umask here is
+mark_first_start() {
+	mkdir -p "$1/var/lib/omamobile" && echo "header_copy=$2" > "$1/var/lib/omamobile/first-start" &&
+		chmod 755 "$1/var/lib/omamobile" && chmod 644 "$1/var/lib/omamobile/first-start"
+}
+# the step is in the log. In the virtual machine only, unlock.pause=STEP stops there, for the power cut tries
+step() {
+	klog "first: $1"
+	if [ "$(arg unlock.virtual)" = 1 ] && [ "$(arg unlock.pause)" = "$1" ]; then klog "first: paused at $1"; sleep 3000; fi
+}

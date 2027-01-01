@@ -2,11 +2,13 @@
 # SPDX-License-Identifier: MIT
 # build: the system image for the OnePlus 7, from public downloads and a published release. See README.md beside it.
 #
-#   build [all]            fetch (once), root a, check a, image a. Exit 1 if a check finds something
+#   build [all]            fetch (once), root a, check a, image a, kit a. Exit 1 if a check finds something
 #   build fetch            download and verify every input into WORK/inputs, write its lock
 #   build root NAME        a fresh system in WORK/root-NAME, from the inputs only (no network)
 #   build check NAME       the three programs in checks/ on it
 #   build image NAME       btrfs image of it in WORK/out, with the start image and sha256
+#   build kit NAME         the folder one installs from, WORK/out/install-NAME: the image, the start image for a phone that
+#                          is encrypted at its first start, the installer, and the list of their sha256 (not signed)
 #   build compare A B      file lists and hashes of two roots
 #   build lock             after a fetch that broke off behind its last download
 #
@@ -14,9 +16,9 @@
 # IMAGE_REPLACE ("FILE.pkg.tar.zst FILE...": newer builds of packages the release has, installed in their place; the image's
 # name then ends in "+replaced" and /usr/share/omamobile-image/replaced.txt lists them: a try, not the release),
 # IMAGE_KEEP_FREE_GB (stop before a step would leave less, default 5), ALARM_MIRROR.
-# Needs: sudo, systemd-nspawn, curl, gpg, bsdtar, zstd, lz4, btrfs-progs, python 3.11; not on an ARM computer also
-# qemu-user-static with binfmt flag "F". No step removes a folder: delete WORK yourself, after checking nothing is
-# mounted in it.
+# Needs: sudo, systemd-nspawn, curl, gpg, bsdtar, zstd, lz4, btrfs-progs, python 3.11; for the kit also cpio, clang,
+# lld, dtc; not on an ARM computer also qemu-user-static with binfmt flag "F". No step removes a folder: delete
+# WORK yourself, after checking nothing is mounted in it.
 set -euo pipefail
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 repo=$(cd "$here/.." && pwd)
@@ -329,12 +331,46 @@ cmd_image() {
 	say "image in $((SECONDS - start)) s: $base.img.zst $(du -h "$base.img.zst" | cut -f1)"
 }
 
+cmd_kit() {
+	local name=${1:?kit NAME} R kit kernel f
+	R=$WORK/root-$name kit=$OUT/install-$name
+	local zst; zst=$(ls -d "$OUT/omamobile-$CODENAME-$V-$name"{,+replaced}{,-FAILED-CHECKS}.img.zst 2>/dev/null) || :
+	[[ -n $zst ]] || die "run: build image $name"
+	[[ $zst != *$'\n'* ]] || die "more than one image $name: $zst"
+	[[ $zst != *FAILED-CHECKS* ]] || die "the checks found something in this image: nobody installs it"
+	for f in "$kit" "$kit.part"; do [[ ! -e $f ]] || die "$f exists already"; done
+	local base; base=$(basename "$zst" .img.zst)
+	need_gb 5
+	say "the folder one installs from"
+	mkdir -p "$kit.part"/{tools,licenses}
+	# the start image with the first start, and the small system that looks at the phone; both out of the kernel package's
+	"$here/first-start/image" "$OUT/$base.boot.img" "$kit.part/$base.boot.img"
+	"$here/reader/make" "$OUT/$base.boot.img" "$kit.part/$base.reader.img"
+	dtc -q -I dts -O dtb -o "$kit.part/$base.dtbo.img" "$here/installer/oneplus7-empty-dtbo.dts"
+	install -m755 "$here"/installer/{install,back-to-android,precheck.py,reader-sh,seed} "$kit.part/"
+	install -m755 "$here/installer/tools/nv-backup" "$kit.part/tools/"
+	install -m644 "$here"/installer/{known-phones.json,device.conf,oneplus7-empty-dtbo.dts} "$repo/omamobile-sm8150.asc" "$kit.part/"
+	cp -R "$R/usr/share/licenses/linux-omamobile-sm8150/." "$kit.part/licenses/"
+	kernel=$(basename "$(compgen -G "$R/var/lib/pacman/local/linux-omamobile-sm8150-[0-9]*")")
+	sed "s/@V@/$V/g; s/@KERNEL@/$kernel/g" "$here/installer/SOURCE.in" > "$kit.part/SOURCE"
+	sed 's/^/  /' "$R/usr/share/omamobile/sm8150/SOURCE" >> "$kit.part/SOURCE"
+	# the system itself was looked through as a folder, and the image was compared with that folder
+	for f in "$kit.part/$base".{boot,reader}.img; do "$here/checks/firmware-owned" "$f" || die "${f##*/}: a file of the phone's maker"; done
+	# a release's page takes files below 2 GiB: install joins the parts
+	if (($(stat -c %s "$zst") < 2000000000)); then cp --reflink=auto "$zst" "$kit.part/"
+	else split -b 1900M -d -a 2 "$zst" "$kit.part/$base.img.zst."; fi
+	(cd "$kit.part" && sha256sum "$base".* > "omamobile-$CODENAME.sha256")
+	mv "$kit.part" "$kit"
+	say "$kit: $(du -sh "$kit" | cut -f1). Not signed: install wants omamobile-$CODENAME.sha256.sig by the release's key"
+}
+
 case ${1:-all} in
 fetch) cmd_fetch ;;
 lock) cmd_lock ;;
 root) cmd_root "${2:-}" ;;
 check) cmd_check "${2:-}" ;;
 image) cmd_image "${2:-}" ;;
+kit) cmd_kit "${2:-}" ;;
 compare) cmd_compare "${2:-}" "${3:-}" ;;
 all)
 	mkdir -p "$WORK"; start=$SECONDS
@@ -342,6 +378,7 @@ all)
 	cmd_root a
 	rc=0; cmd_check a || rc=1
 	cmd_image a
+	((rc)) || cmd_kit a
 	say "all in $((SECONDS - start)) s, checks $( ((rc == 0)) && echo passed || echo FAILED)"
 	exit $rc ;;
 *) sed -n '3,21p' "$0"; exit 2 ;;

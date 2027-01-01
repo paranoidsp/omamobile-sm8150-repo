@@ -1,0 +1,297 @@
+#!/bin/bash
+# install: from a OnePlus 7 with an unlocked bootloader and the maker's Android to this system's first start screen.
+#
+#   ./install             look at everything, show each command, write nothing to the phone
+#   ./install --write     do it. Cut off at any point? Put the phone into Fastboot Mode and run the same line again
+#
+#   --from DIR            take the files from this folder, not from the published release. Without it the folder this
+#                         script lies in is used when the files are there
+#   --work DIR            where files, state and the calibration copy go (default ~/mobile-os-install, 22 GB free)
+#   --again               install once more on a phone this computer finished already
+#
+# What it does, in order:
+#   1. this computer: programs, free space, the right to use the phone; the phone in Fastboot Mode: model, unlocked, battery
+#   2. the files: fetched, signature and checksums checked, the system unpacked
+#   3. a small helper system starts from the phone's memory (nothing is written), looks at both slots, and copies the
+#      phone's radio calibration to this computer
+#   4. what will be written and what is lost; you type the phone's name
+#   5. the writes: the storage, dtbo_b, boot_b, and slot b as the one the phone starts from. Nothing else, see ALLOWED
+#   6. the phone starts; what you should see, and the way back to Android
+# The looking in 1 and 3 is done by precheck.py beside this file, which cannot write.
+set -euo pipefail
+umask 077
+
+# THE ONLY PARTITIONS THIS SCRIPT CAN WRITE, and below it the only function that changes the phone.
+ALLOWED=(userdata dtbo_b boot_b)
+change() {
+  local p ok=
+  case ${1:-} in
+    flash) for p in "${ALLOWED[@]}"; do [[ $# == 3 && $2 == "$p" ]] && { ((!write)) || [[ -f $3 ]]; } && ok=1; done ;;
+    --set-active=b | reboot) [[ $# == 1 ]] && ok=1 ;;
+  esac
+  [[ $ok ]] || { echo "REFUSED: 'fastboot $*' is not on this script's list." >&2; exit 1; }
+  ((write)) || { echo "    would run: fastboot $*"; return 0; }
+  echo "    fastboot $*"
+  # without this look, fastboot would wait for ever for a phone that is gone
+  [[ $(attached) == "$serial" ]] || return 1
+  timeout 3600 fastboot -s "$serial" "$@"
+}
+
+RELEASE=https://github.com/paranoidsp/omamobile-sm8150-repo/releases/latest/download
+FINGERPRINT=E065FED6CE97AF66775842F96D63C6F492C98CA7   # the key in omamobile-sm8150.asc
+INDEX=omamobile-guacamoleb.sha256                      # names and checksums of the other files; INDEX.sig is its signature
+NAME="OnePlus 7"
+NEED_GB=17         # the unpacked system (below 16 GB) and the calibration copy
+DOWNLOAD_GB=5
+TOOK_NOT="The phone did not take the last command above. Was the cable loose? Try another one, or another port."
+BUTTONS="unplug the cable, hold Volume Up, Volume Down and Power together until FASTBOOT shows, plug the cable in"
+
+say() { printf '\n== %s\n' "$*"; }
+attached() { fastboot devices 2>/dev/null | awk '$NF == "fastboot" { print $1 }'; }
+# its own closing line is dropped: after a cut-off run it would not be true
+precheck() { python3 -I -u "$here/precheck.py" "$@" | sed '/^Nothing has been written to the phone\.$/d'; }
+
+# every end but the good one: what is wrong, what state the phone is in, what to do
+stop() {
+  printf '\nSTOPPED: %s\n' "$*"
+  if [[ -e ${me:-/nowhere}/finished ]]; then
+    echo "The system is written to the phone."
+  elif [[ -e ${me:-/nowhere}/writing ]]; then
+    echo "The phone is partly written: what was on its storage is gone, Android itself (slot a) is untouched."
+    echo "To go on, or to try again: $BUTTONS. Then run the same line. It writes everything once more."
+    echo "To go back instead: see 'The way back to Android' in $me/way-back.txt"
+  else
+    echo "Nothing has been written to the phone. When this is put right, run the same line again."
+  fi
+  exit 1
+}
+
+way_back() {
+  local again=./back-to-android
+  [[ $work == "$HOME/mobile-os-install" ]] || again+=" --work $(printf %q "$work")"
+  cat <<TEXT
+The way back to Android (everything on the phone is erased)
+  You need: this computer with fastboot, the installer's folder, the cable, a charged phone. Android is still in slot a.
+  1. $BUTTONS.
+  2. In the installer's folder: $again
+     That only looks and shows each command. The same line with --write does it.
+  It also says what to do if Android doesn't start.
+  Never lock the bootloader while this system is in slot b: the phone may then refuse to start.
+  The copy of your phone's calibration is in $me/calibration. Keep it, give it to nobody.
+  (This has not been tried on a phone yet.)
+TEXT
+}
+
+computer() {
+  say "1. This computer and the phone"
+  local p missing=() v free need=$NEED_GB
+  for p in python3 fastboot gpg zstd sha256sum timeout flock awk sed df $([[ $from ]] || echo curl); do
+    command -v "$p" >/dev/null || missing+=("$p")
+  done
+  ((${#missing[@]} == 0)) || stop "These programs are missing: ${missing[*]}. Install them with your system's package" \
+    "manager (fastboot is in the package android-tools, on Debian and Ubuntu in fastboot; gpg is in gnupg)."
+  python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 9))' || stop "Python is too old: 3.9 or newer is needed."
+  for p in precheck.py reader-sh tools/nv-backup device.conf seed known-phones.json omamobile-sm8150.asc; do
+    [[ -f $here/$p ]] || stop "The file $p is missing beside this script: get the installer's folder again, whole."
+  done
+  v=$(fastboot --version | sed -n 's/^fastboot version \([0-9]*:\)\{0,1\}\([0-9][0-9.]*\).*/\2/p')
+  echo "programs: here (fastboot ${v:-unknown}; tried by us with 37)"
+  mkdir -p "$work"
+  exec 9>"$work/lock"
+  flock -n 9 || stop "Another install is running from $work."
+  [[ $from ]] || need=$((need + DOWNLOAD_GB))
+  free=$(df -Pk "$work" | awk 'NR == 2 { print int($4 / 1048576) }')
+  # an unpacked system from a run before is counted: it needs no second place
+  compgen -G "$work/phone-*/system-*.simg" >/dev/null || ((free >= need)) ||
+    stop "The disk is too full: $free GB free in $work, $need GB are needed. Free some, or name another place with --work."
+  echo "free space: $free GB"
+  precheck --look || stop "See the line above. Fastboot Mode: $BUTTONS."
+  serial=$(attached)
+  me=$work/phone-$(printf %s "$serial" | sha256sum | cut -c1-12)
+  if [[ -e $me/finished ]]; then
+    ((again)) || stop "This phone was installed from this computer on $(cat "$me/finished"). To install again and erase it: add --again."
+    ((write)) && mv "$me" "$me-until-$(date +%Y%m%d-%H%M%S)"
+  fi
+  ((write)) && mkdir -p "$me" && way_back >"$me/way-back.txt"
+  return 0
+}
+
+fetch() {   # NAME: whole, or not there
+  [[ -s $files/$1 ]] && return
+  echo "downloading $1"
+  curl -fL --connect-timeout 15 --retry 3 -C - --progress-bar -o "$files/$1.part" "$RELEASE/$1" && mv "$files/$1.part" "$files/$1"
+}
+
+get_files() {
+  say "2. The files"
+  local home signer names name
+  if [[ $from ]]; then
+    files=$from
+    [[ -f $files/$INDEX && -f $files/$INDEX.sig ]] || stop "$files does not hold $INDEX and $INDEX.sig."
+  else
+    files=$work/files
+    mkdir -p "$files"
+    for name in "$INDEX" "$INDEX.sig"; do
+      curl -fsSL --connect-timeout 15 --retry 3 -o "$files/$name.new" "$RELEASE/$name" ||
+        stop "No release can be fetched (no internet, or none is published yet). Files you have already: --from FOLDER."
+    done
+    for name in "$INDEX" "$INDEX.sig"; do mv "$files/$name.new" "$files/$name"; done
+  fi
+  home=$(mktemp -d)
+  gpg --homedir "$home" --batch --no-autostart -q --import "$here/omamobile-sm8150.asc" 2>/dev/null || true
+  signer=$(gpg --homedir "$home" --batch --no-autostart --status-fd 1 --verify "$files/$INDEX.sig" "$files/$INDEX" 2>/dev/null |
+    awk '$2 == "VALIDSIG" { print $NF }') || signer=
+  rm -rf "$home"
+  [[ $signer == "$FINGERPRINT" ]] ||
+    stop "The signature of the files is wrong: they are not used. Don't try to get around this."
+  # the signed list: only plain names of this phone's files, and exactly one of each kind (the system may be in parts)
+  ! grep -qvE '^[0-9a-f]{64}  omamobile-guacamoleb-[A-Za-z0-9.+_-]+$' "$files/$INDEX" || stop "$INDEX holds something this script doesn't know."
+  names=$(cut -c67- "$files/$INDEX")
+  system=() boot='' dtbo='' reader=''
+  while read -r name; do
+    case $name in
+      *.img.zst | *.img.zst.[0-9][0-9]) system+=("$files/$name") ;;
+      *.boot.img) boot+=$files/$name ;;
+      *.dtbo.img) dtbo+=$files/$name ;;
+      *.reader.img) reader+=$files/$name ;;
+      *) stop "$INDEX names a file this script doesn't know: $name" ;;
+    esac
+    [[ $from ]] || fetch "$name" || stop "The download of $name was cut off. The part that came is kept."
+  done < <(sort <<<"$names")
+  echo "signature: good. Checking the files (the system takes a moment)"
+  (cd "$files" && sha256sum --quiet --strict -c "$INDEX") || {
+    [[ $from ]] || echo "Delete the damaged file in $files."
+    stop "A file is missing or damaged, see above."
+  }
+  [[ -f $boot && -f $dtbo && -f $reader && ${#system[@]} -gt 0 ]] || stop "$INDEX does not name one of each file."
+  echo "files: all here, whole and signed"
+}
+
+unpack() {
+  # named after the signed list, so that another release is never mixed in
+  storage=$me/system-$(sha256sum <"$files/$INDEX" | cut -c1-12).simg
+  if [[ -s $storage ]]; then echo "system: unpacked by an earlier run"; return; fi
+  if ! ((write)); then echo "    would unpack the system into $storage"; return; fi
+  rm -f "$me"/system-*.simg "$me"/system-*.simg.part
+  echo "unpacking the system (some minutes)"
+  if cat "${system[@]}" | zstd -dcq | python3 -I "$here/seed" - "$storage.part"; then mv "$storage.part" "$storage"; else
+    rm -f "$storage.part"
+    stop "The system could not be unpacked. Free space in $work now: $(df -Ph "$work" | awk 'NR == 2 { print $4 }')."
+  fi
+}
+
+calibration() {
+  say "3. The phone's slots and its radio calibration"
+  local copy=$me/calibration until
+  if [[ ! -e $copy/CHECKED.json ]]; then
+    if ! ((write)); then
+      echo "    would run: fastboot boot ${reader##*/}   (from memory, nothing is written)"
+      echo "    would copy the calibration into $copy, and restart the phone"
+      return
+    fi
+    [[ ! -e $copy ]] || mv "$copy" "$copy-incomplete-$(date +%Y%m%d-%H%M%S)"
+    precheck --image "$reader" --out "$copy" || stop "See the line above."
+    echo
+    echo "The phone restarts into Fastboot Mode by itself. If it doesn't (Android starts): $BUTTONS."
+    echo "Waiting for it."
+    until=$((SECONDS + ${INSTALL_WAIT:-900}))
+    while [[ $(attached) != "$serial" ]]; do
+      ((SECONDS < until)) || stop "The phone did not come back in Fastboot Mode."
+      sleep 2
+    done
+  fi
+  precheck --verify "$copy" || stop "See the line above."
+  echo "Your phone's calibration is in $copy"
+  echo "It exists nowhere else and can't be made again: put a second copy on a USB stick. Give it to nobody."
+}
+
+confirm() {
+  say "4. What will be written"
+  cat <<TEXT
+Written:       the phone's storage (userdata), and two small parts that start it (dtbo_b, boot_b). Then the phone is
+               told to start from slot b.
+Lost for good: everything on the phone: photos, messages, apps, accounts, files. Android's copy in slot b.
+Not touched:   Android in slot a, the bootloader, the radio calibration, all else.
+Emergency calls do not work with this system. Keep another phone for them.
+TEXT
+  ((write)) || return 0
+  local typed=
+  printf '\nType the name of this phone (%s) to go on, anything else stops: ' "$NAME"
+  read -r typed || true
+  [[ ${typed,,} == "${NAME,,}" ]] || stop "Not confirmed."
+}
+
+# The phone says "done" when it has received the storage, and then goes on saving: on the first real OnePlus 7 it gave no
+# answer for 8 minutes. One question, which changes nothing, waits for it with a time limit of its own.
+saved() {
+  ((write)) || return 0
+  cat <<TEXT
+
+The phone is saving what it received. This can take 10 minutes, and it doesn't answer meanwhile.
+That is normal: don't unplug it, don't press anything. This goes on by itself.
+TEXT
+  local start=$SECONDS
+  [[ $(attached) == "$serial" ]] || return 1
+  timeout "${INSTALL_SAVING:-2400}" fastboot -s "$serial" getvar current-slot >/dev/null 2>&1 || return 1
+  echo "saved, after $((SECONDS - start)) s"
+}
+
+write_phone() {
+  say "5. Writing. Leave the cable in"
+  # All of it again after a cut-off: in between, Android may have started from slot a and changed the storage.
+  # The switch to slot b comes last: until then the phone starts from slot a as before.
+  ((write)) && { rm -f "$me/back" "$me/leaving"; date >"$me/writing"; }   # the first two: back-to-android's notes
+  change flash userdata "$storage" || stop "$TOOK_NOT"
+  saved || stop "The phone did not answer after it received the system. Was the cable loose? Try another one, or another port."
+  { change flash dtbo_b "$dtbo" && change flash boot_b "$boot" && change --set-active=b; } ||
+    stop "$TOOK_NOT"
+  ((write)) || { change reboot; return; }
+  [[ $(fastboot -s "$serial" getvar current-slot 2>&1 | sed -n 's/^.*current-slot: *_*\([ab]\).*/\1/p') == b ]] ||
+    stop "The phone does not say that it starts from slot b now."
+  date +%F >"$me/finished"
+  rm -f "$me/writing" "$storage"
+  change reboot || echo "The phone did not restart by itself: hold Power until it does."
+}
+
+ending() {
+  say "6. The phone starts"
+  cat <<TEXT
+You should see, in this order:
+  - the warning about the unlocked bootloader, as at every start
+  - a page "Before you start", within about two minutes. It goes dark after a minute without a touch: touch the screen.
+    Have paper and a pen: it asks for a new PIN and shows a recovery code once
+  - "Copying the system" with a number that goes to 100 %, then the system itself
+Dark for 5 minutes and a touch changes nothing, or the same picture again and again: $BUTTONS, and go back:
+
+TEXT
+  cat "$me/way-back.txt"
+}
+
+main() {
+  write=0 again=0 from='' work=$HOME/mobile-os-install serial='' me=''
+  here=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
+  while (($#)); do
+    case $1 in
+      --write) write=1 ;;
+      --again) again=1 ;;
+      --from | --work)
+        [[ ${2:-} ]] || { echo "$1 needs a folder" >&2; exit 2; }
+        if [[ $1 == --from ]]; then from=$(readlink -f "$2"); else work=$(readlink -m "$2"); fi
+        shift ;;
+      *) sed -n '2,/^set -e/{/^#/!d; s/^# \{0,1\}//; p}' "${BASH_SOURCE[0]}"; exit 2 ;;
+    esac
+    shift
+  done
+  [[ $from || ! -f $here/$INDEX ]] || from=$here
+  trap 'stop "You stopped it."' INT TERM
+  computer
+  get_files
+  unpack
+  calibration
+  confirm
+  write_phone
+  if ((write)); then ending; else printf '\nThat was the look: nothing was written to the phone. To install: the same line with --write\n'; fi
+}
+
+# tests load this file for its functions
+[[ ${BASH_SOURCE[0]} != "$0" ]] || main "$@"

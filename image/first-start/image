@@ -1,0 +1,27 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# image BASE.img OUT.img: the start image for a phone that is encrypted from its first minute. BASE is the kernel package's
+# start image, which has the PIN screen (omamobile-pin-screen) already; added is rd/: on a disk that was just flashed
+# (../installer/seed) it asks for a PIN, shows a recovery code, encrypts the disk and copies the system into it. Any other
+# disk it leaves alone. Kernel, device tree and command line stay. The same input gives the same output.
+# Needs cpio, zstd, python3.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd); base=${1:?BASE.img}; out=${2:?OUT.img}
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+"$here/../checks/no-our-ids" --pin-screen "$base" >/dev/null || { echo "first-start/image: $base has no PIN screen, or is for one phone only" >&2; exit 1; }
+"$here/../bootimg" unpack "$base" "$t/u"
+mkdir "$t/rd"; zstd -qdc "$t/u/ramdisk" | (cd "$t/rd" && cpio -idmu --no-absolute-filenames --quiet)
+for f in usr/bin/pinpad usr/bin/unlock-lib usr/bin/cryptsetup; do [ -s "$t/rd/$f" ] || { echo "first-start/image: no $f in $base" >&2; exit 1; }; done
+# whatever umask this copy was checked out with: folders and programs 755, the library 644
+(cd "$here/rd" && find . -mindepth 1 -type d) | while read -r f; do install -d -m 755 "$t/rd/$f"; done
+(cd "$here/rd" && find . -type f) | while read -r f; do m=644; [ ! -x "$here/rd/$f" ] || m=755; install -m $m "$here/rd/$f" "$t/rd/$f"; done
+# modules of any other release than this kernel's own: it can't load them
+rel=$(python3 -I -c 'import re,sys,zlib
+m = re.search(rb"Linux version ([0-9][0-9A-Za-z._+-]*) ", zlib.decompressobj(31).decompress(open(sys.argv[1], "rb").read()))
+print(m[1].decode())' "$t/u/kernel")
+for m in "$t/rd"/usr/lib/modules/*/; do [ ! -d "$m" ] || [ "$(basename "$m")" = "$rel" ] || rm -rf "$m"; done
+find "$t/rd" -exec touch -h -d @0 {} +
+(cd "$t/rd" && find . -mindepth 1 | LC_ALL=C sort | cpio -o -H newc --owner 0:0 --reproducible --quiet) | zstd -q -19 -T1 > "$t/ramdisk"
+"$here/../bootimg" pack "$base" "$t/boot.img" --ramdisk "$t/ramdisk"
+"$here/../checks/public-check" "$t/boot.img" >/dev/null || { "$here/../checks/public-check" "$t/boot.img" >&2; exit 1; }
+cp "$t/boot.img" "$out"

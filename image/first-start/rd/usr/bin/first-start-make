@@ -1,0 +1,73 @@
+#!/bin/sh
+# first-start-make DEV: what "pinpad --setup" runs at the first start. Standard input: the new PIN, the recovery code. Every step before
+# the commit can be cut off: the next start begins again from the note, and nothing of the owner's was on the disk yet.
+. /usr/bin/first-start-lib
+d=$1 k=$RUN/pin c=$RUN/code M=/run/first-root
+trap 'umount $M 2>/dev/null; rm -f $k $c; rmdir $RUN/resuming 2>/dev/null' EXIT
+IFS= read -r l; printf %s "$l" > $k; IFS= read -r l; printf %s "$l" > $c; l=
+stop() { note "$1"; exit 1; }
+read_note "$d" || stop "The system is missing"
+committed "$d" && exit 0
+[ "$(blkid -p -o value -s TYPE "$d")" != btrfs ] || stop "This disk holds a system"
+size=$(nv size_mib)
+cd $RUN || stop "No place to work"
+mkdir -p $RUN/resuming
+[ ! -e /dev/mapper/root ] || cryptsetup close root || stop "The disk is in use"
+note "Making the encryption"; step format
+# shellcheck disable=SC2086
+cryptsetup luksFormat --batch-mode --type luks2 --uuid "$(nv uuid)" --cipher aes-xts-plain64 --key-size 512 $PBKDF --key-file $k "$d" || stop "No encryption made"
+cryptsetup --allow-discards --perf-no_read_workqueue --perf-no_write_workqueue open "$d" root --key-file $k || stop "The new disk won't open"
+[ "$(($(blockdev --getsz /dev/mapper/root) / 2048))" -gt "$size" ] || stop "The disk is too small"
+step copy
+chunk=256; [ "$(arg unlock.virtual)" != 1 ] || { x=$(arg unlock.chunk); chunk=${x:-$chunk}; }
+n=0
+while [ $n -lt "$size" ]; do
+	m=$((size - n)); [ $m -le $chunk ] || m=$chunk
+	dd if="$d" of=/dev/mapper/root bs=1M skip=$((SEED_MIB + n)) seek=$n count=$m conv=notrunc,fsync 2>/dev/null || stop "Copying failed"
+	n=$((n + m)); note "Copying the system: $((n * 100 / size)) %"
+	[ $n != $chunk ] || step copy-part
+done
+note "Checking the copy"; step verify
+sync; echo 3 > /proc/sys/vm/drop_caches
+[ "$(dd if=/dev/mapper/root bs=1M count="$size" 2>/dev/null | sha256sum | cut -d' ' -f1)" = "$(nv sha256)" ] || stop "The copy is damaged"
+# the account: omamobile-firstboot makes it when the system starts. Its password is the PIN, as a hash, inside the encrypted disk
+step account
+mkdir -p $M && mount -t btrfs -o noatime /dev/mapper/root $M || stop "The system won't open"
+f=$M/etc/omamobile/firstboot.conf; mkdir -p "${f%/*}"; touch "$f"
+hash=$(busybox mkpasswd -m sha512 < $k); case $hash in '$6$'*) ;; *) stop "No password hash" ;; esac
+kind=pin; grep -q '[^0-9]' $k && kind=password
+{ grep -vE '^(PASSWORD_HASH|CREDENTIAL)=' "$f"; grep -q '^USERNAME=' "$f" || echo USERNAME=owner; printf 'PASSWORD_HASH=%s\nCREDENTIAL=%s\n' "$hash" "$kind"; } > "$f.new"
+hash=; chmod 600 "$f.new"; mv "$f.new" "$f"; sync; umount $M || stop "The system stays busy"
+step code
+note "Adding the recovery code"
+# shellcheck disable=SC2086
+cryptsetup luksAddKey --batch-mode $PBKDF --key-slot 1 --key-file $k "$d" $c && cryptsetup open --test-passphrase --key-slot 1 --key-file $c "$d" || stop "The code was not added"
+step commit
+echo '{"type":"omamobile-first-start","keyslots":[]}' | cryptsetup token import --token-id $TOKEN --json-file - "$d" && committed "$d" || stop "Could not finish"
+sync; step committed
+key=$(nv ssh_key); host=$(nv host_key)
+wipe_note "$d"
+# the key header's copy, to the computer that installed (its key and this phone's host key came in the note). Nobody there: go on
+copy=no
+if [ -n "$key" ] && [ -n "$host" ]; then
+	mkdir -p /etc/unlock/ssh; printf '%s\n' "$key" > /etc/unlock/ssh/authorized_keys; printf %s "$host" | base64 -d > /etc/unlock/ssh/host_key
+	chmod 600 /etc/unlock/ssh/*
+	rm -f $RUN/head $RUN/header.ok
+	if cryptsetup luksHeaderBackup "$d" --header-backup-file $RUN/head; then
+		: > $RUN/tail; sha256sum < $RUN/head | cut -d' ' -f1 > $RUN/header.sha; touch $RUN/header.wait
+		unlock-sshd start "$d"
+		wait=600; [ "$(arg unlock.virtual)" != 1 ] || { x=$(arg unlock.headerwait); wait=${x:-$wait}; }
+		note "Waiting for the computer"; step header
+		while [ $wait -gt 0 ]; do
+			[ "$(cat $RUN/header.ok 2>/dev/null)" != "$(cat $RUN/header.sha)" ] || { copy=yes; break; }
+			sleep 1; wait=$((wait - 1))
+		done
+		unlock-sshd stop
+	fi
+	rm -rf /etc/unlock/ssh $RUN/head $RUN/tail $RUN/header.wait $RUN/header.ok
+fi
+if mount -t btrfs -o noatime /dev/mapper/root $M; then
+	mark_first_start $M $copy; sync; umount $M
+fi
+klog "first: header copy $copy"
+note "Ready"

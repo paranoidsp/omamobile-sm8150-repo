@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""seed ROOT.img OUT.simg [--key INSTALLER.pub]: what the installing computer flashes on userdata ("fastboot flash userdata OUT.simg").
+ROOT.img (or - for standard input, so that an unpacked copy needn't fit on the disk) is the system as a compact btrfs file system (mkfs.btrfs --rootdir ... --shrink), its UUID the one the start image looks for.
+OUT is an Android sparse image: 32 MiB of zeros, a gap, a note at 16 GiB, the system 1 MiB after it.
+With --key, the phone gives that key SSH for one thing, fetching the key header's copy (header-copy); OUT.hostkey.pub is the phone's host key.
+Reads and writes files only."""
+import base64, hashlib, os, stat, struct, subprocess, sys, tempfile, uuid
+
+BLK, MIB = 4096, 1 << 20
+NOTE_AT, SEED_AT, ZERO = 16384 * MIB, 16385 * MIB, 32 * MIB
+
+
+def die(m):
+    sys.exit("seed: " + m)
+
+
+def main(a):
+    key = None
+    if "--key" in a:
+        i = a.index("--key"); key = " ".join(open(a[i + 1]).read().split()[:2]); del a[i:i + 2]
+    if len(a) != 2:
+        die(__doc__)
+    src, out = a
+    for p in (src, out):
+        if p != "-" and os.path.exists(p) and not stat.S_ISREG(os.stat(p).st_mode):
+            die(p + " is not a file")
+    note = ""
+    if key:
+        with tempfile.TemporaryDirectory(dir=os.path.dirname(os.path.abspath(out))) as t:
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "first-start", "-f", t + "/k"], check=True)
+            note += "ssh_key=%s\nhost_key=%s\n" % (key, base64.b64encode(open(t + "/k", "rb").read()).decode())
+            open(out + ".hostkey.pub", "w").write(" ".join(open(t + "/k.pub").read().split()[:2]) + "\n")
+    sys_file = sys.stdin.buffer if src == "-" else open(src, "rb")
+    h, sizes = hashlib.sha256(), []   # sizes: blocks of each chunk
+
+    def chunk(o, kind, blocks, data=b""):
+        o.write(struct.pack("<HHII", kind, 0, blocks, 12 + len(data)) + data)
+        sizes.append(blocks)
+
+    fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # it holds this phone's host key
+    with os.fdopen(fd, "wb") as o, sys_file as f:
+        o.write(bytes(28))
+        chunk(o, 0xCAC2, ZERO // BLK, bytes(4))
+        chunk(o, 0xCAC3, (NOTE_AT - ZERO) // BLK)
+        note_pos = o.tell() + 12
+        chunk(o, 0xCAC1, 1, bytes(BLK))      # filled in at the end, when size and checksum are known
+        chunk(o, 0xCAC3, (SEED_AT - NOTE_AT) // BLK - 1)
+        mib, fs_uuid = 0, None
+        while data := f.read(MIB):
+            data = data.ljust(MIB, b"\0")
+            if fs_uuid is None:
+                if data[0x10040:0x10048] != b"_BHRfS_M":
+                    die(src + " is not a btrfs file system")
+                fs_uuid = uuid.UUID(bytes=data[0x10020:0x10030])
+            mib += 1
+            if mib >= 16384 - 16:
+                die("the system has to be below 16 GiB")
+            h.update(data)
+            if any(data):
+                chunk(o, 0xCAC1, MIB // BLK, data)
+            else:
+                chunk(o, 0xCAC2, MIB // BLK, bytes(4))   # an empty stretch: 16 bytes instead of 1 MiB over the cable
+        if not mib:
+            die(src + " is empty")
+        note = "omamobile-seed 1\nsize_mib=%d\nsha256=%s\nuuid=%s\n" % (mib, h.hexdigest(), fs_uuid) + note
+        note = note.encode()
+        if len(note) > BLK:
+            die("the note is too long")
+        o.seek(note_pos)
+        o.write(note)
+        o.seek(0)
+        o.write(struct.pack("<IHHHHIIII", 0xED26FF3A, 1, 0, 28, 12, BLK, sum(sizes), len(sizes), 0))
+    print("%s: system %d MiB, sparse %d MiB, covers %d MiB of the partition" % (out, mib, os.path.getsize(out) // MIB, SEED_AT // MIB + mib))
+
+
+main(sys.argv[1:])

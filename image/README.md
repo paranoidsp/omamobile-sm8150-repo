@@ -1,29 +1,31 @@
 # The system image for the OnePlus 7
 
-This folder builds one file that holds the whole system for the OnePlus 7 (`guacamoleb`): Arch Linux ARM, Omarchy,
-omamobile and the packages of one of our releases. It uses public downloads only, needs no password or key, and runs on
+This folder builds everything one needs to install the system on a OnePlus 7 (`guacamoleb`): the image of the whole system
+(Arch Linux ARM, Omarchy, omamobile and the packages of one of our releases), the files that start it, and the installer. It uses public downloads only, needs no password or key, and runs on
 GitHub's machines, so anybody can see what went in and build it again.
 
-**The image is not signed and not a release.** It is what a release can be made from after it has been looked at.
+**The result is not signed and not a release.** It is what a release can be made from after it has been looked at. The
+installer refuses it until then: it wants the release key's signature on the list of files.
 
 ## On GitHub
 
 Actions, workflow "image", "Run workflow", type the release (for example `v1.6.3`). It starts only by hand. The result is
-at the bottom of the run's page for five days: the image (`.img.zst`), the start image that belongs to it (`.boot.img`),
-their sha256, what the checks said, and a list of every file with its checksum. If a check finds something, the run
-fails and the files have `FAILED-CHECKS` in their names: don't use those.
+at the bottom of the run's page for five days: the folder `install-a` that one installs from, what the checks said, and a
+list of every file in the system with its checksum. If a check finds something, the run fails and there is no such folder.
+GitHub's archive forgets which files are programs: `chmod +x install back-to-android reader-sh seed tools/nv-backup`.
 
-The build needs about 22 GB at its fullest. GitHub promises 14 GB free and usually gives far more; each step prints what is
+The build needs about 24 GB at its fullest. GitHub promises 14 GB free and usually gives far more; each step prints what is
 left. systemd-nspawn's line "Attempted to remove disk file system" in the image step can be ignored.
 
 ## On your own computer
 
 ```sh
-image/build                                  # everything; the result is in out/image/out
+image/build                                  # everything; the result is out/image/out/install-a
 image/build root b && image/build compare a b   # install a second time from the same downloads, and compare
 ```
 
-Needs Linux, `sudo`, `systemd-nspawn`, `bsdtar`, `curl`, `gpg`, `zstd`, `lz4`, `mkfs.btrfs`, Python 3.11 and about 25 GB.
+Needs Linux, `sudo`, `systemd-nspawn`, `bsdtar`, `curl`, `gpg`, `zstd`, `lz4`, `mkfs.btrfs`, Python 3.11,
+`cpio`, `clang`, `lld`, `dtc` and about 30 GB.
 An ARM computer runs it directly. On an x86 computer also install `qemu-user-static` with its binfmt entry (flag `F`);
 expect two hours or more there, because everything ARM is emulated. `image/build` without a known word shows all steps
 and settings. It deletes nothing: remove `out/image` yourself (with `sudo`), when no build is running.
@@ -46,7 +48,16 @@ and settings. It deletes nothing: remove `out/image` yourself (with `sudo`), whe
    - `checks/firmware-owned`: no file of the phone's maker, recognised by size and checksum.
    - `checks/no-our-ids`: no start image that looks for the storage of one particular phone.
 4. **Make the image** (`build image`): a btrfs file system with the label `pmOS_root` and three parts: the system, an
-   empty `/home`, and a place for snapshots. The start image is the kernel package's own, unchanged.
+   empty `/home`, and a place for snapshots. Beside it lies the kernel package's start image, unchanged.
+5. **Make the installer's folder** (`build kit`).
+   - The start image gets the first start (`first-start/`): on a phone that was just installed it asks for a PIN, shows a
+     recovery code, encrypts the storage and copies the system into it. A phone in use it leaves alone.
+   - `reader/` makes a small system from the same start image. The installer starts it in the phone's memory to look at the
+     phone and to copy its radio calibration before anything is written.
+   - `installer/` is the installer itself, and `back-to-android`. Beside them go the licences of what the start images hold.
+   - `checks/public-check`: the start image takes no answers and no key from a computer, only from the person at the screen.
+     `checks/firmware-owned` looks into both start images too.
+   - `omamobile-guacamoleb.sha256` lists the four files the phone gets. An image over 2 GB is cut into parts for it.
 
 **The maker's files** (Wi-Fi, sound, sensors, modem) are not in the image, because nobody gave us a licence to pass them
 on. The phone reads them from its own partitions. `firmware/` holds their names and checksums, so that the check can
@@ -58,10 +69,12 @@ says where even a version the release names was no longer there.
 
 ## Installing it
 
-There is no finished way for everybody yet. Don't write these files to a phone you can't afford to erase.
+`./install` in the folder looks at everything and writes nothing; `./install --write` erases the phone and installs. It
+needs the list's signature (`omamobile-guacamoleb.sha256.sig`), which only a release has. There is no finished way for
+everybody yet: don't use this on a phone you can't afford to erase.
 
 ## Licence
 
 MIT, like this repository. The package lists and the order of the steps come from
-[omamobile](https://github.com/derekross/omamobile) (MIT): see `NOTICE`. The packages inside the image keep their own
+[omamobile](https://github.com/derekross/omamobile) (MIT), and so does `installer/tools/nv-backup`: see `NOTICE`. The packages inside the image keep their own
 licences.

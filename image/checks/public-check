@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""public-check [--lab] IMG...: may this start image go to anybody? Yes only with the first start in it, and with none of what makes a lab image:
+the program and the hook that take answers from a computer, an SSH key or host key, answers, a task for the start (in the ramdisk or on the kernel
+command line). --lab: the other way round, all of it is there. Reads the ramdisk itself, every file of it. Exit 1: no (and why)."""
+import struct, subprocess, sys
+
+FIRST = {"usr/bin/first-start", "usr/bin/first-start-make", "usr/bin/first-start-lib", "hooks/20-first-start.sh"}
+LAB = {"usr/bin/first-start-lab", "hooks-cleanup/75-first-start-lab.sh", "etc/unlock/lab-answers", "etc/unlock/ssh/authorized_keys", "etc/unlock/ssh/host_key"}
+WORDS = (b"unlock.", b"pmos.debug-shell")          # on the command line of an image for everybody: none
+
+
+def read(path):
+    b = open(path, "rb").read()
+    if b[:8] != b"ANDROID!":
+        raise ValueError("not a start image")
+    ksize, _, rsize, _, second, _, _, page = struct.unpack_from("<8I", b, 8)
+    at = page + (ksize + page - 1) // page * page
+    line = b[64:576].split(b"\0")[0] + b[608:1632].split(b"\0")[0]
+    rd = b[at:at + rsize]
+    if rd[:4] == b"\x28\xb5\x2f\xfd":
+        rd = subprocess.run(["zstd", "-qdc"], input=rd, stdout=subprocess.PIPE, check=True).stdout
+    files, p = {}, 0
+    while p < len(rd):                             # also a second archive behind the first: the kernel unpacks them all
+        if rd[p:p + 1] == b"\0":
+            p += 1; continue
+        if rd[p:p + 6] not in (b"070701", b"070702"):
+            raise ValueError("something in the ramdisk can't be read")
+        f = [int(rd[p + 6 + 8 * i:p + 14 + 8 * i], 16) for i in range(13)]
+        name = rd[p + 110:p + 109 + f[11]].decode(); d = (p + 110 + f[11] + 3) & ~3
+        if name != "TRAILER!!!":
+            files[name.removeprefix("./").lstrip("/")] = rd[d:d + f[6]]
+        p = (d + f[6] + 3) & ~3
+    return files, line
+
+
+def judge(files, line, lab):
+    bad = ["no %s" % f for f in sorted(FIRST - files.keys())]
+    if lab:
+        return bad + ["no %s" % f for f in sorted(LAB - files.keys())]
+    for name, data in sorted(files.items()):
+        if name in LAB or name.startswith("etc/unlock/ssh/") or name == "etc/unlock/args" or "first-start-lab" in name.rsplit("/", 1)[-1]:
+            bad.append("has " + name)
+        elif b"PRIVATE KEY-----" in data[:200] or data[:12] == b"ssh-ed25519 " or data[:8] == b"ssh-rsa ":
+            bad.append("has a key: " + name)
+    return bad + ["command line: " + w.decode() for w in line.split() if w.startswith(WORDS)]
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]; lab = args[:1] == ["--lab"]; args = args[lab:]
+    if not args:
+        sys.exit(__doc__)
+    worst = 0
+    for a in args:
+        try:
+            bad = judge(*read(a), lab)
+        except (ValueError, OSError, struct.error, subprocess.CalledProcessError) as e:
+            bad = [str(e)]
+        print("%s: %s" % (a, ("a lab image" if lab else "for everybody") if not bad else "NO: " + "; ".join(bad)))
+        worst |= bool(bad)
+    sys.exit(worst)

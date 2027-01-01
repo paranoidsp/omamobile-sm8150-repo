@@ -47,7 +47,12 @@ jobs:
           shellcheck -S warning -s bash packages/omamobile-sm8150-keyring/omamobile-sm8150-repo-enable \
             packages/omamobile-sm8150-snapshot/pacman-snapshot ci/repo-health ci/check-versions ci/sm8150/build-pkgs \
             ci/sm8150/publish-release ci/sm8150/select-packages ci/sm8150/test ci/repo-health-test \
-            image/build image/in-root.sh
+            image/build image/in-root.sh image/first-start/image image/reader/make \
+            image/installer/install image/installer/back-to-android
+      - name: The system image's checks, on made-up files
+        run: |
+          pacman -S --noconfirm --needed libarchive cpio zstd lz4 btrfs-progs e2fsprogs
+          for t in image/checks/test_*.py; do python3 -B "$t"; done
       - name: The repository order (keyring test)
         run: bash packages/omamobile-sm8150-keyring/test/all
       - name: repo-health waits out an upload, and still fails a broken channel

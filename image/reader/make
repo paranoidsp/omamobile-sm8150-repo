@@ -1,0 +1,66 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# make BASE.img OUT.img: the installer's reader image: a small system that install starts in the phone's memory, to look at
+# the phone and copy its calibration before anything is written. BASE is the kernel package's start image; its /init is
+# replaced by ./init, and ./reboot.c is added. The same input gives the same output. Writes nothing to a phone.
+# The phone's bootloader lays the maker's overlay (partition dtbo of the slot in use) over our device tree and refuses
+# the image when a label the overlay names is missing. So every label in maker-overlay-labels.txt (all 58 overlays of
+# OxygenOS 11) points at one node no driver looks at, and the overlay lands there without effect. The same idea as the
+# "overlay sink" of the Surface Duo port (same chip). Checked with fdtoverlay when DTBO=<the maker's dtbo.img> is set.
+# Needs cpio, zstd, clang, lld, dtc, python3.
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+[[ $# == 2 ]] || { sed -n '3,11p' "$0"; exit 2; }
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+"$HERE/../bootimg" unpack "$1" "$T/u"
+mkdir -p "$T/x/etc" "$T/x/usr/bin"
+install -m755 "$HERE/init" "$T/x/init"
+clang --target=aarch64-linux-gnu -ffreestanding -fno-stack-protector -nostdlib -static -fuse-ld=lld -Os -s -Wl,--build-id=none \
+  -o "$T/x/usr/bin/reboot-bootloader" "$HERE/reboot.c"
+echo 1 >"$T/x/etc/mobile-os-reader"
+# same inputs, same bytes: no dates of the build in the archive
+(cd "$T/x" && find . -mindepth 1 -exec touch -h -d @0 {} + && find . -mindepth 1 | LC_ALL=C sort | cpio -o -H newc --owner 0:0 --quiet --reproducible) >"$T/extra.cpio"
+zstd -dc "$T/u/ramdisk" >"$T/rd.cpio"
+cat "$T/rd.cpio" "$T/extra.cpio" | zstd -19 -q -o "$T/ramdisk"
+python3 -I - "$T" ${DTBO:+"$DTBO"} <<'P'
+import struct, sys
+t = sys.argv[1]
+k = open(t + "/u/kernel", "rb").read()
+at = k.rfind(b"\xd0\x0d\xfe\xed")
+if at < 0 or at + struct.unpack_from(">I", k, at + 4)[0] != len(k):
+    sys.exit("expected a kernel with one device tree behind it")
+open(t + "/image", "wb").write(k[:at])
+open(t + "/old.dtb", "wb").write(k[at:])
+if sys.argv[2:]:
+    d = open(sys.argv[2], "rb").read()
+    size, n, off = (struct.unpack_from(">I", d, i)[0] for i in (12, 16, 20))
+    for i in range(n):
+        length, start = struct.unpack_from(">2I", d, off + i * size)
+        open(f"{t}/maker{i:02d}.dtbo", "wb").write(d[start:start + length])
+P
+dtc -q -I dtb -O dts -o "$T/old.dts" "$T/old.dtb"
+! grep -q __symbols__ "$T/old.dts" || { echo "the device tree has labels already" >&2; exit 1; }
+free=$(grep -oP '[^-,]phandle = <\K0x[0-9a-f]+(?=>)' "$T/old.dts" | while read -r p; do echo $((p)); done | sort -n | tail -n 1)
+{ cat "$T/old.dts"
+  printf '/ { maker-overlay { lands-here { phandle = <%d>; }; }; __symbols__ {\n' $((free + 1))
+  sed 's|.*|& = "/maker-overlay/lands-here";|' "$HERE/maker-overlay-labels.txt"
+  echo '}; };'; } >"$T/new.dts"
+dtc -q -I dts -O dtb -o "$T/new.dtb" "$T/new.dts"
+n=0
+for o in "$T"/maker*.dtbo; do
+  [[ -e $o ]] && [[ $(fdtget "$o" / oem,project-id 2>/dev/null) == 18857 ]] || continue   # the OnePlus 7's own
+  fdtoverlay -i "$T/new.dtb" -o "$T/merged" "$o"
+  n=$((n + 1))
+done
+echo "the maker's overlays for this phone that go on without effect: $n"
+cat "$T/image" "$T/new.dtb" >"$T/kernel"
+# the base cmdline without the debug shell and the root it would look for
+CMD=
+read -ra words <<<"$(cat "$T/u/cmdline")"
+for w in "${words[@]}"; do
+  # watchdog.open_timeout goes too: nothing here opens the watchdog, so a release's deadline would reset the phone
+  case $w in quiet|splash|plymouth.*|pmos*|panic=*|qcom_scm.download_mode=*|watchdog.open_timeout=*) ;; *) CMD+="$w " ;; esac
+done
+CMD+="panic=5 qcom_scm.download_mode=0"
+"$HERE/../bootimg" pack "$1" "$2" --kernel "$T/kernel" --ramdisk "$T/ramdisk" --cmdline "$CMD"
+echo "built $2 sha256 $(sha256sum "$2" | cut -c1-12) cmdline: $CMD"

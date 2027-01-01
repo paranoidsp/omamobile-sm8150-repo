@@ -1,0 +1,17 @@
+/dts-v1/;
+
+/*
+ * Empty dtbo for OnePlus 7 (guacamoleb): replaces the stock overlays so the
+ * ABL doesn't apply them to a mainline dtb. Modelled on pmaports
+ * device-oneplus-kebab/sm8250-oneplus-kebab-empty.dts.
+ * ids: stock OP7 overlays all select on qcom,board-id <8 0> (no msm-id);
+ * base dtb is SM8150 v2: msm-id <0x153 0x20000>, board-id <0 0>.
+ * Compile: dtc -I dts -O dtb -o empty-dtbo.img oneplus7-empty-dtbo.dts
+ */
+/ {
+	model = "OnePlus 7 mainline (empty dtbo)";
+	compatible = "oneplus,guacamoleb", "qcom,sm8150";
+
+	qcom,msm-id = <0x153 0x20000>;
+	qcom,board-id = <8 0>;
+};

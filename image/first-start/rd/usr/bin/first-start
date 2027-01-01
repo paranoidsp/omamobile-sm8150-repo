@@ -1,0 +1,19 @@
+#!/bin/sh
+# first-start DEV: a freshly flashed disk asks for its PIN and becomes encrypted; any other disk is left alone.
+. /usr/bin/first-start-lib
+d=$1
+read_note "$d" || exit 0
+if committed "$d"; then wipe_note "$d"; exit 0; fi # the power went between the commit and this
+[ "$(blkid -p -o value -s TYPE "$d")" != btrfs ] || exit 0 # a system without encryption is somebody's: not ours to write
+grep -q unlock.virtual=1 /proc/cmdline && export PINPAD_TRACE=1
+klog "first start on $d"; echo "$d" > $RUN/device
+hung=$(cat /proc/sys/kernel/hung_task_panic); echo 0 > /proc/sys/kernel/hung_task_panic # minutes of writing: a slow moment must not restart the phone
+text="Before you start||Emergency calls don't work.|Keep another phone for them.||Next: a PIN, and a recovery|code. Have paper and a pen.|Only the newest code works.|After a restart the phone is|silent until you type the PIN."
+until committed "$d"; do
+	# only in an image for our own test phone (image --lab); ./public-check proves that no other image has this program
+	if [ -x /usr/bin/first-start-lab ]; then first-start-lab "$d"; rc=$?
+	else pinpad --note "$text" --setup -- first-start-make "$d"; rc=$?; fi
+	klog "first start: the pad ended with $rc"
+	[ $rc = 0 ] || sleep 2
+done
+echo "$hung" > /proc/sys/kernel/hung_task_panic

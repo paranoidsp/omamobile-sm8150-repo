@@ -1,0 +1,239 @@
+#!/bin/bash
+# back-to-android: from this system back to the maker's Android on a OnePlus 7. Everything on the phone is erased.
+#
+#   ./back-to-android             look, show each command, change nothing on the phone
+#   ./back-to-android --write     do it. Cut off at any point? Put the phone into Fastboot Mode and run the same line again
+#
+#   --from DIR            the installer's files (default: the folder this script lies in, what install downloaded, or
+#                         the published release)
+#   --work DIR            the same folder as install's (default ~/mobile-os-install)
+#   --again               erase once more a phone this computer has put back already
+#
+# A script of its own, not an option of install: install then keeps having no way at all to erase, and each of the two
+# has one short list of what it may do.
+#
+# What it does: checks this computer and the phone; a small helper system from the phone's memory looks whether slot a
+# holds an Android (and keeps a copy of the radio calibration if you want one); you type the phone's name; metadata and
+# userdata are erased, slot a becomes the one the phone starts from; it restarts.
+#
+# Why these two erases: Android 11 of this phone keeps userdata's key in metadata (its /vendor/etc/fstab.qcom:
+# keydirectory=/metadata/vold/metadata_encryption). AOSP's own "fastboot -w" clears userdata and metadata together
+# (platform/system/core, fastboot/fastboot.cpp). The storage is not formatted from here: Android does that itself, or
+# its recovery asks to (platform/system/core, init/builtins.cpp, reboot_into_recovery).
+set -euo pipefail
+umask 077
+
+# THE ONLY FUNCTION THAT CHANGES THE PHONE, and all it can do. Nothing can be written to any partition.
+change() {
+  case $#:$* in
+    "2:erase metadata" | "2:erase userdata" | 1:--set-active=a | 1:reboot) ;;
+    *) echo "REFUSED: 'fastboot $*' is not on this script's list." >&2; exit 1 ;;
+  esac
+  ((write)) || { echo "    would run: fastboot $*"; return 0; }
+  echo "    fastboot $*"
+  # without this look, fastboot would wait for ever for a phone that is gone
+  [[ $(attached) == "$serial" ]] || return 1
+  timeout 900 fastboot -s "$serial" "$@"
+}
+
+RELEASE=https://github.com/paranoidsp/omamobile-sm8150-repo/releases/latest/download
+FINGERPRINT=E065FED6CE97AF66775842F96D63C6F492C98CA7
+INDEX=omamobile-guacamoleb.sha256
+NAME="OnePlus 7"
+BUTTONS="unplug the cable, hold Volume Up, Volume Down and Power together until FASTBOOT shows, plug the cable in"
+
+say() { printf '\n== %s\n' "$*"; }
+attached() { fastboot devices 2>/dev/null | awk '$NF == "fastboot" { print $1 }'; }
+precheck() { python3 -I -u "$here/precheck.py" "$@" | sed '/^Nothing has been written to the phone\.$/d'; }
+
+stop() {
+  printf '\nSTOPPED: %s\n' "$*"
+  if [[ -e ${me:-/nowhere}/leaving ]]; then
+    echo "The phone's storage may be erased already, and it may not start as it is."
+    echo "To go on: $BUTTONS. Then run the same line."
+  else
+    echo "This run has erased and changed nothing on the phone. When this is put right, run the same line again."
+  fi
+  exit 1
+}
+
+maker_package() {
+  cat <<'TEXT'
+If Android still doesn't start: OnePlus's own package, through the phone's own recovery. Not tried by us.
+  Take only the file for your phone (the model number is on the box; GM1901 is India):
+    India   OnePlus7Oxygen_14.P.41_OTA_0410_all_2112101753_downgrade_da90e698650240ff.zip   (OxygenOS 11, 2579323479 bytes)
+            sha256 e15ee75f64cf6e19ae7696a0c933c5aa3b811850a0bc67407cb2d669dc74c19e
+    Europe  OnePlus7Oxygen_14.E.41_OTA_0410_all_2112101753_downgrade_31e04f4588c447ec.zip
+    Global  OnePlus7Oxygen_14.P.41_OTA_0410_all_2112101753_downgrade_99c433fe547645d7.zip
+  OnePlus links them at https://community.oneplus.com/thread/1181167844348919809 and keeps them at
+  https://s3.amazonaws.com/oxygenos.oneplus.net/ followed by the file's name. Take them from nowhere else.
+  On the Fastboot screen choose "Recovery mode" with the volume keys and press Power. In the recovery, choose the entry
+  that installs from USB (ADB), and on the computer: adb sideload FILE
+  China model (GM1900), or no such entry: ask OnePlus service. No repair tool from another website.
+  Do NOT lock the bootloader ("fastboot flashing lock"): with anything of this system left, the phone may not start.
+TEXT
+}
+
+computer() {
+  say "1. This computer and the phone"
+  local p missing=()
+  for p in python3 fastboot gpg sha256sum timeout flock awk sed; do command -v "$p" >/dev/null || missing+=("$p"); done
+  ((${#missing[@]} == 0)) || stop "These programs are missing: ${missing[*]}. Install them with your system's package" \
+    "manager (fastboot is in the package android-tools, on Debian and Ubuntu in fastboot; gpg is in gnupg)."
+  for p in precheck.py reader-sh tools/nv-backup device.conf known-phones.json omamobile-sm8150.asc; do
+    [[ -f $here/$p ]] || stop "The file $p is missing beside this script: get the installer's folder again, whole."
+  done
+  mkdir -p "$work"
+  exec 9>"$work/lock"
+  flock -n 9 || stop "An install or another back-to-android is running from $work."
+  precheck --look || stop "See the line above. Fastboot Mode: $BUTTONS."
+  serial=$(attached)
+  me=$work/phone-$(printf %s "$serial" | sha256sum | cut -c1-12)
+  if [[ -e $me/back ]]; then
+    ((again)) || stop "This phone was put back to Android from this computer on $(cat "$me/back"). To erase it once more: add --again."
+  fi
+  ((write)) && mkdir -p "$me"
+  return 0
+}
+
+fetch() {   # NAME: whole, or not there
+  [[ -s $files/$1 ]] && return
+  curl -fL --retry 3 -C - --progress-bar -o "$files/$1.part" "$RELEASE/$1" && mv "$files/$1.part" "$files/$1"
+}
+
+get_reader() {   # the helper system, as signed as the installer's files
+  local home signer line
+  if [[ $from ]]; then
+    files=$from
+    [[ -f $files/$INDEX && -f $files/$INDEX.sig ]] || stop "$files does not hold $INDEX and $INDEX.sig."
+  else
+    files=$work/files
+    mkdir -p "$files"
+    # the latest release's list; without internet, the one an install left here
+    if curl -fsSL --retry 3 -o "$files/$INDEX.new" "$RELEASE/$INDEX" &&
+       curl -fsSL --retry 3 -o "$files/$INDEX.sig.new" "$RELEASE/$INDEX.sig"; then
+      mv "$files/$INDEX.new" "$files/$INDEX"
+      mv "$files/$INDEX.sig.new" "$files/$INDEX.sig"
+    else
+      [[ -f $files/$INDEX && -f $files/$INDEX.sig ]] ||
+        stop "The list of files can't be downloaded (curl, internet?). Files you have already: --from FOLDER."
+    fi
+  fi
+  home=$(mktemp -d)
+  gpg --homedir "$home" --batch --no-autostart -q --import "$here/omamobile-sm8150.asc" 2>/dev/null || true
+  signer=$(gpg --homedir "$home" --batch --no-autostart --status-fd 1 --verify "$files/$INDEX.sig" "$files/$INDEX" 2>/dev/null |
+    awk '$2 == "VALIDSIG" { print $NF }') || signer=
+  rm -rf "$home"
+  [[ $signer == "$FINGERPRINT" ]] || stop "The signature of the files is wrong: they are not used."
+  line=$(grep -E '^[0-9a-f]{64}  omamobile-guacamoleb-[A-Za-z0-9.+_-]+\.reader\.img$' "$files/$INDEX") &&
+    [[ $line != *$'\n'* ]] || stop "$INDEX does not name one helper system."
+  reader=$files/${line:66}
+  [[ $from ]] || fetch "${line:66}" || stop "The download of the helper system was cut off. Run the same line again."
+  (cd "$files" && sha256sum --quiet --strict -c <<<"$line") || stop "The helper system is missing or damaged, see above."
+}
+
+look_at_slot_a() {
+  say "2. The Android in slot a, and your radio calibration"
+  # a run before checked it and was cut off after that; the helper system may not start with slot a chosen already
+  if [[ -e $me/leaving ]]; then echo "checked by the run that was cut off"; return; fi
+  local copy=$me/calibration out=() answer='' until
+  if python3 -I "$here/precheck.py" --verify "$copy" >/dev/null 2>&1; then
+    echo "A copy of this phone's calibration is in $copy"
+  else
+    echo "This computer has no copy of your phone's radio calibration. It exists only on the phone."
+    if ((write)); then
+      printf 'Keep a copy now? [Y/n] '
+      read -r answer || true
+    fi
+    [[ ${answer,,} == n* ]] || out=(--out "$copy")
+  fi
+  get_reader
+  if ! ((write)); then
+    echo "    would run: fastboot boot ${reader##*/}   (from memory, nothing is written)"
+    echo "    would check that slot a holds an Android${out:+, copy the calibration into $copy}, and restart the phone"
+    return
+  fi
+  [[ ! ${out:-} || ! -e $copy ]] || mv "$copy" "$copy-incomplete-$(date +%Y%m%d-%H%M%S)"
+  precheck --android --image "$reader" "${out[@]}" ||
+    stop "See the line above. If slot a holds no Android, this command can't bring one back: ask OnePlus service."
+  echo "The phone restarts into Fastboot Mode by itself. If it doesn't: $BUTTONS. Waiting for it."
+  until=$((SECONDS + ${INSTALL_WAIT:-900}))
+  while [[ $(attached) != "$serial" ]]; do
+    ((SECONDS < until)) || stop "The phone did not come back in Fastboot Mode."
+    sleep 2
+  done
+}
+
+confirm() {
+  say "3. What will be erased"
+  cat <<TEXT
+Lost for good: everything on the phone: this system, its photos, messages, apps, accounts and files. There is no copy
+               of them unless you made one.
+Stays:         your phone's radio calibration, the unlocked bootloader, Android in slot a.
+Slot b:        keeps this system's start image. Android doesn't use it, and its next update writes over it.
+TEXT
+  ((write)) || return 0
+  local typed=
+  printf '\nType the name of this phone (%s) to erase it, anything else stops: ' "$NAME"
+  read -r typed || true
+  [[ ${typed,,} == "${NAME,,}" ]] || stop "Not confirmed."
+}
+
+erase_phone() {
+  say "4. Back to Android. Leave the cable in"
+  # The switch to slot a comes last: cut off before it, the phone still starts this system's start image, which finds
+  # no system, and Android never meets a storage that is only half cleared. Both erases can be repeated.
+  ((write)) && { rm -f "$me/back"; date >"$me/leaving"; }
+  { change erase metadata && change erase userdata && change --set-active=a; } ||
+    stop "The phone did not take the last command above. Was the cable loose? Try another one, or another port."
+  ((write)) || { change reboot; return; }
+  [[ $(fastboot -s "$serial" getvar current-slot 2>&1 | sed -n 's/^.*current-slot: *_*\([ab]\).*/\1/p') == a ]] ||
+    stop "The phone does not say that it starts from slot a now."
+  date +%F >"$me/back"
+  rm -f "$me/leaving" "$me/finished" "$me/writing"   # so that install starts afresh another time
+  change reboot || echo "The phone did not restart by itself: hold Power until it does."
+}
+
+ending() {
+  say "5. The phone starts"
+  cat <<TEXT
+You should see:
+  - the warning about the unlocked bootloader, as at every start
+  - the OnePlus start animation, for some minutes, perhaps with a restart in between
+  - Android's welcome screens, as on a new phone. If it asks for a Google account that was on this phone before, that
+    is Android's theft protection: sign in with it.
+If a recovery screen says that Android can't load or the data may be corrupt: choose to erase (factory data reset).
+That is the maker's own way of preparing the storage.
+If you ever see this system's start screen again: Fastboot Mode, then: fastboot --set-active=a
+($BUTTONS)
+
+TEXT
+  maker_package
+}
+
+main() {
+  write=0 again=0 from='' work=$HOME/mobile-os-install serial='' me=''
+  here=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
+  while (($#)); do
+    case $1 in
+      --write) write=1 ;;
+      --again) again=1 ;;
+      --from | --work)
+        [[ ${2:-} ]] || { echo "$1 needs a folder" >&2; exit 2; }
+        if [[ $1 == --from ]]; then from=$(readlink -f "$2"); else work=$(readlink -m "$2"); fi
+        shift ;;
+      *) sed -n '2,/^set -e/{/^#/!d; s/^# \{0,1\}//; p}' "${BASH_SOURCE[0]}"; exit 2 ;;
+    esac
+    shift
+  done
+  [[ $from || ! -f $here/$INDEX ]] || from=$here
+  trap 'stop "You stopped it."' INT TERM
+  computer
+  look_at_slot_a
+  confirm
+  erase_phone
+  if ((write)); then ending; else printf '\nThat was the look: nothing on the phone was changed. To do it: the same line with --write\n'; fi
+}
+
+# tests load this file for its functions
+[[ ${BASH_SOURCE[0]} != "$0" ]] || main "$@"

@@ -1,0 +1,14 @@
+Where the parts of this folder come from
+
+*.img.zst (or its parts .00, .01, joined again)   the system: the packages of release @V@ of
+  https://github.com/paranoidsp/omamobile-sm8150-repo, and Arch Linux ARM's, Omarchy's and omamobile's. Each package
+  keeps its licence, in usr/share/licenses. The release's page says where the source of each of ours is.
+*.boot.img     the start image of its package @KERNEL@, with image/first-start/rd of the same repository added.
+*.reader.img   the same start image with another /init, from image/reader there. It runs from the phone's memory only.
+  Both hold the Linux kernel (GPL-2.0), tag and commit below, and programs under the GPL, the LGPL and other licences
+  (licenses/). Their source is omamobile-@V@-initramfs-sources.tar on the release's page.
+*.dtbo.img     oneplus7-empty-dtbo.dts beside this file, compiled.
+tools/nv-backup   from omamobile, https://github.com/derekross/omamobile (MIT), commit b101b53, unchanged.
+install, back-to-android, precheck.py, reader-sh, seed   from image/installer of the first repository (MIT).
+
+The kernel:

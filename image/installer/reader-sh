@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""reader-sh 'shell command': run it in the reader image over the USB cable, its bytes to stdout.
+The contract of tools/phone-ssh, for omamobile's tools/nv-backup; --send FILE gives the script a file. Env: READER_HOST (172.16.42.1), READER_PORT (5000),
+READER_TIMEOUT (seconds of silence, 300). Exit 1 if the reader can't be reached."""
+import os, socket, sys
+
+args, send = sys.argv[1:], None
+if args[:1] == ["--send"]:   # --send FILE 'echo GO; head -c N >x; ...': the file follows only when the shell has
+    send, args = args[1], args[2:]   # taken the line, so that the shell can't read the file's bytes as commands
+try:
+    s = socket.create_connection((os.environ.get("READER_HOST", "172.16.42.1"),
+                                  int(os.environ.get("READER_PORT", "5000"))), timeout=10)
+    s.settimeout(float(os.environ.get("READER_TIMEOUT", "300")))
+    if send:
+        s.sendall((" ".join(args) + "\n").encode())
+        got = b""
+        while not got.endswith(b"GO\n"):
+            c = s.recv(1)
+            if not c:
+                sys.exit("reader-sh: no answer")
+            got += c
+        with open(send, "rb") as f:
+            s.sendfile(f)
+        s.shutdown(socket.SHUT_WR)
+    else:
+        s.sendall((" ".join(args) + "\nexit\n").encode())
+    while chunk := s.recv(65536):
+        sys.stdout.buffer.write(chunk)
+    sys.stdout.flush()
+except OSError as e:
+    sys.exit(f"reader-sh: {e}")
