@@ -24,6 +24,7 @@ keys, keeping squeekboard's look. Replaces (`provides`/`conflicts`) the stock
   unclear counts as "as typed". A new agent goes into `AGENTS` there, once its prompt takes DELs and letters in one piece.
 - Strip: middle = what Space commits (bold when it is a correction), left = the
   word as typed in quotes (tap keeps it and learns it), right = a completion.
+- `hold-ms` (420; 150 to 1000): how long a letter or the full stop is held for its symbol.
 - Settings: `gsettings set sm.puri.Squeekboard autocorrect false`,
   `... suggestions false` (strip; takes effect on restart).
   `... contractions false`, `... capitalize-i false` (works with autocorrect off).

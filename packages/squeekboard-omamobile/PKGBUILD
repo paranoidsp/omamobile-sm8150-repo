@@ -100,8 +100,9 @@ _pkgname=squeekboard
 #  - 0049: corrections at an agent's prompt in a terminal and in the address bar (sentences-everywhere).
 #  - 0050: two steps of 0049 that also ran in ordinary text boxes no longer do.
 #  - 0051: a test only: a name no list knows stays once it was taken back.
+#  - 0052: gsettings `hold-ms` (420): how long a letter or the full stop is held for its symbol.
 pkgver=1.43.1
-pkgrel=44.106
+pkgrel=44.107
 pkgdesc='On-screen keyboard for Wayland, with autocorrect and word suggestions (omamobile)'
 arch=(aarch64 x86_64)
 url='https://gitlab.gnome.org/World/Phosh/squeekboard'
@@ -165,6 +166,7 @@ source=("$_pkgname-v$pkgver.tar.gz::https://gitlab.gnome.org/World/Phosh/squeekb
         0049-sentences-at-prompts-and-in-the-address-bar.patch
         0050-nothing-changes-in-an-ordinary-text-box.patch
         0051-test-a-learned-name-stays.patch
+        0052-choose-how-long-a-key-is-held.patch
         osk-outside
         45-squeekboard.toml)
 sha256sums=('64c73636f6d8a6ffe9f1094c4084b184db3f60ac4e02bf8bff860060308c61ab'
@@ -219,8 +221,9 @@ sha256sums=('64c73636f6d8a6ffe9f1094c4084b184db3f60ac4e02bf8bff860060308c61ab'
             '627f471f12e58cea67c0c2eee441d202a11fbc8cfbe4f1f21cc60ecfa1a8c0aa'
             'b075a68f30e07ecc1822d6bd485ebad6d636a33f564e726548e6729677caf74f'
             '1a42d88af180bfeedaa402bfa7f0012f8b987033c26f31f90347b742fa9b6b86'
+            'a9971c9d0ff43b70638927fead8e952bf1e9489273e265c9cd7f3ff8d6f0b883'
             '0875e63d14647daf1013db0e1acecfe4b41cd9f8ba62102145270c5b61e8d404'
-            '4fa76f77c5e231773e4914827e99ea69aaa6905d00f64360624b2d9afb56a991')
+            '0f459b34fa1a8cdc00aa1aab06e18e84842c34fbe72eb6f24e756788f0317c50')
 
 prepare() {
   cd "$_pkgname-v$pkgver"

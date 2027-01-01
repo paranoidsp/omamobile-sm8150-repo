@@ -187,6 +187,22 @@ set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Sque
 requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "hold-symbols"]
 apply = "live"
 
+["keyboard.hold-ms"]
+title = "Hold a key for its symbol after"
+summary = "Letters and the full stop. Shorter is quicker to type, longer forgives a slow finger."
+keywords = "long press delay time speed symbol number"
+page = "System"
+section = "Keyboard"
+order = 35
+type = "enum"
+choices = ["200", "250", "300", "350", "420"]
+labels = { "200" = "0.2 s", "250" = "0.25 s", "300" = "0.3 s", "350" = "0.35 s", "420" = "0.42 s" }
+default = "420"
+get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Squeekboard", "hold-ms"]
+set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "hold-ms", "{value}"]
+requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "hold-ms"]
+apply = "live"
+
 ["keyboard.copied-text"]
 title = "Offer the copied text"
 summary = "Above the keys, for three minutes after you copied it. Only a web address shows what it is. Never in password fields or on the lock screen."
