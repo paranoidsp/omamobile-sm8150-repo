@@ -24,9 +24,9 @@ Each channel is a GitHub Release of this repository whose assets are the reposit
 
 ```sh
 # 1. the key: fingerprint E065FED6CE97AF66775842F96D63C6F492C98CA7
-curl -fsSLO https://github.com/paranoidsp/omamobile-sm8150-repo/releases/download/testing/omamobile-sm8150-keyring-20261219-1-any.pkg.tar.zst
-sha256sum omamobile-sm8150-keyring-20261219-1-any.pkg.tar.zst   # compare with SHA256SUMS in the release / the README of the source repo
-sudo pacman -U omamobile-sm8150-keyring-20261219-1-any.pkg.tar.zst
+curl -fsSLO https://github.com/paranoidsp/omamobile-sm8150-repo/releases/download/testing/omamobile-sm8150-keyring-20261229-1-any.pkg.tar.zst
+sha256sum omamobile-sm8150-keyring-20261229-1-any.pkg.tar.zst   # compare with the line in SHA256SUMS of the testing release
+sudo pacman -U omamobile-sm8150-keyring-20261229-1-any.pkg.tar.zst
 # 2. one Include line in /etc/pacman.conf, right above [omamobile]
 sudo omamobile-sm8150-repo-enable
 sudo pacman -Sy
