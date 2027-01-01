@@ -18,15 +18,18 @@ Each channel is a GitHub Release of this repository whose assets are the reposit
 | channel | Server line | what is in it |
 |---|---|---|
 | `testing` | `https://github.com/paranoidsp/omamobile-sm8150-repo/releases/download/testing` | every build lands here first |
-| `stable` | `https://github.com/paranoidsp/omamobile-sm8150-repo/releases/download/stable` | the same signed files, promoted after the conformance suite passes on both phones |
+| `stable` | `https://github.com/paranoidsp/omamobile-sm8150-repo/releases/download/stable` | the same signed files, once a release has passed its tests and is called stable. Until the first one is, this address has nothing |
 
 ## Enabling it on a phone
 
 ```sh
 # 1. the key: fingerprint E065FED6CE97AF66775842F96D63C6F492C98CA7
-curl -fsSLO https://github.com/paranoidsp/omamobile-sm8150-repo/releases/download/testing/omamobile-sm8150-keyring-20261229-1-any.pkg.tar.zst
-sha256sum omamobile-sm8150-keyring-20261229-1-any.pkg.tar.zst   # compare with the line in SHA256SUMS of the testing release
-sudo pacman -U omamobile-sm8150-keyring-20261229-1-any.pkg.tar.zst
+url=https://github.com/paranoidsp/omamobile-sm8150-repo/releases/download/testing
+curl -fsSLO "$url/SHA256SUMS"
+keyring=$(grep -o 'omamobile-sm8150-keyring-[^ ]*\.pkg\.tar\.zst$' SHA256SUMS | sort | tail -n 1)
+curl -fsSLO "$url/$keyring"
+sha256sum --ignore-missing -c SHA256SUMS      # must say: OK
+sudo pacman -U "$keyring"
 # 2. one Include line in /etc/pacman.conf, right above [omamobile]
 sudo omamobile-sm8150-repo-enable
 sudo pacman -Sy
@@ -63,4 +66,12 @@ publishing happen off CI, with the maintainers' own tools.
 
 `E065FED6CE97AF66775842F96D63C6F492C98CA7` (ed25519, expires 2029-12-18), also in `omamobile-sm8150.asc`.
 
-License: MIT.
+## Sources and licences
+
+Each release's page has a section "Check what you install" (from v1.6.3 on). Its `vX.Y.Z.toml` names the source and commit of every package.
+The kernel package's start images also hold programs of Alpine Linux and postmarketOS: their list is in
+`packages/linux-omamobile-sm8150/initramfs/`, the source of those under the GPL and LGPL is attached to the release as
+`omamobile-vX.Y.Z-initramfs-sources.tar`, and the packages their servers no longer have as `omamobile-vX.Y.Z-start-file-inputs.tar`.
+Built again from them, the start files are the same file by file; the packed image is not the same byte for byte.
+
+This repository's own files: MIT. Each package keeps the licence its `PKGBUILD` names.
