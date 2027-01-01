@@ -95,6 +95,20 @@ set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Sque
 requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "double-space-stop"]
 apply = "live"
 
+["keyboard.sentences-everywhere"]
+title = "Correct in the terminal and address bar"
+summary = "At Claude's prompt, and once an address becomes a search. Needs Autocorrect. Commands, paths and addresses stay as typed."
+keywords = "claude code agent prompt terminal browser url search autocorrect capital"
+page = "System"
+section = "Keyboard"
+order = 26
+type = "bool"
+default = true
+get = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "get", "sm.puri.Squeekboard", "sentences-everywhere"]
+set = ["/usr/lib/omamobile-settings/backends/gsettings.sh", "set", "sm.puri.Squeekboard", "sentences-everywhere", "{value}"]
+requires = ["/usr/bin/gsettings", "range", "sm.puri.Squeekboard", "sentences-everywhere"]
+apply = "live"
+
 ["keyboard.next-word"]
 title = "Suggest the next word"
 summary = "Before you begin a word, the row above the keys offers what often comes next. Needs Word suggestions."

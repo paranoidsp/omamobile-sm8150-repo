@@ -1,5 +1,5 @@
 From 2c1de6c1a5a98f806d3ae6793c17ce213883d1d9 Mon Sep 17 00:00:00 2001
-From: karvi <karthik@wisefowl.org>
+From: omamobile <noreply@anthropic.com>
 Date: Sun, 20 Dec 2026 17:53:38 +0530
 Subject: [PATCH] autocorrect: capitalise first word / after . ! ? newline (2
  gsettings keys, content-purpose gated, backspace keeps lower case);

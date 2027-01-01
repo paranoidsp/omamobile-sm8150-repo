@@ -1,5 +1,5 @@
 From eb601546e8d66d176a5af4c0fab590032cd631ca Mon Sep 17 00:00:00 2001
-From: karvi <karthik@wisefowl.org>
+From: omamobile <noreply@anthropic.com>
 Date: Tue, 22 Dec 2026 07:31:34 +0530
 Subject: [PATCH] autocorrect: adopt the app's text when it shows our last
  commit but not the word we follow

@@ -1,5 +1,5 @@
 From 9bfbe2e65ed230fee9d9ddf5b404c7030910a95f Mon Sep 17 00:00:00 2001
-From: karvi <karthik@wisefowl.org>
+From: omamobile <noreply@anthropic.com>
 Date: Mon, 21 Dec 2026 00:29:56 +0530
 Subject: [PATCH] autocorrect: hold the BackSpace-fallback commit until the
  key's release (or the next key), so clients that handle key events and

@@ -1,5 +1,5 @@
 From 8f006bcfd7c12da2800e87fdb21eaf53ab5118df Mon Sep 17 00:00:00 2001
-From: karvi <karthik@wisefowl.org>
+From: omamobile <noreply@anthropic.com>
 Date: Mon, 28 Dec 2026 13:42:49 +0530
 Subject: [PATCH] autocorrect: mend more typos without changing code or British
  words
@@ -707,7 +707,7 @@ diff --git a/tests/autocorrect/corpus.txt b/tests/autocorrect/corpus.txt
 index 1e7db90..a859b4c 100644
 --- a/tests/autocorrect/corpus.txt
 +++ b/tests/autocorrect/corpus.txt
-@@ -181,3 +181,263 @@ karthik -> =
+@@ -181,3 +181,263 @@ kartikeya -> =
  we saw Phosh -> =
  behaviuor -> behaviour
  updtaes -> updates

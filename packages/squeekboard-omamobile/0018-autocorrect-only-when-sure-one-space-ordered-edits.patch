@@ -28,7 +28,7 @@ index 0000000..3b61188
 +aadhaar upi paytm phonepe gpay bhim neft rtgs imps ifsc pan gst emi crore crores lakh lakhs rupee rupees paise inr swiggy zomato zepto blinkit bigbasket dunzo ola uber rapido flipkart amazon myntra irctc jio airtel bsnl vi
 +delhi mumbai bengaluru bangalore chennai kolkata hyderabad pune ahmedabad jaipur kochi goa gurgaon gurugram noida mysuru mysore mangalore coimbatore trivandrum lucknow kanpur nagpur indore bhopal surat patna chandigarh
 +koramangala indiranagar whitefield jayanagar malleshwaram marathahalli bandra andheri kerala karnataka tamil telugu kannada malayalam hindi marathi bengali gujarati punjabi tamilnadu maharashtra rajasthan punjab haryana
-+karthik anjali priya rohan ramesh suresh rahul rohit amit ankit anil sunil vijay ajay sanjay arjun aditya akash abhishek ashish deepak dinesh ganesh gaurav harsh kiran krishna lakshmi manish manoj mohan mukesh naveen neha nikhil nisha pooja pradeep prakash prasad pranav rajesh rakesh ravi ritu sachin sandeep santosh shruti shreya sneha sridhar srinivas swati varun vikas vikram vinay vishal vivek divya kavya meera radha rekha sita sunita usha vidya karan kunal mayank mihir tarun tushar yash aarav ananya ishaan
++anjali priya rohan ramesh suresh rahul rohit amit ankit anil sunil vijay ajay sanjay arjun aditya akash abhishek ashish deepak dinesh ganesh gaurav harsh kiran krishna lakshmi manish manoj mohan mukesh naveen neha nikhil nisha pooja pradeep prakash prasad pranav rajesh rakesh ravi ritu sachin sandeep santosh shruti shreya sneha sridhar srinivas swati varun vikas vikram vinay vishal vivek divya kavya meera radha rekha sita sunita usha vidya karan kunal mayank mihir tarun tushar yash aarav ananya ishaan
 +diwali holi navratri dussehra eid onam pongal rakhi pooja puja mandir prasad
 +dosa dosas idli idlis vada sambar sambhar rasam chutney poha upma paneer roti rotis chapati paratha parathas naan dal daal biryani pulao raita chai lassi samosa samosas pakora pakoras jalebi gulab jamun halwa kheer ladoo laddu barfi thali tiffin nashta sabzi sabji masala ghee curd bhindi aloo gobi palak rajma chole bhature vadapav pav bhaji
 +kurta saree sari salwar dupatta lungi dhoti chappal auto autos rickshaw mobike scooty petrol diesel challan prepone preponed timepass jugaad godown batchmate cooly
@@ -6877,7 +6877,7 @@ index 0000000..343176c
 +karpov
 +karr
 +karsten
-+karthik
++kartikeya
 +karuta
 +karzai
 +kash
@@ -15109,7 +15109,7 @@ index 9acdd4b..052d03e 100644
 +            // the first letter is right, a neighbour, swapped, missed or extra
 +            let (a, b) = (tchars[0], e.chars[0]);
 +            if a != b && !neighbours(a, b) && e.chars.get(1) != Some(&a) && tchars.get(1) != Some(&b) { continue; }
-             // never turn a word into a name ("karvi" -> "Kari")
+             // never turn a word into a name ("zarvi" -> "Zari")
              if e.display != e.lower { continue; }
 -            let d = distance_chars(&tchars, &e.chars, max);
 +            let d = distance_taps(&tchars, &costs, &e.chars, max, &mut scratch);
@@ -17297,7 +17297,7 @@ index f9cb11f..b7b8ea6 100644
 +todos -> =
 +vpn -> =
 +readme -> =
-+karthik -> =
++kartikeya -> =
 +we saw Phosh -> =
 +behaviuor -> behaviour
 +updtaes -> updates

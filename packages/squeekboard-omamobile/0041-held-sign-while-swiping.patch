@@ -1,5 +1,5 @@
 From 2e910a42d76d407471a26fc48b221434f9252b72 Mon Sep 17 00:00:00 2001
-From: karvi <karthik@wisefowl.org>
+From: omamobile <noreply@anthropic.com>
 Date: Mon, 28 Dec 2026 17:32:41 +0530
 Subject: [PATCH] Swiping: a sign chosen on a held letter is typed by itself
 

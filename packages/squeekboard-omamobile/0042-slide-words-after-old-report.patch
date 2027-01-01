@@ -1,5 +1,5 @@
 From 1604d522fdfce0a582a28eebd015566e2ad5f36c Mon Sep 17 00:00:00 2001
-From: karvi <karthik@wisefowl.org>
+From: omamobile <noreply@anthropic.com>
 Date: Mon, 28 Dec 2026 19:03:19 +0530
 Subject: [PATCH] Words slid over from BackSpace go also when the app reports
  old text

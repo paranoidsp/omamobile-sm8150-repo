@@ -1,0 +1,1675 @@
+From e0c5062985d49cc162b2018918f1a9336b9cda23 Mon Sep 17 00:00:00 2001
+From: omamobile <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 01:32:08 +0530
+Subject: [PATCH] Sentences at an agent's prompt and in the address bar:
+ corrected and capitalised as in a message box
+
+At the prompt of Claude Code in a terminal, and in an address bar once a
+Space makes it a search. Shell, vim, ssh, lines that begin with / ! or #,
+paths, options and addresses stay as typed. Which program is in front comes
+from the compositor (the window's process) and the kernel (the terminal's
+foreground group); the screen is never read. An edit goes to the terminal as
+one text, DELs and letters, so nothing overtakes it.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ data/sm.puri.Squeekboard.gschema.xml |  11 +
+ src/autocorrect/mod.rs               | 189 +++++++++++++++++
+ src/autocorrect/tracker.rs           | 291 ++++++++++++++++++++++++++-
+ src/front.rs                         | 263 ++++++++++++++++++++++++
+ src/lib.rs                           |   1 +
+ src/submission.rs                    | 228 ++++++++++++++++++---
+ tests/autocorrect/addresses.txt      |  31 +++
+ tests/autocorrect/commands.txt       |  52 +++++
+ tests/autocorrect/prompt.txt         |  45 +++++
+ 9 files changed, 1070 insertions(+), 41 deletions(-)
+ create mode 100644 src/front.rs
+ create mode 100644 tests/autocorrect/addresses.txt
+ create mode 100644 tests/autocorrect/commands.txt
+ create mode 100644 tests/autocorrect/prompt.txt
+
+diff --git a/data/sm.puri.Squeekboard.gschema.xml b/data/sm.puri.Squeekboard.gschema.xml
+index 774d35c..0771908 100644
+--- a/data/sm.puri.Squeekboard.gschema.xml
++++ b/data/sm.puri.Squeekboard.gschema.xml
+@@ -46,6 +46,17 @@
+         terminal fields.
+       </description>
+     </key>
++    <key name='sentences-everywhere' type='b'>
++      <default>true</default>
++      <summary>Correct in the terminal and in the address bar too</summary>
++      <description>
++        squeekboard-omamobile: words are corrected and capitalised at the prompt
++        of Claude Code in a terminal, and in an address bar once a space makes
++        it a search. Commands, paths and addresses stay as typed. In a terminal
++        the keyboard looks at the name of the program in front, never at what
++        is shown.
++      </description>
++    </key>
+     <key name='contractions' type='b'>
+       <default>true</default>
+       <summary>Put the apostrophe into contractions</summary>
+diff --git a/src/autocorrect/mod.rs b/src/autocorrect/mod.rs
+index a3f9126..2df1f53 100644
+--- a/src/autocorrect/mod.rs
++++ b/src/autocorrect/mod.rs
+@@ -124,6 +124,7 @@ pub fn split_tail(before_cursor: &str) -> (&str, &str) {
+ mod tests {
+     use super::*;
+     use super::engine::{Context, Pick};
++    use super::tracker::{Careful, LineKey};
+ 
+     #[test]
+     fn tails() {
+@@ -278,6 +279,194 @@ mod tests {
+         assert!(fails.is_empty(), "sentence failures:\n{}", fails.join("\n"));
+     }
+ 
++    /// The line in an agent's prompt: it takes DEL and letters, and tells nothing
++    struct Prompt { t: super::tracker::Tracker, line: String, ms: u32 }
++
++    impl Prompt {
++        fn new() -> Prompt {
++            let mut p = Prompt { t: super::tracker::Tracker::new(), line: String::new(), ms: 1000 };
++            p.t.careful = Some(Careful::Agent);
++            p.t.set_caps(true, true);
++            p.t.two_spaces_stop = true;
++            p.t.at_agent(Some(crate::front::Who::test(1)));
++            p
++        }
++        fn put(&mut self, e: Option<super::tracker::Edit>, typed: &str) {
++            match e {
++                Some(e) => {
++                    assert!(self.line.ends_with(&e.deleted), "{:?} takes {:?}", self.line, e.deleted);
++                    self.line.truncate(self.line.len() - e.deleted.len());
++                    self.line.push_str(&e.insert);
++                },
++                None => self.line.push_str(typed),
++            }
++        }
++        /// "<" is BackSpace, "~" a pause of three seconds, "\n" Enter
++        fn keys(&mut self, e: &mut Engine, keys: &str) -> &str {
++            for c in keys.chars() {
++                self.ms += if c == '\u{1}' { 3000 } else { 1200 };
++                self.t.on_key_time(self.ms, false);
++                let on = !self.t.hands_off();
++                let before = self.t.sent_text().to_string();
++                match c {
++                    '\u{1}' => {},
++                    '<' if on => match self.t.on_erase(e) { Some(ed) => self.put(Some(ed), ""), None => { self.line.pop(); } },
++                    '<' => { self.t.on_erase_plain(); self.line.pop(); },
++                    '\n' => { self.t.line_key(LineKey::Enter); self.line.clear(); },
++                    c => { let ed = self.t.on_text(&c.to_string(), e, on, Some(&before)); self.put(ed, &c.to_string()); },
++                }
++                for w in self.t.take_learned() { e.personal.add(&w); }
++                let _ = self.t.strip(e, on, Some(&before));
++            }
++            &self.line
++        }
++    }
++
++    #[test]
++    fn an_agents_prompt() {
++        let mut e = match real_engine() { Some(e) => e, None => { eprintln!("SKIP: no dictionary"); return; } };
++        let (mut fails, mut sentences) = (Vec::new(), true);
++        for line in include_str!("../../tests/autocorrect/prompt.txt").lines() {
++            if line.starts_with("# what is no word") { sentences = false; }
++            if line.is_empty() || line.starts_with("# ") { continue; }
++            let (input, expect) = line.split_once(" -> ").expect("typed -> shown|=");
++            let expect = format!("{} ", if expect == "=" { input } else { expect });
++            let got = Prompt::new().keys(&mut e, &format!("{} ", input)).to_string();
++            if got != expect { fails.push(format!("{:?} -> {:?}, expected {:?}", input, got, expect)); }
++            // (the same as in a message box, but for the capitals this one has not)
++            if sentences && got.to_lowercase() != typed(&e, &format!("{} ", input)).to_lowercase() { fails.push(format!("{:?}: not as in a message box", input)); }
++        }
++        assert!(fails.is_empty(), "prompt failures:\n{}", fails.join("\n"));
++    }
++
++    /// A command for the shell stays as it is behind a "!"
++    #[test]
++    fn commands_in_an_agents_prompt() {
++        let mut e = match real_engine() { Some(e) => e, None => return };
++        for line in include_str!("../../tests/autocorrect/commands.txt").lines() {
++            let line = format!("!{} ", line);
++            assert_eq!(Prompt::new().keys(&mut e, &line), line);
++        }
++    }
++
++    #[test]
++    fn keys_of_an_agents_prompt() {
++        let mut e = match real_engine() { Some(e) => e, None => return };
++        let mut says = |keys: &str| Prompt::new().keys(&mut e, keys).to_string();
++        // taken back, and kept from then on
++        assert_eq!(says("ok wierd <"), "Ok wierd ");
++        assert_eq!(says("ok seperate < and seperate "), "Ok seperate  and seperate ");
++        assert_eq!(says("ok i <"), "Ok i ");
++        // a new message, also after a pause; none right after a command
++        assert_eq!(says("ok\nso recieve "), "So receive ");
++        assert_eq!(says("ok\n\u{1}so recieve "), "So receive ");
++        assert_eq!(says("/model\nso recieve "), "so receive ");
++        assert_eq!(says("/model\nso\nthen "), "Then ");
++        // the message goes on in the next line, a command too
++        assert_eq!(says("ok \\\nso recieve "), "So receive ");
++        assert_eq!(says("/ok \\\nso recieve "), "so recieve ");
++        // after a pause only what came since is ours: the rest of a word is no word
++        assert_eq!(says("ok reci\u{1}eve teh "), "Ok recieve the ");
++        assert_eq!(says("ok \u{1}recieve teh "), "Ok receive the ");
++        assert_eq!(says("ok recieve\u{1} teh "), "Ok recieve the ");
++        assert_eq!(says("ok recieve \u{1}<x"), "Ok receivex", "no undo any more");
++        // a command taken back
++        assert_eq!(says("/<so recieve "), "so receive ");
++        assert_eq!(says("a</so recieve "), "/so recieve ");
++        assert_eq!(says("ok recieve <<<<<<<<<<<<<so recieve "), "so recieve ");
++        // back over a space
++        assert_eq!(says("ok so <<x teh "), "Ok sx the ");
++        assert_eq!(says("ok \u{1}so good <<<<<x teh "), "Ok so x the ");
++        assert_eq!(says("ok so\u{1} <<<x teh "), "Ok x the ");
++        // two spaces, a list, a code word
++        assert_eq!(says("i. first"), "I. First", "as in a message");
++        assert_eq!(says("ok i.e. this "), "Ok i.e. this ");
++    }
++
++    #[test]
++    fn other_keys_and_other_agents() {
++        let mut e = match real_engine() { Some(e) => e, None => return };
++        let mut p = Prompt::new();
++        p.keys(&mut e, "ok ");
++        p.t.line_key(LineKey::Moves);
++        assert_eq!(p.keys(&mut e, "wierd wierd "), "Ok wierd weird ", "the cursor may stand in a word");
++        p.t.line_key(LineKey::History);
++        assert_eq!(p.keys(&mut e, "wierd wierd "), "Ok wierd weird wierd wierd ", "that may be a command");
++        p.keys(&mut e, "\n");
++        p.keys(&mut e, "/x ");
++        p.t.line_key(LineKey::Moves);
++        assert_eq!(p.keys(&mut e, "teh teh "), "/x teh teh ", "still one");
++        p.line.clear();
++        p.t.line_key(LineKey::MayClear);
++        assert_eq!(p.keys(&mut e, "/teh teh "), "/teh teh ");
++        p.line.clear();
++        p.t.line_key(LineKey::Clears);
++        assert_eq!(p.keys(&mut e, "so teh "), "so the ");
++        // another agent, and back
++        p.line.clear();
++        p.t.at_agent(Some(crate::front::Who::test(2)));
++        assert_eq!(p.keys(&mut e, "/so teh "), "/so teh ");
++        p.line.clear();
++        p.t.at_agent(Some(crate::front::Who::test(1)));
++        assert_eq!(p.keys(&mut e, " so teh "), " so the ");
++        p.line.clear();
++        p.t.at_agent(Some(crate::front::Who::test(2)));
++        assert_eq!(p.keys(&mut e, " so teh "), " so teh ");
++        // voice typing began the line
++        let mut p = Prompt::new();
++        p.t.outside_text(None);
++        assert_eq!(p.keys(&mut e, " so teh "), " so the ");
++        let mut p = Prompt::new();
++        p.t.outside_text(Some("/x"));
++        p.t.outside_text(None);
++        assert_eq!(p.keys(&mut e, " so teh "), " so teh ");
++        // swiped: a capital, then a space of its own; taken back whole
++        let mut p = Prompt::new();
++        let w = |s: &str| vec![s.to_string()];
++        let ed = p.t.swipe(&w("hello"), false, None, Some("")); p.put(ed, "");
++        let ed = p.t.swipe(&w("there"), false, None, Some("Hello")); p.put(ed, "");
++        assert_eq!(p.line, "Hello there");
++        assert_eq!(p.keys(&mut e, "<"), "Hello");
++        // picked from the strip
++        let mut p = Prompt::new();
++        p.keys(&mut e, "so wier");
++        let ed = p.t.pick(&Pick::Word("weird".into()), &mut e); p.put(ed, "");
++        assert_eq!(p.keys(&mut e, " and "), "So weird and ");
++    }
++
++    /// Types into an address bar that reports its text at once
++    fn address(e: &Engine, line: &str) -> String {
++        let mut t = super::tracker::Tracker::new();
++        t.careful = Some(Careful::Address);
++        t.set_caps(true, false);
++        t.adopt("");
++        let mut shown = String::new();
++        for c in line.chars() {
++            match t.on_text(&c.to_string(), e, true, Some(shown.as_str())) {
++                Some(ed) => { assert!(shown.ends_with(&ed.deleted)); shown.truncate(shown.len() - ed.deleted.len()); shown.push_str(&ed.insert); },
++                None => shown.push(c),
++            }
++        }
++        shown
++    }
++
++    #[test]
++    fn an_address_bar() {
++        let mut e = match real_engine() { Some(e) => e, None => return };
++        for line in include_str!("../../tests/autocorrect/addresses.txt").lines() {
++            assert_eq!(address(&e, line), line);
++            assert_eq!(address(&e, &format!("{} ", line)), format!("{} ", line));
++        }
++        assert_eq!(address(&e, "wether"), "wether", "one word may be a host");
++        assert_eq!(address(&e, "recieve mail "), "Receive mail ");
++        assert_eq!(address(&e, "weather in teh city "), "Weather in the city ");
++        assert_eq!(address(&e, "i cant see teh moon "), "I can't see the moon ");
++        assert_eq!(address(&e, "github.com teh docs "), "github.com the docs ");
++        assert_eq!(address(&e, "what is teh, realy? "), "What is the, really? ");
++        e.personal.add("gh");
++        assert_eq!(address(&e, "gh teh "), "gh the ", "a short word of the owner's");
++    }
++
+     /// Types every line of a text file through the tracker, into an app that
+     /// reports fresh text, and writes what comes out next to it. For
+     /// measuring a change on real text:
+diff --git a/src/autocorrect/tracker.rs b/src/autocorrect/tracker.rs
+index 2994c6a..684695c 100644
+--- a/src/autocorrect/tracker.rs
++++ b/src/autocorrect/tracker.rs
+@@ -183,8 +183,78 @@ pub fn whole_word_before(text: &str, deleted: &str) -> bool {
+ const REST_MS: u32 = 300;
+ const LONG_REST_MS: u32 = 1000;
+ 
++/// Sentences, but in a place where commands and addresses are typed too. A word
++/// is judged only once its Space is there, and only if it is nothing but a word
++#[derive(Debug, Clone, Copy, PartialEq)]
++pub enum Careful {
++    /// The prompt of an agent in a terminal, which tells nothing of its text:
++    /// only letters we sent one after the other since the last doubt are ever
++    /// taken back
++    Agent,
++    /// The address bar of a browser: with a Space in it, it is a search
++    Address,
++}
++
++/// How the line in an agent's prompt begins
++#[derive(Debug, Clone, Copy, PartialEq, Default)]
++enum Head {
++    /// Nothing typed yet
++    Empty,
++    /// Ordinary text
++    Text,
++    /// "/", "!" or "#": not for sentences
++    Command,
++    /// It came from the history: may be a command
++    #[default]
++    Unknown,
++}
++
++/// The keys of an agent's prompt that say something about its line
++#[derive(Debug, Clone, Copy, PartialEq)]
++pub enum LineKey {
++    Enter,
++    /// Ctrl+C: the line is empty
++    Clears,
++    /// Ctrl+U and the like, a long BackSpace, Esc: it may be
++    MayClear,
++    /// Up, Down, Ctrl+R: another line may stand there
++    History,
++    /// The cursor may be anywhere now
++    Moves,
++}
++
++/// How many agents' lines are remembered
++const LINES: usize = 8;
++
++/// Marks that may end a word in a sentence, before the Space
++fn closes_word(c: char) -> bool { ".,!?;:)\"\u{201d}\u{2019}\u{2026}".contains(c) }
++
++/// Host names without a dot
++const HOSTS: &[&str] = &["localhost"];
++
++fn first_lower(w: &str) -> String {
++    let mut c = w.chars();
++    c.next().map(|f| f.to_lowercase().chain(c).collect()).unwrap_or_default()
++}
++
+ #[derive(Default)]
+ pub struct Tracker {
++    /// Set before each key: is this such a place?
++    pub careful: Option<Careful>,
++    head: Head,
++    /// The line may have been emptied without our knowing: the next sign says
++    /// what it is
++    may_be_empty: bool,
++    /// What we follow may be the rest of a longer word (an agent's prompt)
++    loose: bool,
++    /// Is the first letter of this line a capital? Not after a command: that
++    /// may have opened a menu, where letters are keys
++    line_capital: bool,
++    /// The capital of the word being typed is ours
++    our_capital: bool,
++    /// The agent whose line this is, and how the others' lines began
++    who: Option<crate::front::Who>,
++    lines: Vec<(crate::front::Who, Head, bool)>,
+     sent: Sent,
+     /// The word before the cursor, as far as we know
+     word: String,
+@@ -376,6 +446,82 @@ impl Tracker {
+         self.swiped = swiped;
+     }
+ 
++    /// A line that is no sentence, or may be none: every key is meant
++    pub fn hands_off(&self) -> bool { self.careful == Some(Careful::Agent) && matches!(self.head, Head::Command | Head::Unknown) }
++
++    /// Which agent reads the keys from here on. One not seen before has an
++    /// empty prompt; one we come back to has its line as it was.
++    pub fn at_agent(&mut self, who: Option<crate::front::Who>) {
++        if who == self.who { return; }
++        if let Some(w) = self.who { self.lines.push((w, self.head, self.line_capital)); if self.lines.len() > LINES { self.lines.remove(0); } }
++        self.who = who;
++        let known = who.and_then(|w| self.lines.iter().position(|l| l.0 == w)).map(|i| self.lines.remove(i));
++        let (head, capital) = known.map(|l| (l.1, l.2)).unwrap_or((Head::Empty, true));
++        self.head = head;
++        self.line_capital = capital;
++        self.may_be_empty = false;
++        self.declined.clear();
++        self.corrected = None;
++        self.reset();
++    }
++
++    /// A key of an agent's prompt that is no letter
++    pub fn line_key(&mut self, key: LineKey) {
++        if self.careful != Some(Careful::Agent) { return; }
++        match key {
++            // (a backslash before it: the message goes on in a new line)
++            LineKey::Enter if self.token.ends_with('\\') => {
++                self.reset();
++                self.loose = false;
++                self.at_start = Some(self.caps_after && !self.hands_off());
++            },
++            LineKey::Enter | LineKey::Clears => {
++                self.line_capital = self.head != Head::Command;
++                self.head = Head::Empty;
++                self.may_be_empty = false;
++                self.reset();
++            },
++            LineKey::MayClear => { self.may_be_empty |= self.head != Head::Empty; self.reset(); },
++            LineKey::History => { self.head = Head::Unknown; self.may_be_empty = false; self.reset(); },
++            LineKey::Moves => self.reset(),
++        }
++    }
++
++    /// Voice typing or a paste wrote into the prompt. `text`: if we know it
++    pub fn outside_text(&mut self, text: Option<&str>) {
++        if self.careful == Some(Careful::Agent) { self.note_head(text.and_then(|t| t.chars().next()).unwrap_or('a')); }
++        self.reset();
++    }
++
++    /// The first sign of a line says what it is
++    fn note_head(&mut self, first: char) {
++        if self.careful != Some(Careful::Agent) { return; }
++        let maybe = std::mem::take(&mut self.may_be_empty);
++        if self.head != Head::Empty && !maybe { return; }
++        if matches!(first, '/' | '!' | '#') { self.head = Head::Command; }
++        else if self.head == Head::Empty { self.head = Head::Text; }
++    }
++
++    /// ... and again after a BackSpace, while we know all of the line
++    fn see_head(&mut self) {
++        if self.careful != Some(Careful::Agent) || self.sent.open || self.sent.cut { return; }
++        self.head = Head::Empty;
++        if let Some(c) = self.sent.text.chars().next() { self.note_head(c); }
++    }
++
++    /// An agent's prompt after a pause. Nobody tells whether the cursor was
++    /// moved, so what stands there is not taken back any more; a new word
++    /// begins as it would have.
++    fn pause(&mut self) {
++        if self.sent.text.is_empty() { self.last = None; return; }
++        let (between, start) = (!self.loose && self.token.is_empty(), self.at_start);
++        self.reset();
++        if between { self.loose = false; self.at_start = start; }
++    }
++
++    /// The letters we sent one after the other, up to the cursor
++    pub fn sent_text(&self) -> &str { &self.sent.text }
++
+     /// Something of ours went out: a key, a tap on the strip, an edit that waited
+     pub fn note_sent(&mut self, now_ms: u32) { self.last_sent_ms = Some(now_ms); }
+ 
+@@ -439,7 +585,9 @@ impl Tracker {
+     pub fn on_key_time(&mut self, now_ms: u32, surrounding_known: bool) {
+         if !surrounding_known {
+             if let Some(prev) = self.last_key_ms {
+-                if now_ms.wrapping_sub(prev) > BLIND_IDLE_MS { self.reset(); }
++                if now_ms.wrapping_sub(prev) > BLIND_IDLE_MS {
++                    if self.careful == Some(Careful::Agent) { self.pause(); } else { self.reset(); }
++                }
+             }
+         }
+         self.last_key_ms = Some(now_ms);
+@@ -497,6 +645,12 @@ impl Tracker {
+         }
+     }
+ 
++    /// The same at Enter in an agent's prompt: what goes, and what comes
++    pub fn lone_i_in_prompt(&self, engine: &Engine) -> Option<(String, String)> {
++        if self.loose || self.hands_off() || self.token != "i" { return None; }
++        self.lone_i(engine, self.sent_text()).map(|n| (self.token.clone(), n))
++    }
++
+     /// "i." at the end of `text`, after a word: a list begins with it otherwise
+     pub fn lone_i_with_stop(&self, engine: &Engine, text: &str) -> Option<String> {
+         if self.is_declined("i") || self.is_declined("i.") { return None; }
+@@ -511,6 +665,8 @@ impl Tracker {
+         let wanted = if self.token == "i." { engine.fix_i } else { autocorrect && engine.fix_contractions };
+         if !wanted { return None; }
+         let report = surrounding?;
++        // (is the word before a whole one?)
++        if self.careful == Some(Careful::Agent) && (self.loose || (self.sent.open && !self.sent.text.trim_start().trim_end_matches(' ').rsplit(' ').nth(2).is_some())) { return None; }
+         let text = if self.agrees_with(report) {
+             report.to_string()
+         } else {
+@@ -575,7 +731,9 @@ impl Tracker {
+         let word = case(best);
+         let inserted = format!("{}{}", if space { " " } else { "" }, word);
+         let before = engine.filter(|_| space).and_then(|(e, autocorrect)| self.first_person_before_swipe(e, autocorrect, surrounding_before));
+-        if space { self.token.clear(); }
++        self.note_head('a');
++        if space { self.token.clear(); self.loose = false; }
++        self.our_capital = starts && !shifted && self.token.is_empty();
+         self.token.push_str(&word);
+         self.word = word;
+         self.forgive_i();
+@@ -609,13 +767,16 @@ impl Tracker {
+     }
+ 
+     pub fn reset(&mut self) {
+-        self.sent.restart(None);
++        self.our_capital = false;
++        let empty = self.careful == Some(Careful::Agent) && self.head == Head::Empty;
++        self.sent.restart(if empty { Some("") } else { None });
+         self.auto_space = None;
+         self.swiped = None;
+         self.space_ms = None;
+         self.last_word = None;
+         self.run = Some(String::new());
+-        self.at_start = None;
++        self.at_start = if empty { Some(self.caps_first && self.line_capital) } else { None };
++        self.loose = self.careful == Some(Careful::Agent) && !empty;
+         self.pending_end = false;
+         self.word.clear();
+         self.token.clear();
+@@ -681,7 +842,8 @@ impl Tracker {
+     /// The app is about to get `text`. Returns an edit to send instead.
+     pub fn on_text(&mut self, text: &str, engine: &Engine, autocorrect: bool, surrounding_before: Option<&str>) -> Option<Edit> {
+         if !text.chars().all(is_word_char) { self.retyped = false; }
+-        let ends = !text.chars().all(is_word_char) && !self.word.is_empty() && self.token == self.word;
++        if let Some(c) = text.chars().next() { self.note_head(c); }
++        let ends = !text.chars().all(is_word_char) && !self.word.is_empty() && self.token == self.word && !self.loose;
+         let (typed, prev) = if ends { (self.word.clone(), self.previous()) } else { Default::default() };
+         let (hit, taps) = if ends { (typed.clone(), self.word_taps().to_vec()) } else { Default::default() };
+         let edit = match self.full_stop(text) {
+@@ -771,16 +933,19 @@ impl Tracker {
+         // never corrected)
+         let chosen = self.swiped.is_some();
+         if self.swiped.take().is_some() && text.chars().count() == 1 && text.chars().all(char::is_alphabetic) {
++            self.our_capital = false;
++            self.loose = false;
+             self.word = text.to_string();
+             self.token = text.to_string();
+             self.taps = vec![self.tap.take()];
+             self.own_capital = false;
+             return Some(Edit { delete_bytes: 0, insert: format!(" {}", text), deleted: String::new() });
+         }
++        if let Some(e) = self.no_sentence(text) { return Some(e); }
+         let mut edit = None;
+         let mut cap = None;
+-        let late = if text.chars().all(is_word_char) { self.late_capital(text, surrounding_before) } else { None };
+-        if self.at_start == Some(true) && self.word.is_empty() && text.chars().count() == 1 {
++        let late = if self.careful.is_none() && text.chars().all(is_word_char) { self.late_capital(text, surrounding_before) } else { None };
++        if self.at_start == Some(true) && self.word.is_empty() && text.chars().count() == 1 && self.careful != Some(Careful::Address) {
+             let c = text.chars().next().unwrap();
+             if c.is_lowercase() {
+                 let up: String = c.to_uppercase().collect();
+@@ -802,7 +967,14 @@ impl Tracker {
+                 if self.at_start.is_some() { self.at_start = Some(false); }
+             }
+         }
+-        if is_trigger(text) && !self.token.is_empty() {
++        if self.careful.is_some() && text.chars().any(char::is_whitespace) { self.our_capital = false; }
++        if self.careful.is_some() {
++            self.last = None;
++            if text == " " && !self.token.is_empty() && !chosen {
++                if let Some((e, l)) = self.careful_change(engine, autocorrect, surrounding_before) { edit = Some(e); self.last = l; }
++            }
++            if text.chars().any(char::is_whitespace) { self.loose = false; }
++        } else if is_trigger(text) && !self.token.is_empty() {
+             let kept = self.corrected.as_ref().map(|(w, n)| *n >= 2 && *w == self.word.to_lowercase()).unwrap_or(false);
+             if kept {
+                 self.corrected = None;
+@@ -869,7 +1041,7 @@ impl Tracker {
+             self.word.clear();
+             if text == " " { self.token.clear(); }
+         }
+-        if edit.is_none() { edit = cap; }
++        if edit.is_none() { self.our_capital |= cap.is_some(); edit = cap; }
+         if edit.is_some() || text.chars().any(char::is_whitespace) { self.entered = false; }
+         if let (None, Some(l)) = (&edit, late) {
+             self.entered = false;
+@@ -882,6 +1054,79 @@ impl Tracker {
+         edit
+     }
+ 
++    /// The capital we gave a word goes when the word turns out to be a path, a
++    /// name of a file or a piece of code. ("." and ":" may still end a sentence:
++    /// only what follows tells.)
++    fn no_sentence(&mut self, text: &str) -> Option<Edit> {
++        if !self.our_capital || self.careful != Some(Careful::Agent) { return None; }
++        let c = text.chars().next().filter(|_| text.chars().count() == 1)?;
++        let goes_on = self.token.ends_with(['.', ':']) && !c.is_whitespace() && !closes_word(c);
++        if c.is_whitespace() || (!goes_on && (c.is_alphabetic() || c == '\'' || closes_word(c))) { return None; }
++        self.our_capital = false;
++        self.tap = None;
++        self.last = None;
++        self.pending_end = false;
++        self.at_start = Some(false);
++        self.run = Some(String::new());
++        let deleted = std::mem::take(&mut self.token);
++        self.token = format!("{}{}", first_lower(&deleted), text);
++        self.word = split_tail(&self.token).0.to_string();
++        self.taps.clear();
++        Some(Edit { delete_bytes: deleted.len() as u32, insert: self.token.clone(), deleted })
++    }
++
++    /// The word and the marks behind it, if what stands before the Space is
++    /// one: an address, a path, an option or a name with a digit is none
++    fn plain_word(&self) -> Option<(&str, &str, &str)> {
++        let core = self.token.trim_end_matches(closes_word);
++        let (word, token) = split_tail(core);
++        if self.loose || self.hands_off() || word.is_empty() { return None; }
++        Some((word, token, &self.token[core.len()..]))
++    }
++
++    /// The Space after a word in a careful place
++    fn careful_change(&mut self, engine: &Engine, autocorrect: bool, surrounding: Option<&str>) -> Option<(Edit, Option<LastCorrection>)> {
++        let own = if self.short_forms && !self.loose && !self.hands_off() { self.short_form(engine) } else { None };
++        self.expanded = own.is_some();
++        let kept = self.corrected.as_ref().map(|(w, n)| *n >= 2 && *w == self.word.to_lowercase()).unwrap_or(false);
++        if kept {
++            self.corrected = None;
++            self.declined.push(self.word.to_lowercase());
++            self.learned.push(self.word.clone());
++        }
++        if !self.word.is_empty() {
++            if self.corrected.as_ref().map(|(w, _)| *w != self.word.to_lowercase()).unwrap_or(false) { self.corrected = None; }
++            self.forgive_i();
++        }
++        let first = self.careful == Some(Careful::Address) && !self.sent.open && self.sent.text.trim_start() == self.token;
++        let mut capital_only = false;
++        let change = own.or_else(|| {
++            let (word, token, marks) = self.plain_word()?;
++            // ("i." may be the start of "i.e.", "i:" a name in a program)
++            if self.is_declined(word) || (word == "i" && !marks.is_empty()) { return None; }
++            // the first word of an address bar: is it a host, or one of the
++            // owner's own short words (a search engine's, a machine's)?
++            if first && (HOSTS.contains(&word.to_lowercase().as_str()) || engine.personal.contains(&word.to_lowercase())) { return None; }
++            let taps = if marks.is_empty() { self.word_taps() } else { &[] };
++            let ctx = Context { token, before: self.before(surrounding), taps, own_capital: self.own_capital, prev: self.previous() };
++            let mut new = if autocorrect { engine.correction(word, &ctx) } else { engine.first_person(word, &ctx) };
++            if first && self.caps_first && token == word {
++                let up = first_upper(new.as_deref().unwrap_or(word));
++                capital_only = new.is_none();
++                new = Some(up).filter(|u| u != word);
++            }
++            new.map(|n| (format!("{}{}", word, marks), format!("{}{}", n, marks)))
++        }).or_else(|| if self.loose || self.hands_off() { None } else { self.earlier_word_edit(engine, autocorrect, surrounding) });
++        let (original, new) = change?;
++        let committed = format!("{} ", new);
++        let edit = Edit { delete_bytes: original.len() as u32, insert: committed.clone(), deleted: original.clone() };
++        // (a capital alone is no correction: BackSpace takes the Space)
++        if capital_only { return Some((edit, None)); }
++        let learn = !self.expanded && original.chars().all(is_word_char) && !contractions::is_ours(&original.to_lowercase());
++        if learn { self.corrected = Some((original.to_lowercase(), 0)); }
++        Some((edit, Some(LastCorrection { original, committed, sep: " ".into(), learn })))
++    }
++
+     /// Backspace. Right after a correction it reverts it (and the engine
+     /// learns the original); otherwise None and the key goes out as usual.
+     pub fn on_erase(&mut self, engine: &mut Engine) -> Option<Edit> {
+@@ -913,9 +1158,28 @@ impl Tracker {
+         self.token.pop();
+         self.sent.erase();
+         self.resync();
++        self.erased_in_prompt();
+         None
+     }
+ 
++    /// An agent's prompt tells nothing: with the word all gone, what stands
++    /// before it is known only as far as we sent it
++    fn erased_in_prompt(&mut self) {
++        if self.token.is_empty() { self.our_capital = false; }
++        if self.careful != Some(Careful::Agent) { return; }
++        if self.sent.open && self.token.is_empty() {
++            self.loose = !self.sent.text.contains(char::is_whitespace);
++            if !self.loose {
++                let (w, t) = split_tail(&self.sent.text);
++                let (w, t) = (w.to_string(), t.to_string());
++                self.word = w;
++                self.token = t;
++                self.taps.clear();
++            }
++        }
++        self.see_head();
++    }
++
+     /// Backspace right after a swipe takes the word (and its space) back
+     pub fn erase_swiped(&mut self) -> Option<Edit> {
+         let s = self.swiped.take()?;
+@@ -923,6 +1187,7 @@ impl Tracker {
+         self.token.clear();
+         self.at_start = None;
+         self.sent.replace(&s.inserted, "");
++        self.see_head();
+         Some(Edit { delete_bytes: s.inserted.len() as u32, insert: String::new(), deleted: s.inserted })
+     }
+ 
+@@ -948,6 +1213,7 @@ impl Tracker {
+         self.token.pop();
+         self.sent.erase();
+         self.resync();
++        self.erased_in_prompt();
+     }
+ 
+     /// The Enter key. It goes out as a key, not as text, and nothing says
+@@ -986,6 +1252,7 @@ impl Tracker {
+         self.token.push_str(&symbol);
+         self.word.clear();
+         self.taps.clear();
++        if let Some(c) = symbol.chars().next() { self.note_head(c); }
+         self.sent.replace("", &symbol);
+         self.at_start = Some(false);
+         self.pending_end = matches!(symbol.as_str(), "!" | "?");
+@@ -1011,6 +1278,7 @@ impl Tracker {
+         self.word.clear();
+         self.taps.clear();
+         self.sent.replace(&was, symbol);
++        self.see_head();
+         self.at_start = Some(false);
+         self.pending_end = matches!(symbol, "!" | "?");
+         self.resync();
+@@ -1110,16 +1378,19 @@ impl Tracker {
+     }
+ 
+     pub fn strip(&self, engine: &Engine, autocorrect: bool, surrounding_before: Option<&str>) -> Strip {
+-        if let Some(s) = &self.swiped {
++        if let Some(s) = self.swiped.as_ref().filter(|_| !self.hands_off()) {
+             let mut other = s.others.iter().filter(|w| !engine.own.hides(w)).cloned().map(Pick::Word);
+             return [other.next(), Some(Pick::Word(self.word.clone())), other.next()];
+         }
++        if self.hands_off() || self.loose { return [None, None, None]; }
+         if let Some(l) = &self.last {
+             let [_, best, second] = self.next_strip(engine);
+             return if l.original == " " { self.next_strip(engine) } else { [Some(Pick::Undo(l.original.clone())), best, second] };
+         }
+         if self.token.is_empty() { return self.next_strip(engine); }
+         if let (true, Some((typed, text))) = (self.short_forms, self.short_form(engine)) { return [Some(Pick::AsTyped(typed)), Some(Pick::Short(text)), None]; }
++        // (a path or an address: no word of it is offered)
++        if self.careful.is_some() && self.plain_word().map(|(_, token, marks)| !marks.is_empty() || !token.trim_start_matches(['(', '"', '[', '{', '\'']).chars().all(is_word_char)).unwrap_or(true) { return [None, None, None]; }
+         let ctx = Context { token: &self.token, before: self.before(surrounding_before), taps: self.word_taps(), own_capital: self.own_capital, prev: self.previous() };
+         let mut strip = engine.strip(&self.word, &ctx, autocorrect && !self.is_declined(&self.word));
+         // (not in an address or the like, where the word is only a part)
+diff --git a/src/front.rs b/src/front.rs
+new file mode 100644
+index 0000000..338cf9b
+--- /dev/null
++++ b/src/front.rs
+@@ -0,0 +1,263 @@
++//! Which program reads what is typed into the terminal in focus?
++//!
++//! A terminal says of itself only that it is one. In a shell, in vim or over
++//! ssh every letter has to stay as it is; at the prompt of an agent (Claude
++//! Code) one writes sentences. So the names of programs are looked at, and
++//! nothing else: the compositor tells the process of the window in focus, the
++//! kernel which program has that terminal. What the terminal shows is never
++//! read, and no name is logged.
++//!
++//! Whatever is not clear counts as "not an agent".
++
++use std::io::{Read, Write};
++use std::os::unix::net::UnixStream;
++use std::path::PathBuf;
++use std::time::{Duration, Instant};
++
++/// Programs whose prompt is for sentences. Each has to take a DEL and letters
++/// in one piece (Claude Code 2.1.355: yes), see submission.rs.
++const AGENTS: &[&str] = &["claude"];
++/// The terminals that pass a text on as it is, DEL included (foot 1.28, ime.c)
++const TERMINALS: &[&str] = &["foot", "footclient"];
++/// They run a script: its name is the next word
++const RUNNERS: &[&str] = &["node", "bun", "deno"];
++
++const COMPOSITOR_ANSWERS: Duration = Duration::from_millis(40);
++const TMUX_ANSWERS: Duration = Duration::from_millis(80);
++/// Typing on without a pause, tmux shows the same pane
++const SAME_PANE: Duration = Duration::from_millis(700);
++const ASK_AGAIN: Duration = Duration::from_millis(500);
++
++/// One run of a program (a process number comes again, its start does not)
++#[derive(Debug, Clone, Copy, PartialEq)]
++pub struct Who { pid: i32, start: u64 }
++
++#[cfg(test)]
++impl Who { pub fn test(pid: i32) -> Who { Who { pid, start: 0 } } }
++
++#[derive(Default)]
++pub struct Front {
++    /// The text field the window was looked up for
++    field: Option<u32>,
++    window: Option<i32>,
++    asked: Option<Instant>,
++    /// The first process of the pane tmux shows, and when it was last used
++    pane: Option<(Instant, i32)>,
++}
++
++impl Front {
++    /// The agent in front in the terminal in focus
++    pub fn agent(&mut self, field: u32) -> Option<Who> {
++        if self.field != Some(field) { *self = Front { field: Some(field), ..Front::default() }; }
++        if self.window.is_none() {
++            if self.asked.map(|t| t.elapsed() < ASK_AGAIN).unwrap_or(false) { return None; }
++            self.asked = Some(Instant::now());
++            self.window = window_in_focus().filter(|p| name_of(*p).map(|n| TERMINALS.contains(&n.as_str())).unwrap_or(false));
++        }
++        let first = one_of(children(self.window?))?;
++        let front = in_front(first)?;
++        let front = if name_of(front).map(|n| n.starts_with("tmux")).unwrap_or(false) { in_front(self.pane(front)?)? } else { front };
++        if is_agent(front) { Stat::of(front).map(|s| Who { pid: front, start: s.start }) } else { None }
++    }
++
++    /// Another pane may be in front from here on (a key with Ctrl)
++    pub fn look_anew(&mut self) { self.pane = None; }
++
++    fn pane(&mut self, client: i32) -> Option<i32> {
++        if let Some((_, pane)) = self.pane.filter(|(at, _)| at.elapsed() < SAME_PANE) {
++            self.pane = Some((Instant::now(), pane));
++            return Some(pane);
++        }
++        self.pane = tmux_pane(client).map(|p| (Instant::now(), p));
++        self.pane.map(|p| p.1)
++    }
++}
++
++/// A server has several windows in one process: which is in focus is not known
++fn one_of(all: Vec<i32>) -> Option<i32> {
++    let mut with_tty = all.into_iter().filter(|p| Stat::of(*p).map(|s| s.tty != 0).unwrap_or(false));
++    with_tty.next().filter(|_| with_tty.next().is_none())
++}
++
++fn window_in_focus() -> Option<i32> {
++    let run = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("hypr");
++    let dir = match std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE") {
++        Some(s) => run.join(s),
++        None => {
++            let mut all = std::fs::read_dir(run).ok()?.flatten().map(|d| d.path());
++            all.next().filter(|_| all.next().is_none())?
++        },
++    };
++    let mut s = UnixStream::connect(dir.join(".socket.sock")).ok()?;
++    s.set_read_timeout(Some(COMPOSITOR_ANSWERS)).ok()?;
++    s.set_write_timeout(Some(COMPOSITOR_ANSWERS)).ok()?;
++    s.write_all(b"j/activewindow").ok()?;
++    let mut answer = Vec::new();
++    s.take(64 * 1024).read_to_end(&mut answer).ok()?;
++    pid_in(&String::from_utf8_lossy(&answer))
++}
++
++/// `"pid": 123` at the start of a line. A title cannot fake one: in it, a
++/// quote and a line break are escaped.
++fn pid_in(answer: &str) -> Option<i32> {
++    answer.lines().filter_map(|l| l.trim_start().strip_prefix("\"pid\":")).next()?.trim().trim_end_matches(',').parse().ok()
++}
++
++#[derive(Debug, PartialEq)]
++struct Stat { group: i32, tty: i32, tty_group: i32, start: u64 }
++
++impl Stat {
++    fn of(pid: i32) -> Option<Stat> { Stat::parse(&std::fs::read_to_string(format!("/proc/{}/stat", pid)).ok()?) }
++
++    /// The name stands in brackets and may hold any sign, also ")"
++    fn parse(line: &str) -> Option<Stat> {
++        let f: Vec<&str> = line[line.rfind(')')? + 1..].split_whitespace().collect();
++        Some(Stat { group: f.get(2)?.parse().ok()?, tty: f.get(4)?.parse().ok()?, tty_group: f.get(5)?.parse().ok()?, start: f.get(19)?.parse().ok()? })
++    }
++}
++
++fn children(pid: i32) -> Vec<i32> {
++    let tasks = match std::fs::read_dir(format!("/proc/{}/task", pid)) { Ok(t) => t, Err(_) => return Vec::new() };
++    tasks.flatten().filter_map(|t| std::fs::read_to_string(t.path().join("children")).ok())
++        .flat_map(|c| c.split_whitespace().filter_map(|p| p.parse().ok()).collect::<Vec<i32>>()).collect()
++}
++
++/// The program that has the terminal of `first` (its shell, or itself). One it
++/// has started to use the same terminal is in front of it: an editor, or the
++/// program behind a script.
++fn in_front(first: i32) -> Option<i32> {
++    let first = Stat::of(first)?;
++    let mut front = first.tty_group;
++    if front <= 0 { return None; }
++    let keys = |p: i32| std::fs::read_link(format!("/proc/{}/fd/0", p)).ok().filter(|l| l.starts_with("/dev/"));
++    let terminal = keys(front)?;
++    for _ in 0..6 {
++        let next = children(front).into_iter().find(|p| {
++            Stat::of(*p).map(|s| s.tty == first.tty && s.group == first.tty_group).unwrap_or(false) && keys(*p).as_ref() == Some(&terminal)
++        });
++        match next { Some(p) => front = p, None => return Some(front) }
++    }
++    None
++}
++
++fn name_of(pid: i32) -> Option<String> {
++    std::fs::read_to_string(format!("/proc/{}/comm", pid)).ok().map(|n| n.trim_end().to_string())
++}
++
++fn is_agent(pid: i32) -> bool {
++    let words = std::fs::read(format!("/proc/{}/cmdline", pid)).unwrap_or_default();
++    let words: Vec<String> = words.split(|b| *b == 0).take(2).map(|w| String::from_utf8_lossy(w).into_owned()).collect();
++    names_an_agent(&words)
++}
++
++/// `words`: the first two of the command line. (Not the name of the process:
++/// `claude` could be the first word of anything.)
++fn names_an_agent(words: &[String]) -> bool {
++    let base = |w: &String| w.rsplit('/').next().unwrap_or("").to_string();
++    let named = |w: &String| AGENTS.contains(&base(w).as_str()) || w.contains("/claude-code/");
++    match words.first() {
++        Some(w) if RUNNERS.contains(&base(w).as_str()) => words.get(1).map(named).unwrap_or(false),
++        Some(w) => named(w),
++        None => false,
++    }
++}
++
++/// The first process of the pane this client of tmux shows
++fn tmux_pane(client: i32) -> Option<i32> {
++    use std::process::{Command, Stdio};
++    let words = std::fs::read(format!("/proc/{}/cmdline", client)).ok()?;
++    let mut p = Command::new("tmux").args(which_server(&words)).args(["list-clients", "-F", "#{client_pid} #{pane_pid} #{pane_in_mode}"])
++        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
++    let since = Instant::now();
++    let ended = loop {
++        match p.try_wait() {
++            Ok(Some(status)) => break status.success(),
++            Ok(None) if since.elapsed() < TMUX_ANSWERS => std::thread::sleep(Duration::from_millis(1)),
++            _ => { let _ = p.kill(); let _ = p.wait(); break false; },
++        }
++    };
++    if !ended { return None; }
++    let mut out = String::new();
++    p.stdout.take()?.read_to_string(&mut out).ok()?;
++    pane_of(&out, client)
++}
++
++/// "-L name" or "-S path" of its command line, if it has one
++fn which_server(cmdline: &[u8]) -> Vec<String> {
++    let words: Vec<String> = cmdline.split(|b| *b == 0).skip(1).take(6).map(|w| String::from_utf8_lossy(w).into_owned()).collect();
++    words.iter().position(|w| w == "-L" || w == "-S")
++        .and_then(|i| words.get(i..i + 2)).map(|w| w.to_vec()).unwrap_or_default()
++}
++
++/// None while the pane is being scrolled: the keys are for tmux then
++fn pane_of(list: &str, client: i32) -> Option<i32> {
++    list.lines().map(|l| l.split(' ').collect::<Vec<_>>())
++        .find(|l| l.len() == 3 && l[0].parse() == Ok(client))
++        .filter(|l| l[2] == "0" || l[2].is_empty()).and_then(|l| l[1].parse().ok())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn what_the_kernel_and_the_compositor_say() {
++        assert_eq!(Stat::parse("12 (a) b) c) S 10 11 12 34816 13 4194304 1 2 3 4 5 6 7 8 20 0 1 0 9876 1 2"),
++            Some(Stat { group: 11, tty: 34816, tty_group: 13, start: 9876 }));
++        assert_eq!(Stat::parse(""), None);
++        assert_eq!(pid_in("{\n    \"class\": \"foot\",\n    \"title\": \"\\\"pid\\\": 7,\",\n    \"pid\": 4711,\n"), Some(4711));
++        assert_eq!(pid_in("{}"), None);
++        assert_eq!(pane_of("7 100 0\n8 200 0\n", 8), Some(200));
++        assert_eq!(pane_of("7 100 1\n", 7), None, "scrolling");
++        assert_eq!(pane_of("7 100 0\n", 9), None);
++        assert_eq!(which_server(b"tmux\0-L\0work\0-f\0/dev/null\0new\0"), ["-L", "work"]);
++        assert!(which_server(b"tmux\0attach\0").is_empty() && which_server(b"tmux").is_empty() && which_server(b"tmux\0-L").is_empty());
++    }
++
++    #[test]
++    fn names() {
++        let is = |w: &[&str]| names_an_agent(&w.iter().map(|s| s.to_string()).collect::<Vec<_>>());
++        for yes in [&["claude"][..], &["/usr/lib/claude-code/claude", "--continue"], &["node", "/usr/bin/claude"],
++            &["/usr/bin/node", "/x/node_modules/@anthropic-ai/claude-code/cli.js"]] { assert!(is(yes), "{:?}", yes); }
++        for no in [&["bash"][..], &["vim", "claude"], &["ssh", "box", "claude"], &["less", "/x/claude"], &["node", "server.js"], &["cat"], &["python3", "claude"], &["claude.md"], &[""], &[]] { assert!(!is(no), "{:?}", no); }
++    }
++
++    /// A real terminal with a shell in it: the shell, then what it starts, then
++    /// the shell again
++    #[test]
++    fn the_program_that_has_the_terminal() {
++        use std::process::{Command, Stdio};
++        if Command::new("script").arg("--version").stdout(Stdio::null()).status().is_err() { eprintln!("SKIP: no script"); return; }
++        let dir = std::env::temp_dir().join(format!("squeek-front-{}", std::process::id()));
++        std::fs::create_dir_all(&dir).unwrap();
++        let link = |n: &str| { let p = dir.join(n); let _ = std::os::unix::fs::symlink("/bin/sleep", &p); p };
++        let (agent, other) = (link("claude"), link("editor"));
++        let mut p = Command::new("script").args(["-qc", "exec bash --norc --noprofile -i", "/dev/null"])
++            .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
++        let mut keys = p.stdin.take().unwrap();
++        let pid = p.id() as i32;
++        let look = || one_of(children(pid)).and_then(in_front);
++        let wait = |what: &str, ok: &dyn Fn(i32) -> bool| {
++            for _ in 0..300 { if look().map(ok).unwrap_or(false) { return; } std::thread::sleep(Duration::from_millis(20)); }
++            panic!("never seen: {}", what);
++        };
++        let named = |n: &'static str| move |p: i32| name_of(p).as_deref() == Some(n);
++        wait("the shell", &named("bash"));
++        assert!(!is_agent(look().unwrap()));
++        writeln!(keys, "{} 1", agent.display()).unwrap();
++        wait("the agent", &is_agent);
++        let first = look().and_then(Stat::of).unwrap().start;
++        wait("the shell again", &named("bash"));
++        // a script that starts the agent, and an agent that has started an editor
++        writeln!(keys, "(true; {} 1; true)", agent.display()).unwrap();
++        wait("the agent behind a script", &is_agent);
++        assert_ne!(look().and_then(Stat::of).unwrap().start, first);
++        wait("the shell again", &named("bash"));
++        writeln!(keys, "(exec -a claude bash -c '{} 1; true')", other.display()).unwrap();
++        wait("the editor in front of the agent", &named("editor"));
++        writeln!(keys, "exit").unwrap();
++        drop(keys);
++        let _ = p.wait();
++        let _ = std::fs::remove_dir_all(&dir);
++    }
++}
+diff --git a/src/lib.rs b/src/lib.rs
+index cca15e1..861ab23 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -34,6 +34,7 @@ pub mod data;
+ mod drawing;
+ mod event_loop;
+ pub mod float_ord;
++mod front;
+ pub mod imservice;
+ mod keyboard;
+ pub mod keycodes;
+diff --git a/src/submission.rs b/src/submission.rs
+index 4beaffd..c113d3a 100644
+--- a/src/submission.rs
++++ b/src/submission.rs
+@@ -34,7 +34,7 @@ use crate::vkeyboard::VirtualKeyboard;
+ use crate::autocorrect;
+ use crate::autocorrect::engine::{Engine, Pick, Strip};
+ use crate::autocorrect::tapped::Tapped;
+-use crate::autocorrect::tracker::{Edit, Expected, Tracker, whole_word_before};
++use crate::autocorrect::tracker::{Careful, Edit, Expected, LineKey, Tracker, whole_word_before};
+ 
+ // traits
+ use std::iter::FromIterator;
+@@ -143,6 +143,10 @@ struct AutoCorrect {
+     /// A word in the text that was tapped, and its field
+     tapped: Option<(u32, Tapped)>,
+     settings: Option<gio::Settings>,
++    /// Which program has the terminal in focus
++    front: crate::front::Front,
++    /// The field `tracker.careful` was found for, and when
++    careful_in: Option<(u32, std::time::Instant)>,
+     /// Swipe typing's word index, built when it is first wanted
+     swiper: Option<crate::swipe::Swiper>,
+ }
+@@ -175,6 +179,8 @@ impl AutoCorrect {
+             asked: None,
+             tapped: None,
+             settings,
++            front: Default::default(),
++            careful_in: None,
+             swiper: None,
+         })
+     }
+@@ -195,6 +201,31 @@ impl AutoCorrect {
+             && matches!(imservice.purpose(), ContentPurpose::Normal | ContentPurpose::Alpha | ContentPurpose::Terminal)
+     }
+ 
++    /// Looks who reads the keys, before each one: sentences are typed at an
++    /// agent's prompt in a terminal and in a browser's address bar too. Never
++    /// where text is hidden.
++    fn look_who_reads(&mut self, im: &IMService) -> Option<crate::front::Who> {
++        use imservice::ContentPurpose;
++        let field = im.activations();
++        let on = im.is_active() && !is_secret(im.hint(), im.purpose()) && self.setting("sentences-everywhere");
++        let who = if on && im.purpose() == ContentPurpose::Terminal { self.front.agent(field) } else { None };
++        self.tracker.careful = match im.purpose() {
++            ContentPurpose::Terminal => who.map(|_| Careful::Agent),
++            ContentPurpose::Url if on => Some(Careful::Address),
++            _ => None,
++        };
++        self.careful_in = Some((field, std::time::Instant::now()));
++        who
++    }
++
++    /// ... as it was found for this field
++    fn careful(&self, im: &IMService) -> Option<Careful> {
++        self.careful_in.filter(|(f, _)| *f == im.activations()).and(self.tracker.careful)
++    }
++
++    /// An agent's prompt, and a line that is for sentences
++    fn agent(&self, im: &IMService) -> bool { self.careful(im) == Some(Careful::Agent) && !self.tracker.hands_off() }
++
+     /// (autocorrect, suggestions) for this text field
+     fn wanted(&self, imservice: &IMService) -> (bool, bool) {
+         use imservice::{ContentHint, ContentPurpose};
+@@ -205,6 +236,8 @@ impl AutoCorrect {
+         let (ac, sugg) = match imservice.purpose() {
+             ContentPurpose::Normal | ContentPurpose::Alpha => (true, true),
+             ContentPurpose::Name => (false, true),
++            ContentPurpose::Terminal => { let a = self.agent(imservice); (a, a) },
++            ContentPurpose::Url => { let a = self.careful(imservice) == Some(Careful::Address); (a, a) },
+             _ => (false, false),
+         };
+         let sugg = sugg && self.setting("suggestions");
+@@ -212,8 +245,8 @@ impl AutoCorrect {
+     }
+ 
+     /// (capitalise first word, capitalise after a stop) for this text field.
+-    /// Names are capitalised too; passwords, URLs, email, numbers and
+-    /// terminals never.
++    /// Names are capitalised too; passwords, email, numbers and terminals
++    /// (but for an agent's prompt) never.
+     fn caps_wanted(&self, imservice: &IMService) -> (bool, bool) {
+         use imservice::{ContentHint, ContentPurpose};
+         if !imservice.is_active()
+@@ -225,13 +258,21 @@ impl AutoCorrect {
+                 self.setting("capitalize-first"),
+                 self.setting("capitalize-after-stop"),
+             ),
++            ContentPurpose::Terminal if self.careful(imservice) == Some(Careful::Agent) => (
++                self.setting("capitalize-first"),
++                self.setting("capitalize-after-stop"),
++            ),
++            // (only once a Space has made it a search: tracker.rs)
++            ContentPurpose::Url if self.careful(imservice) == Some(Careful::Address) => (self.setting("capitalize-first"), false),
+             _ => (false, false),
+         }
+     }
+ 
+     /// Capitalise a standalone "i" in this text field (its own switch, like
+     /// the other capitals: works with autocorrect off)
+-    fn i_wanted(&self, imservice: &IMService) -> bool { self.prose_field(imservice) && self.setting("capitalize-i") }
++    fn i_wanted(&self, imservice: &IMService) -> bool {
++        (self.prose_field(imservice) || self.agent(imservice) || self.careful(imservice) == Some(Careful::Address)) && self.setting("capitalize-i")
++    }
+ 
+     /// A field for sentences
+     fn prose_field(&self, imservice: &IMService) -> bool {
+@@ -241,6 +282,12 @@ impl AutoCorrect {
+             && matches!(imservice.purpose(), ContentPurpose::Normal | ContentPurpose::Alpha)
+     }
+ 
++    /// The text before the cursor. An agent's prompt does not tell it: what
++    /// we sent since we last knew where the cursor was
++    fn text_before(&self, im: &IMService) -> Option<String> {
++        if self.careful(im) == Some(Careful::Agent) { Some(self.tracker.sent_text().to_string()) } else { im.text_before_cursor() }
++    }
++
+     /// A text of ours went out
+     fn note_text(&mut self, serial: u32, text: Option<&str>) {
+         if self.our_serial == Some(serial) { self.unreported += 1; } else { self.unreported = 1; self.unreported_since = std::time::Instant::now(); }
+@@ -254,8 +301,27 @@ impl AutoCorrect {
+     /// 2026-12-23). What we sent is then all there is to know.
+     fn app_is_silent(&self, serial: u32) -> bool { silent(self.our_serial, serial, self.unreported, self.unreported_since.elapsed()) }
+ 
++    /// Before a key, a swipe or a tap on the strip: who reads it, and where it goes
++    fn begin_key(&mut self, im: &IMService, now: Option<Timestamp>) {
++        let who = self.look_who_reads(im);
++        let (first, after) = self.caps_wanted(im);
++        self.tracker.set_caps(first, after);
++        self.sync(im, now);
++        self.tracker.at_agent(who);
++    }
++
++    /// A key together with Ctrl or Alt
++    fn with_modifier(&mut self, key: LineKey) {
++        self.front.look_anew();
++        if self.tracker.careful == Some(Careful::Agent) { self.tracker.line_key(key); } else { self.tracker.reset(); }
++    }
++
+     /// Follows focus changes and cursor moves the app reports
+     fn sync(&mut self, imservice: &IMService, now: Option<Timestamp>) {
++        if self.tracker.careful.is_some() && self.careful(imservice).is_none() {
++            self.tracker.careful = None;
++            self.tracker.at_agent(None);
++        }
+         if imservice.activations() != self.activations {
+             self.activations = imservice.activations();
+             self.engine.habits.save();
+@@ -294,7 +360,7 @@ impl AutoCorrect {
+         let strip = match imservice {
+             Some(im) => {
+                 let (ac, sugg) = self.wanted(im);
+-                self.tracker.short_forms = self.prose_field(im);
++                self.tracker.short_forms = self.prose_field(im) || self.agent(im);
+                 let here = |f: u32, t: &Tapped| f == im.activations() && im.text_both_sides().map(|(l, r)| t.stands(&l, &r)).unwrap_or(false);
+                 if !self.tapped.as_ref().map(|(f, t)| here(*f, t)).unwrap_or(false) { self.tapped = None; }
+                 if im.has_selection() {
+@@ -306,9 +372,9 @@ impl AutoCorrect {
+                     // an address or a name: for a tap only
+                     [None, Some(Pick::Short(t)), None]
+                 } else if sugg {
+-                    self.tracker.next_words = self.prose_field(im) && self.setting("next-word");
++                    self.tracker.next_words = (self.prose_field(im) || self.agent(im)) && self.setting("next-word");
+                     self.tracker.emoji = self.prose_field(im) && self.setting("emoji-suggestions");
+-                    let before = im.text_before_cursor();
++                    let before = self.text_before(im);
+                     let strip = self.tracker.strip(&self.engine, ac, before.as_deref());
+                     match parked {
+                         Some(p) if strip.iter().flatten().all(|p| matches!(p, Pick::Next(_))) =>
+@@ -372,6 +438,33 @@ fn outlived(strip: &Strip, of: Option<u32>, field: Option<u32>, secret: bool) ->
+ }
+ 
+ 
++/// What a key that types no text does to the line in an agent's prompt
++fn line_key(code: u32) -> LineKey {
++    use crate::keycodes::{KEY_DOWN, KEY_ESC, KEY_UP};
++    match code.wrapping_sub(8) {
++        c if c == ENTER - 8 => LineKey::Enter,
++        KEY_UP | KEY_DOWN => LineKey::History,
++        KEY_ESC => LineKey::MayClear,
++        _ => LineKey::Moves,
++    }
++}
++
++/// The same for a letter with Ctrl (None: another key, or with Alt)
++fn line_key_with(letter: Option<char>) -> LineKey {
++    match letter.map(|l| l.to_ascii_lowercase()) {
++        Some('c') => LineKey::Clears,
++        Some('u') | Some('w') | Some('k') => LineKey::MayClear,
++        Some('r') | Some('p') | Some('n') | Some('y') | Some('g') => LineKey::History,
++        _ => LineKey::Moves,
++    }
++}
++
++/// An edit in an agent's prompt: DELs and the new letters, one text. The
++/// terminal passes it on in one piece (foot, ime.c), so that nothing comes
++/// between and nothing overtakes it, however slow the line is. BackSpace keys
++/// and a text behind them would be two ways into the terminal.
++fn in_one_piece(edit: &Edit) -> String { format!("{}{}", "\u{7f}".repeat(edit.deleted.chars().count()), edit.insert) }
++
+ #[derive(Clone, Copy)]
+ pub struct Timestamp(pub u32);
+ 
+@@ -420,6 +513,8 @@ pub struct Submission {
+     /// Those that stay on after the next key
+     modifiers_locked: HashSet<Modifier>,
+     modifiers_field: Option<u32>,
++    /// The letter of a key pressed together with Ctrl that has only its code
++    control_letter: Option<char>,
+     /// When a modifier was switched on: a second tap soon after locks it
+     modifier_tapped: Option<(Modifier, std::time::Instant)>,
+     /// A letter that is typed again and again while its finger stays above it
+@@ -457,6 +552,7 @@ pub struct Submission {
+     erase_keycode: Option<KeyCode>,
+     /// BackSpace down as a key, and the field it went down in
+     erase_down: Option<(KeyStateId, Option<u32>)>,
++    erase_since: std::time::Instant,
+     last_time: Timestamp,
+     /// The same moment on our clock: a tap on the strip has no event time
+     /// Voice typing or a paste writes: no edits until then
+@@ -1000,6 +1096,9 @@ pub fn control_letter(choice: &str) -> Option<char> {
+     c.next().filter(|_| c.next().is_none()).map(|l| l.to_ascii_lowercase())
+ }
+ 
++/// Shorter than any delay before a held key repeats
++const REPEATS_AFTER: std::time::Duration = std::time::Duration::from_millis(180);
++
+ struct Repeats { letter: CString, field: Option<u32>, watched: bool, sent: u32, since: std::time::Instant }
+ 
+ /// As often as a keyboard with keys: 30 a second
+@@ -1053,6 +1152,9 @@ struct HeldLetter {
+     watched: bool,
+ }
+ 
++/// An agent found this long ago still has the terminal
++const SAME_PROGRAM: std::time::Duration = std::time::Duration::from_secs(2);
++
+ /// Two taps on Ctrl or Alt within this time keep it on
+ const LOCK_MS: u128 = 400;
+ const HOLD_MS: u128 = 420;
+@@ -1120,6 +1222,7 @@ impl Submission {
+             modifiers_active: Vec::new(),
+             modifiers_locked: HashSet::new(),
+             modifiers_field: None,
++            control_letter: None,
+             modifier_tapped: None,
+             repeats: None,
+             repeated: false,
+@@ -1141,6 +1244,7 @@ impl Submission {
+             keymap_idx: None,
+             erase_keycode: None,
+             erase_down: None,
++            erase_since: std::time::Instant::now(),
+             last_time: Timestamp(0),
+             outside_until: None,
+             spaced: None,
+@@ -1164,6 +1268,12 @@ impl Submission {
+     pub fn next_letters(&self) -> Option<(autocorrect::aim::Next, autocorrect::thumb::Lean)> {
+         let (ac, im) = match (&self.autocorrect, &self.imservice) { (Some(ac), Some(im)) => (ac, im), _ => return None };
+         if !self.modifiers_active.is_empty() || !ac.setting("likely-keys") || !ac.wanted(im).0 { return None; }
++        // (an address is typed as it is; a terminal may have gone back to its shell)
++        match ac.careful(im) {
++            Some(Careful::Address) => return None,
++            Some(Careful::Agent) if ac.careful_in.map(|(_, t)| t.elapsed() > SAME_PROGRAM).unwrap_or(true) => return None,
++            _ => {},
++        }
+         let (word, prev) = ac.tracker.going_on()?;
+         Some((ac.engine.next_letters(word, prev.as_deref()).unwrap_or(autocorrect::aim::ANY), ac.engine.thumb.lean()))
+     }
+@@ -1228,6 +1338,10 @@ impl Submission {
+         self.modifiers_active.is_empty() && self.in_terminal()
+     }
+ 
++    fn at_agents_prompt(&self) -> bool {
++        matches!((&self.autocorrect, &self.imservice), (Some(ac), Some(im)) if im.is_active() && ac.careful(im) == Some(Careful::Agent))
++    }
++
+     pub fn in_terminal(&self) -> bool {
+         self.imservice.as_ref().map(|im| im.is_active() && im.purpose() == imservice::ContentPurpose::Terminal).unwrap_or(false)
+     }
+@@ -1304,6 +1418,7 @@ impl Submission {
+ 
+     /// The compact keyboard's ^C
+     pub fn press_with_control(&mut self, key: KeyStateId, keycodes: &Vec<KeyCode>, time: Timestamp) {
++        self.control_letter = Some('c');
+         self.press_modified(key, Modifier::Control, keycodes, time)
+     }
+ 
+@@ -1312,7 +1427,7 @@ impl Submission {
+         // (not into a field that came up under the finger)
+         if choice.field.is_none() || choice.field != self.field() { return; }
+         match modifier {
+-            Some(m) => self.press_modified(key, m, keycodes, time),
++            Some(m) => { self.control_letter = control_letter(choice.chosen()); self.press_modified(key, m, keycodes, time) },
+             None => if let Ok(sign) = CString::new(choice.chosen()) {
+                 self.press(key.clone(), SubmitData::Text(&sign), &Vec::new(), time);
+                 self.held_letter = None;
+@@ -1337,7 +1452,8 @@ impl Submission {
+ 
+     /// Autocorrect's look at a key before it goes out. True if it sent
+     /// something else in its place (a correction, an undo).
+-    fn autocorrect_press(&mut self, data: &SubmitData, time: Timestamp) -> bool {
++    /// `code`: of a key that types no text
++    fn autocorrect_press(&mut self, data: &SubmitData, code: u32, time: Timestamp) -> bool {
+         let there = self.imservice.as_ref().and_then(|im| im.text_before_cursor()).map(|t| t.ends_with([' ', '\u{a0}'])).unwrap_or(false);
+         if self.spaced.take().filter(|f| there && Some(*f) == self.field()).is_some() && matches!(data, SubmitData::Text(t) if t.as_bytes() == b" ") { return true; }
+         if self.outside_writes() {
+@@ -1350,24 +1466,23 @@ impl Submission {
+             (Some(ac), Some(im)) if im.is_active() => (ac, im),
+             _ => return false,
+         };
+-        let (cap_first, cap_after) = ac.caps_wanted(imservice);
+-        ac.tracker.set_caps(cap_first, cap_after);
+-        ac.tracker.short_forms = ac.prose_field(imservice);
+-        ac.tracker.two_spaces_stop = ac.prose_field(imservice) && ac.setting("double-space-stop");
+-        ac.sync(imservice, Some(time));
++        ac.begin_key(imservice, Some(time));
++        ac.tracker.short_forms = ac.prose_field(imservice) || ac.agent(imservice);
++        ac.tracker.two_spaces_stop = ac.tracker.short_forms && ac.setting("double-space-stop");
++        let careful = ac.careful(imservice);
+         let (want_ac, want_strip) = ac.wanted(imservice);
+         // a private field, a terminal: every key is meant
+         let terminal = imservice.purpose() == imservice::ContentPurpose::Terminal;
+-        if terminal { ac.tracker.terminal_key(); }
++        if terminal && !want_ac && !want_strip { ac.tracker.terminal_key(); }
+         else if !want_ac && !want_strip && !ac.swipe_wanted(imservice) { ac.tracker.private_key(); }
+         let want_i = ac.i_wanted(imservice);
+         ac.engine.fix_i = want_i;
+         ac.engine.fix_contractions = ac.setting("contractions");
+-        let before = imservice.text_before_cursor();
+         ac.tracker.note_tap(self.tap.take());
+         self.paused = ac.tracker.rested(time.0);
+         ac.tracker.note_commit(ac.last_commit.as_deref());
+-        ac.tracker.on_key_time(time.0, before.is_some());
++        ac.tracker.on_key_time(time.0, imservice.text_before_cursor().is_some());
++        let before = ac.text_before(imservice);
+         let edit = match data {
+             SubmitData::Text(text) => match text.to_str() {
+                 Ok(t) => ac.tracker.on_text(t, &ac.engine, want_ac, before.as_deref()),
+@@ -1377,10 +1492,11 @@ impl Submission {
+                 if want_ac || want_i || ac.tracker.can_undo() { ac.tracker.on_erase(&mut ac.engine) }
+                 else { let e = ac.tracker.erase_swiped(); if e.is_none() { ac.tracker.on_erase_plain(); } e }
+             },
++            SubmitData::Keycodes if careful == Some(Careful::Agent) => { ac.tracker.line_key(line_key(code)); None },
+             SubmitData::Keycodes => { ac.tracker.reset(); None },
+         };
+         for w in ac.tracker.take_learned() { ac.engine.personal.add(&w); }
+-        let learn = want_ac && ac.setting("learn-words");
++        let learn = want_ac && careful != Some(Careful::Address) && ac.setting("learn-words");
+         for (prev, w) in ac.tracker.take_written() { if learn { ac.engine.learn(prev.as_deref(), &w); } }
+         for t in ac.tracker.take_touches() { if learn { ac.engine.note_touch(&t); } }
+         match edit {
+@@ -1406,6 +1522,13 @@ impl Submission {
+     /// have sent since agrees with it. True if it is mended, and the stop typed.
+     fn mend_i(&mut self, stop: bool, time: Timestamp) -> bool {
+         if self.outside_writes() { return false; }
++        if let (Some(ac), Some(im)) = (&self.autocorrect, &self.imservice) {
++            match ac.careful(im) {
++                Some(Careful::Agent) if !stop => return self.mend_i_at_prompt(),
++                Some(_) => return false,
++                None => {},
++            }
++        }
+         let has_erase = self.erase_keycode.is_some();
+         let (ac, im) = match (&mut self.autocorrect, &mut self.imservice) { (Some(ac), Some(im)) if im.is_active() => (ac, im), _ => return false };
+         let lags = !im.answers_at_once();
+@@ -1438,6 +1561,18 @@ impl Submission {
+         true
+     }
+ 
++    /// Enter in an agent's prompt after an "i"
++    fn mend_i_at_prompt(&mut self) -> bool {
++        let new = match (&self.autocorrect, &self.imservice) {
++            (Some(ac), Some(im)) if ac.i_wanted(im) => ac.tracker.lone_i_in_prompt(&ac.engine),
++            _ => None,
++        };
++        match new.and_then(|(deleted, insert)| CString::new(in_one_piece(&Edit { delete_bytes: 0, insert, deleted })).ok()) {
++            Some(t) => { self.commit_text(t); true },
++            None => false,
++        }
++    }
++
+     /// Replaces the text before the cursor. delete_surrounding_text is
+     /// used only when the app's last surrounding text shows the cursor
+     /// right after the text to delete: Chromium applies the deletion
+@@ -1456,6 +1591,9 @@ impl Submission {
+             if let Some(ac) = &mut self.autocorrect { ac.tracker.reset(); }
+             return match rest.and_then(|t| CString::new(t).ok()) { Some(t) => { self.commit_text(t); true }, None => { self.spaced = None; false } };
+         }
++        if self.at_agents_prompt() {
++            return match CString::new(in_one_piece(&edit)) { Ok(t) => { self.commit_text(t); true }, Err(_) => false };
++        }
+         let text = match CString::new(edit.insert.clone()) {
+             Ok(t) => t,
+             Err(_) => return false,
+@@ -1468,7 +1606,9 @@ impl Submission {
+                 .unwrap_or(false),
+             _ => return false,
+         };
+-        let first = if edit.deleted.is_empty() { First::Nothing }
++        // (a BackSpace key ahead of an edit: the address bar doesn't tell what it left)
++        let address = matches!((&self.autocorrect, &self.imservice), (Some(ac), Some(im)) if ac.careful(im) == Some(Careful::Address));
++        let first = if edit.deleted.is_empty() || (address && erase && fresh) { First::Nothing }
+             else if erase { edit.deleted.chars().last().filter(|_| self.erase_keycode.is_some()).map(First::Erase).unwrap_or(First::Nothing) }
+             else if !typed.is_empty() { First::Text(typed.clone()) }
+             else if edit.insert.ends_with(' ') && !edit.deleted.ends_with(' ') { First::Text(" ".into()) }
+@@ -1512,6 +1652,18 @@ impl Submission {
+         self.send_edit(edit, text, fresh || self.erase_keycode.is_none(), time)
+     }
+ 
++    /// Chromium tells what stands in its address bar only when asked, and
++    /// deletes nothing it has not told of. So it is asked as soon as a
++    /// correction is in: a Backspace can then take it back.
++    fn ask_the_address_bar(&mut self) {
++        let busy = self.waiting.is_some() || self.pending.is_held() || self.held_pick.is_some();
++        if let (Some(ac), Some(im), false) = (&self.autocorrect, &mut self.imservice, busy) {
++            if ac.careful(im) != Some(Careful::Address) || !ac.replaced { return; }
++            let known = match (&ac.last_commit, im.text_before_cursor()) { (Some(c), Some(b)) => b.ends_with(c.as_str()), _ => true };
++            if !known { let _ = im.commit(); }
++        }
++    }
++
+     /// Sends an edit: as one deletion and insertion (`atomic`), or with
+     /// BackSpace keys and the insertion held until they have landed
+     fn send_edit(&mut self, edit: Edit, text: CString, atomic: bool, time: Timestamp) -> bool {
+@@ -1551,6 +1703,9 @@ impl Submission {
+             ac.note_text(serial, Some(&edit.insert));
+             ac.replaced = !edit.deleted.is_empty();
+         }
++        if matches!((&self.autocorrect, &self.imservice), (Some(ac), Some(im)) if ac.careful(im) == Some(Careful::Address)) {
++            for ms in [25, 60, 120, 240] { later(std::time::Duration::from_millis(ms), |s| s.ask_the_address_bar()); }
++        }
+         ok
+     }
+ 
+@@ -1568,7 +1723,7 @@ impl Submission {
+         self.outside_until = Some(std::time::Instant::now() + if coming { OUTSIDE_AT_MOST } else { OUTSIDE_AFTER });
+         self.flush_waiting();
+         self.flush_pending();
+-        if let Some(ac) = &mut self.autocorrect { ac.tracker.reset(); }
++        if let Some(ac) = &mut self.autocorrect { ac.tracker.outside_text(None); }
+         self.autocorrect_update_strip();
+         if !coming {
+             self.look_again_soon();
+@@ -1809,6 +1964,8 @@ impl Submission {
+     fn type_unlearned(&mut self, text: Option<String>) {
+         self.spaced = None;
+         if let Some(text) = text.and_then(|t| CString::new(t).ok()) {
++            // (a pasted command makes the line one)
++            if let Some(ac) = &mut self.autocorrect { ac.tracker.outside_text(text.to_str().ok()); }
+             self.text_from_outside(false);
+             self.note_sent();
+             if let Some(im) = self.imservice.as_mut() {
+@@ -1885,21 +2042,21 @@ impl Submission {
+             (Some(ac), Some(im)) if ac.swipe_wanted(im) => (ac, im),
+             _ => return,
+         };
++        // (a swipe after a pause leaves the word before it alone)
++        let begins_late = ac.tracker.long_rested(time.0);
++        ac.begin_key(im, Some(time));
+         let after = ac.tracker.previous_for_swipe().and_then(|p| ac.engine.after_word(&p));
+         let swiper = ac.swiper.get_or_insert_with(autocorrect::load_swiper);
+         let words: Vec<String> = swiper.decode(keys, path, after.as_deref(), 8).into_iter().map(|(w, _)| w.to_string()).filter(|w| !ac.engine.own.hides(w)).take(3).collect();
+-        let (first, after) = ac.caps_wanted(im);
+-        ac.tracker.set_caps(first, after);
+-        ac.sync(im, Some(time));
+         // (a terminal tells nothing of its text: after a pause the word before
+         // is still a word, and this one gets its space)
+         let terminal = im.purpose() == imservice::ContentPurpose::Terminal;
+         ac.tracker.on_key_time(time.0, terminal || im.text_before_cursor().is_some());
+         ac.engine.fix_i = ac.i_wanted(im);
+         // (while other text comes in, an "i" before the word stays as it is)
+-        let (prose, want_ac) = (ac.prose_field(im) && !outside, ac.wanted(im).0);
++        let (prose, want_ac) = ((ac.prose_field(im) || (ac.agent(im) && !begins_late)) && !outside, ac.wanted(im).0);
+         ac.engine.fix_contractions = ac.setting("contractions");
+-        let before = im.text_before_cursor();
++        let before = ac.text_before(im);
+         if let Some(edit) = ac.tracker.swipe(&words, shifted, if prose { Some((&ac.engine, want_ac)) } else { None }, before.as_deref()) {
+             // (with an "I" to put right before it: the swiped word goes out
+             // first, as the Space of a correction does)
+@@ -1969,7 +2126,7 @@ impl Submission {
+         // the owner may have gone elsewhere in the text since the strip was
+         // drawn: then it shows the wrong word, draw it again
+         let was = (ac.tracker.word().to_string(), ac.tracker.can_undo());
+-        ac.sync(imservice, Some(now));
++        ac.begin_key(imservice, Some(now));
+         self.paused = ac.tracker.rested(now.0);
+         if (ac.tracker.word(), ac.tracker.can_undo()) != (was.0.as_str(), was.1) {
+             self.autocorrect_update_strip();
+@@ -2194,17 +2351,20 @@ impl Submission {
+         self.deliver_parked();
+ 
+         if !mods_are_on && matches!(&data, SubmitData::Keycodes) && keycodes.first().map(|k| k.code) == Some(ENTER) {
++            if let (Some(ac), Some(im)) = (&mut self.autocorrect, &self.imservice) { if im.is_active() { ac.begin_key(im, Some(time)); } }
+             self.mend_i(false, time);
+-            if let Some(ac) = &mut self.autocorrect { ac.tracker.entered(); }
++            if !self.at_agents_prompt() { if let Some(ac) = &mut self.autocorrect { ac.tracker.entered(); } }
+         }
+         let stop = matches!(&data, SubmitData::Text(t) if t.as_bytes() == b".");
+-        if !mods_are_on && (self.autocorrect_press(&data, time) || (stop && self.mend_i(true, time))) {
++        if !mods_are_on && (self.autocorrect_press(&data, keycodes.first().map(|k| k.code).unwrap_or(0), time) || (stop && self.mend_i(true, time))) {
+             self.pressed.push((key_id, SubmittedAction::IMService));
+             self.autocorrect_update_strip();
+             return;
+         }
+         if mods_are_on {
+-            if let Some(ac) = &mut self.autocorrect { ac.tracker.reset(); }
++            let letter = match &data { SubmitData::Text(t) => t.to_str().ok().and_then(|t| t.chars().next()), _ => self.control_letter.take() };
++            let key = line_key_with(letter.filter(|_| self.is_modifier_active(Modifier::Control)));
++            if let Some(ac) = &mut self.autocorrect { ac.with_modifier(key); }
+         }
+ 
+         let was_committed_as_text = match (&mut self.imservice, mods_are_on) {
+@@ -2283,7 +2443,7 @@ impl Submission {
+                 key: key_id.clone(), since: std::time::Instant::now(), field: im.activations(), words: 0, word: None, watched: false,
+             })
+         } else { None };
+-        if erase && letters && !mods_are_on { self.erase_down = Some((key_id.clone(), self.field())); }
++        if erase && letters && !mods_are_on { self.erase_down = Some((key_id.clone(), self.field())); self.erase_since = std::time::Instant::now(); }
+         self.pressed.push((key_id, submit_action));
+         self.autocorrect_update_strip();
+     }
+@@ -2564,7 +2724,13 @@ impl Submission {
+     pub fn handle_release(&mut self, key_id: KeyStateId, time: Timestamp) {
+         if self.comma.as_ref().map(|k| k.key == key_id).unwrap_or(false) { self.type_comma(time); }
+         if self.erasing.as_ref().map(|e| e.key == key_id).unwrap_or(false) { self.erasing = None; }
+-        if self.erase_down.as_ref().map(|(k, _)| *k == key_id).unwrap_or(false) { self.erase_down = None; }
++        if self.erase_down.as_ref().map(|(k, _)| *k == key_id).unwrap_or(false) {
++            self.erase_down = None;
++            // (the terminal repeats a held key, and nobody tells how often)
++            if self.at_agents_prompt() && self.erase_since.elapsed() >= REPEATS_AFTER {
++                if let Some(ac) = &mut self.autocorrect { ac.tracker.line_key(LineKey::MayClear); }
++            }
++        }
+         if self.held_letter.as_ref().map(|e| e.key == key_id).unwrap_or(false) { self.held_letter = None; }
+         // a held commit with a known word waits for watch_held(), which the
+         // layout's release entry starts; anything else goes out now
+diff --git a/tests/autocorrect/addresses.txt b/tests/autocorrect/addresses.txt
+new file mode 100644
+index 0000000..9414cba
+--- /dev/null
++++ b/tests/autocorrect/addresses.txt
+@@ -0,0 +1,31 @@
++example.org
++github.com
++www.example.com
++https://example.org/path
++http://localhost:8080
++localhost
++localhost:3000/admin
++news.ycombinator.com
++en.wikipedia.org/wiki/Moon
++192.168.1.1
++10.0.0.1:8123
++wiki.archlinux.org/title/foot
++docs.rs/serde
++crates.io
++example.co.uk
++my-site.net/teh-page
++a.b.c/wierd?q=recieve&x=1
++mail.example.org
++chrome://flags
++about:blank
++file:///home/user/a.txt
++ftp://example.org
++user@example.org
++[::1]:8080
++duckduckgo.com/?q=teh
++raspi.local
++router.lan/status
++example.org:8443/i
++xn--e1afmkfd.net
++t.co/abc123
++youtube.com
+diff --git a/tests/autocorrect/commands.txt b/tests/autocorrect/commands.txt
+new file mode 100644
+index 0000000..e39485c
+--- /dev/null
++++ b/tests/autocorrect/commands.txt
+@@ -0,0 +1,52 @@
++ls -la ~/src
++cd ../tests
++git status
++git add -p
++git commit -m "fix teh row"
++git log --oneline -5
++git diff HEAD~1
++git push origin main
++git rebase -i HEAD^
++git checkout -b wierd-name
++grep -rn 'todo' src | head -20
++cat log.txt | sort | uniq -c > out.txt
++export PATH="$HOME/bin:$PATH"
++sudo systemctl restart sshd
++for f in *.txt; do echo $f; done
++find . -name '*.rs' && echo ok
++echo `date`
++ssh pi@raspi.local
++scp a.txt box:/tmp
++rsync -av --delete src/ dst/
++curl -sL example.org | less
++tar xzf teh.tgz
++chmod +x run.sh
++ps aux | grep foot
++kill -9 1234
++df -h
++du -sh *
++htop
++vim src/main.rs
++nvim .
++pacman -Syu
++pacman -Qs qt6
++yay -S foot
++make -j4
++cargo test --release
++npm run dev
++npx tsc --noemit
++python3 -m venv env
++pip install -r reqs.txt
++docker ps -a
++docker compose up -d
++journalctl -b -u sshd
++ip a
++ping -c 3 example.org
++mkdir -p a/b/c
++mv foo bar
++cp -r foo bar
++rm foo.txt
++alias ll='ls -l'
++man tmux
++tmux a -t main
++i=1; while true; do i=$((i+1)); done
+diff --git a/tests/autocorrect/prompt.txt b/tests/autocorrect/prompt.txt
+new file mode 100644
+index 0000000..da3eba3
+--- /dev/null
++++ b/tests/autocorrect/prompt.txt
+@@ -0,0 +1,45 @@
++# typed at an agent's prompt -> as in a message box, with the capital at the start
++can you fix teh test -> Can you fix the test
++i dont think that is right -> I don't think that is right
++please look at the wierd error -> Please look at the weird error
++its a problem with the build -> It's a problem with the build
++we recieve two messages -> We receive two messages
++thsi one is seperate -> This one is separate
++what is the definately best way -> What is the definitely best way
++tommorow i will try again -> Tomorrow I will try again
++the page doesnt load -> The page doesn't load
++i cant see teh button -> I can't see the button
++lets go with the first one -> Let's go with the first one
++why did it becuse -> Why did it because
++it works. teh next one fails -> It works. The next one fails
++no, thats teh old one -> No, that's the old one
++is this teh right way? i think so -> Is this the right way? I think so
++wait untill it is done -> Wait until it is done
++the adress is wrong -> The address is wrong
++it occured again -> It occurred again
++i beleive you -> I believe you
++make it smaler and faster -> Make it smaller and faster
++use a diffrent colour -> Use a different colour
++that is wierd! try again -> That is weird! Try again
++sorry, i want teh othre file -> Sorry, I want the other file
++add a test for thsi case -> Add a test for this case
++this shoud not happen -> This should not happen
++do you know waht it means -> Do you know what it means
++i think its a bug -> I think it's a bug
++the goverment site (teh new one) is down -> The government site (the new one) is down
++wich one is better -> Which one is better
++remove it completly -> Remove it completely
++# what is no word stays, and so does the line around it
++look at src/main.rs and fix teh test -> Look at src/main.rs and fix the test
++src/main.rs has a wierd bug -> src/main.rs has a weird bug
++main.py is broken -> main.py is broken
++well-known isnt it -> well-known isn't it
++foo_bar is wierd -> foo_bar is weird
++$HOME/teh is empty -> $HOME/teh is empty
++run teh.sh with --wierd=1 -> Run teh.sh with --wierd=1
++see @src/teh.ts or ~/wierd -> See @src/teh.ts or ~/wierd
++the file is teh.txt. fix it -> The file is teh.txt. Fix it
++/compact keep teh wierd parts -> =
++/model -> =
++!git commit -m "teh wierd one" -> =
++#remember teh thing -> =
+-- 
+2.56.1
+

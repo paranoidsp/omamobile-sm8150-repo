@@ -1,5 +1,5 @@
 From feade0e6946d712d00842ffcad973362260a97e7 Mon Sep 17 00:00:00 2001
-From: karvi <karthik@wisefowl.org>
+From: omamobile <noreply@anthropic.com>
 Date: Tue, 22 Dec 2026 08:57:09 +0530
 Subject: [PATCH] autocorrect: a Space correction's held commit also waits
  until the app shows every BackSpace applied

@@ -1,5 +1,5 @@
 From 01207e51a1848ad95d66e751115da3e7bde1b093 Mon Sep 17 00:00:00 2001
-From: karvi <karthik@wisefowl.org>
+From: omamobile <noreply@anthropic.com>
 Date: Tue, 29 Dec 2026 12:46:12 +0530
 Subject: [PATCH] panel: no empty suggestion strip on password and PIN fields
 

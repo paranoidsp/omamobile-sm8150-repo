@@ -1,5 +1,28 @@
 # Changelog: squeekboard-omamobile
 
+## 1.43.1-44.106
+
+- A few entries of the word list changed. Names and words the keyboard learned from you are kept.
+
+## 1.43.1-44.105
+
+- In ordinary text boxes nothing is different from before 44.104. There, the "i" before a quick Enter and the capital at
+  the start of a box opened from the terminal could go wrong.
+
+## 1.43.1-44.104
+
+- In the terminal, what you type at Claude Code's prompt is corrected as in a message: typing slips, capitals, don't and
+  I. Backspace right after takes it back. The shell, vim, ssh and every other program get what you type, and so do
+  lines that begin with / ! or #, and paths, file names, options and anything with a digit.
+- In the address bar, a search is corrected too: from the first space on. A single word and every address stay as typed.
+- Settings > Keyboard > Correct in the terminal and address bar turns both off.
+- Known limits: only in the terminal foot, also inside tmux. In Claude Code's vim mode the letters of commands count
+  as text: turn the switch off there. The first word after you empty the prompt with a long Backspace is not corrected.
+
+## 1.43.1-44.103
+
+- More words and names are known, so they are left as typed.
+
 ## 1.43.1-44.102
 
 - The ?123 keys have Esc at the top left, where the letters have Mic (to leave a full screen, close a menu).

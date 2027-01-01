@@ -1,5 +1,5 @@
 From 9eab741477e45e147e5f520bd1fca92cfd1c5eef Mon Sep 17 00:00:00 2001
-From: karvi <karthik@wisefowl.org>
+From: omamobile <noreply@anthropic.com>
 Date: Tue, 22 Dec 2026 08:23:54 +0530
 Subject: [PATCH] autocorrect: send a strip pick's held commit once the app
  shows the word gone (or after 50 ms)

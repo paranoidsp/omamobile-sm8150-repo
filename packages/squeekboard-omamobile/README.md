@@ -17,7 +17,11 @@ keys, keeping squeekboard's look. Replaces (`provides`/`conflicts`) the stock
   the key; anything less sure is only offered in the strip. About 190 common misspellings are always fixed.
 - Never corrected: known words (also names, slang and British spelling, `data/words/seen.txt` and `extra.txt`), ALL CAPS, camelCase, tokens with digits or
   `. / @ _ : -`, a word already earlier in the text, and password, PIN, number,
-  phone, URL, email and terminal fields (no strip there either).
+  phone and email fields (no strip there either).
+- In a terminal only at an agent's prompt (Claude Code), and in an address bar only once a Space makes it a search
+  (`sentences-everywhere`, `src/front.rs`). Which program is in front comes from Hyprland (the window's process) and
+  `/proc` (the terminal's foreground group), inside tmux also from tmux; the screen is never read, and anything
+  unclear counts as "as typed". A new agent goes into `AGENTS` there, once its prompt takes DELs and letters in one piece.
 - Strip: middle = what Space commits (bold when it is a correction), left = the
   word as typed in quotes (tap keeps it and learns it), right = a completion.
 - Settings: `gsettings set sm.puri.Squeekboard autocorrect false`,

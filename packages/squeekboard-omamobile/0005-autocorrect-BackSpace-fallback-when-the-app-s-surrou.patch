@@ -1,5 +1,5 @@
 From 8ce635aa54e7c343fa521328025577a6666d8ecc Mon Sep 17 00:00:00 2001
-From: karvi <karthik@wisefowl.org>
+From: omamobile <noreply@anthropic.com>
 Date: Sun, 20 Dec 2026 14:34:44 +0530
 Subject: [PATCH] autocorrect: BackSpace fallback when the app's surrounding
  text is stale

@@ -1,5 +1,5 @@
 From 5e135311e1e7924b3fdef92580855e26306323d2 Mon Sep 17 00:00:00 2001
-From: karvi <karthik@wisefowl.org>
+From: omamobile <noreply@anthropic.com>
 Date: Tue, 22 Dec 2026 08:08:14 +0530
 Subject: [PATCH] autocorrect: never correct common chat words neither list
  knows in lower case (ok, lol, idk, btw, ...)

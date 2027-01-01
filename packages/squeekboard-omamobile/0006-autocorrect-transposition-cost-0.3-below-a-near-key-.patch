@@ -1,5 +1,5 @@
 From 78fa08f58b86f92d58d127d431ba640eba42d9fa Mon Sep 17 00:00:00 2001
-From: karvi <karthik@wisefowl.org>
+From: omamobile <noreply@anthropic.com>
 Date: Sun, 20 Dec 2026 17:16:17 +0530
 Subject: [PATCH] autocorrect: transposition cost 0.3 (below a near-key
  substitution) so wnat -> want, not what; corpus + distance tests

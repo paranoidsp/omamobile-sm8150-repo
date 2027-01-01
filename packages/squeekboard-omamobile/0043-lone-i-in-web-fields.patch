@@ -1,5 +1,5 @@
 From e94b1f4f272c3915f65cf7acf7009d3dadb25d39 Mon Sep 17 00:00:00 2001
-From: karvi <karthik@wisefowl.org>
+From: omamobile <noreply@anthropic.com>
 Date: Tue, 29 Dec 2026 00:32:33 +0530
 Subject: [PATCH] A lone i before Enter and a full stop, also where the app
  reports late (Chromium)

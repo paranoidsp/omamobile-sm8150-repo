@@ -97,8 +97,11 @@
 pkgname=squeekboard-omamobile
 _pkgname=squeekboard
 #  - 0048: ?123 has Esc where the letters have Mic (not in a password field or the terminal).
+#  - 0049: corrections at an agent's prompt in a terminal and in the address bar (sentences-everywhere).
+#  - 0050: two steps of 0049 that also ran in ordinary text boxes no longer do.
+#  - 0051: a test only: a name no list knows stays once it was taken back.
 pkgver=1.43.1
-pkgrel=44.103
+pkgrel=44.106
 pkgdesc='On-screen keyboard for Wayland, with autocorrect and word suggestions (omamobile)'
 arch=(aarch64 x86_64)
 url='https://gitlab.gnome.org/World/Phosh/squeekboard'
@@ -159,27 +162,30 @@ source=("$_pkgname-v$pkgver.tar.gz::https://gitlab.gnome.org/World/Phosh/squeekb
         0046-no-strip-on-private-fields.patch
         0047-held-backspace-let-go-at-focus-change.patch
         0048-esc-on-numbers.patch
+        0049-sentences-at-prompts-and-in-the-address-bar.patch
+        0050-nothing-changes-in-an-ordinary-text-box.patch
+        0051-test-a-learned-name-stays.patch
         osk-outside
         45-squeekboard.toml)
 sha256sums=('64c73636f6d8a6ffe9f1094c4084b184db3f60ac4e02bf8bff860060308c61ab'
             '58c6bfce82b94669dfef20e0747b18e3c82cdb0a4105fc04b424255504188da6'
             'abe21e674f3d0e03385dece0ca3ed190be69a1db162a9bb063859909a7e86ced'
-            'fb00c493ff8e1d605f683a2e65f0d88a114dbb4962e085cb5f2d39315f0be5e5'
-            '2628c5d775ea83c4382b473c060d1579aa6701449f99eec51045a4a44f6083fd'
-            'ec4d5858a0cbcd8149eebce42744bb67f8ad5ca5fb1a0c83b40defeaf76cdbc5'
-            'f4bcd6c7934b756bf1ddcbcffce8bdd3b7bcea53028166b6f5f8c02a21cccb43'
-            '669e2b73260f41b11eb61c7838e0960b5a858120898bfdca996dd194922b2a1e'
-            '03a0b964b5fc7b99eb5f1557aae76f0eeb384ef5b0e1aa86833de7ab805e8e43'
-            '6bf0ca6a2622289453363d7089d2f97bc9d4b93b6275f4a4853087252fae429e'
-            '1c58cd9c7a30914d39853b2ef8610fd0a1e4fadddb10a0d2d7929a29e73bbe41'
-            '92049a3f89b4964b2e58d35e69e0081161f2e54e4e98daf32c71beaf1df0dd2b'
-            '011e5e57368b3c89b0f82fe8121965171cb6dc095504854dd8f788850102302e'
-            '716126bd1b17f6e1c48755f9a63bd70a1a17fd34a7ee69c3613b6b65fc064c7e'
-            'f08fbb51b0f2ad2a39a1eae355a9729d45a4407c89998fbc38d64c1131c44ebf'
-            '0380f2a7c9c8b32aca105f0bf0baab792df0aaac817cf0144115a297b0188934'
-            '3a89157a4ee54a4eb0d2644c7e232a8674eccafe02c2f87c0fcf1ac707bd7479'
-            '124e0fa5173ae47830f174dcfd4aef639183b58639dfa36919d5e942d02243b8'
-            'c6c381aa9fd13f02c39edb23530ac4e8211f9343d04205ab7c81e78bf70d2b1a'
+            '6c7a91a76cef71f4c7b672ee6a8f4ca33657146725b607f6a4f55076095f74b6'
+            'c7eb346929aecb6d84b9bec732df8a19d4302658075f88337b01dfb3165a57c7'
+            '038cf7ae944ae71e94e499869d7e671d9c0d1565fd0b671d63c2d89bfb9f9902'
+            '3d8cf23551df770495f04aa2deef7d34794d6637753ceb4e8e09784b847536a8'
+            '87ae966904747826f287fbb0eb3ef569b279b8c12cb0eee15369d06e12d7e996'
+            'be723723c1e76016d0d8d45c12d5a83b6c7b8f96344a5a4fd9c75f850ac26183'
+            '9f80bdb9cd8fa1acb8602b54bb273ec95df86ccd91f5a5ac6c6deb87500567dd'
+            'ebcb1ac2abc5fbfc2d7ede5779fa2430f6df1a82c9c16679c541c6127b9c985d'
+            '8e6f1a1fc837d898b3dc57f8dfa04a2c57f63cedc35a8d78fad824d0f33694a1'
+            '9a5e37969913e7afc5c8fd57d2e2feef8ae7bc5bc373a0b6d64b16256bab91c4'
+            'fcc0ff9f57ee701a6c161e059e4cc3a407c8c29f7382a41a805ce35063e37438'
+            '5312bcda8a547085f892edd1c21e1b0022671757673411e14744e156e483f306'
+            '52f88365da0bdabdd63860b53ddb0a7e6beea3855e7ed6c62c1226e39ab2ccaa'
+            'e1e265f6a81260053cf7e0bbcb69a8fc080d7a7f5bc791004f0102450c534137'
+            'a970670ac732793150357759b6ea5e7374813664a6d8a0315e6e41ed631db2d5'
+            'd039ee437ac4b43eface5d2b7a78f43ead0d5c171b8610820435d3005fe8286f'
             'bf8a88c607f09ae3adaf68174faa2d837d0d765dcb2bc3631f28d67377e9aebf'
             '2d32941c92f7db51b191ab25b3e580ee741bcc8bf7ffe4daeede141531a224a0'
             '1a4f309c57d51d0a690cbf75cbead795c496430b95ac367989d108dc4c175377'
@@ -190,28 +196,31 @@ sha256sums=('64c73636f6d8a6ffe9f1094c4084b184db3f60ac4e02bf8bff860060308c61ab'
             '048b515b5f487c5e816f7eb6bbaee64ec16b63214fe6148c0c9d8285ef279f13'
             '29269e2cbd6f48ca98e1623a093810fd4df26c44eb1331c81231953bd7deecb2'
             'cafec727ccbd3f65c48f5564bd29b8e66d9a74c6ec8fdebca18a9ec26b6735a9'
-            'df5ba08e9990af08dbbf4341bf560e73eb934ac417f5985e348730ca9f1b24d5'
-            '5ea0ae14485edd9c8271ac7573290ae190228a23d93cd4bd9babe7fa5810b866'
+            'a57fc5d5d12bc768c5b041a82feb46f20dfbdbfb0574fe9c0110960b07f91be2'
+            'bcf6fbd145c8b18ab19338deb57f28c68d56912ec96bf85fdaf779cd472ba8a2'
             'e963a619ecfddd9334f76967c379b3af73486ea7c99a4f2dc0ba31a97c5cfdd8'
             '464fa4588c45c69bfbfcd56c41037fe84d96cb5433aa13e3581cb92ee166a8f3'
             'bf171196c084338e30541605fec9c899c51342fd49ebf5d5e303a77fd2966a25'
-            '4f393e4d33fb0ace6917e9b381841c5038a45b3bae576624261c618a46af2ddd'
+            '8ccfdbdeb8105c3c951bb146695560ba03b851b9351843e8e38dfaeb9842ea2f'
             '8c63d1b2dc1be104e6331799194eb1077734eda5442969583f3dcf0c8d72551b'
             '93281d10d5a97a97de466f0c22538a58b0b73a19bff99ee5716a8112cd6ff28d'
             'eb518ee4c1baf389b2bc99e1fcccc5e2cdaba401489dcc812a458b04bea2fd8b'
             '9f951317041c8a202cbe65e836cadcd62f752df5a08132b99d8b4dc96f822a9e'
-            '6a7379efb33a778f277825675146c918a0d9154685b37e2cbefbb72705bd2508'
-            '62090d8fd5e58af1a50fb972af7451ebeeccb897171eb6ffc697acb8cb0a4761'
-            '360b3e0889a4a56efd2ac3c7aef219e54451eef133e1337ae076b946a683301d'
-            'a418ace4bf5c8ec913a8ae4bb248d170035ff539b87690e2f2a762a5b7e073cb'
-            'b5ce299e7505b78a85c3c2e573e0be29f4ab698c8f31f281cfaf8f3b3eb167d0'
-            '618ec808cc3ec4dd8d80581da0b2597762eea7c82fc5e0a3d9241fe5ee66276f'
-            'e5d06e17213dc282881ba3705b72683c3e42fe9f190bbe65ff22d32be0156e56'
-            'd0352d11d567e75282747f71cbd6604b60defaec97a28491945b3f7aec31bb2d'
-            '02ab705eac5fe3bc1297e98e918c685638b5595f2d546b0c4631e27bcf901821'
-            '25be8443b9d0a83bfe223a9ab768fa9cd27af51f4ea3312cd6743850056e63bb'
+            '60301e44d32286acb49e90ada4501fb6ff65b0f963edd93101a79c50c08cfc29'
+            'e1282fa36837f850f0fc65f8ca21abf6aa9363c452dec697b2b133236586cff5'
+            '16eca9c7b8aebd9e6d28273c3249a7359dee8e46c6ff6300ad2a77c299762381'
+            'cc2ddc4044b19c0932b1d70746ef698fe0bad298502af43ab4fde9398ccaf9d9'
+            '61546addb13244520f95ec4ffba3c1ae918e6469cf591b47c26ec6ce0e91d67b'
+            '91e929b5540eda5262ae67f461c1758de17f09358cd2a9754046173c09e0c2c7'
+            'a68ed64bbeff9fab630fd3aba40efc0ecce5126dbec601a5852e846f2af3e0c1'
+            '4dc4c30def5c1d376b12c181c841b97eb122eb4b4471c126f830190e54f3d06a'
+            'c3b0dd08db8fbdbd3f33a02afbe4fadce1bd646effeda36d6306e8ef3b5233da'
+            '884b9df23bfea2194a3d179434426aab804f2d9ec27d6538fbda8c77be1be146'
+            '627f471f12e58cea67c0c2eee441d202a11fbc8cfbe4f1f21cc60ecfa1a8c0aa'
+            'b075a68f30e07ecc1822d6bd485ebad6d636a33f564e726548e6729677caf74f'
+            '1a42d88af180bfeedaa402bfa7f0012f8b987033c26f31f90347b742fa9b6b86'
             '0875e63d14647daf1013db0e1acecfe4b41cd9f8ba62102145270c5b61e8d404'
-            '849fa028197dc724d99ca03e913624642f0673694c2f7975c55c089e020db875')
+            '4fa76f77c5e231773e4914827e99ea69aaa6905d00f64360624b2d9afb56a991')
 
 prepare() {
   cd "$_pkgname-v$pkgver"
@@ -243,6 +252,9 @@ check() {
   SQUEEKBOARD_WORDS_DIR="$srcdir/$_pkgname-v$pkgver/data/words" \
   CARGO_NET_OFFLINE=true CARGO_TARGET_DIR="$PWD" \
     cargo test --release --manifest-path Cargo.toml --lib the_pages_of_the_english_keyboard
+  # which program is in front in a terminal
+  CARGO_NET_OFFLINE=true CARGO_TARGET_DIR="$PWD" SQUEEKBOARD_WORDS_DIR="$srcdir/$_pkgname-v$pkgver/data/words" \
+    cargo test --release --manifest-path Cargo.toml --lib -- front::tests::names front::tests::what_the_kernel
 }
 
 package() {

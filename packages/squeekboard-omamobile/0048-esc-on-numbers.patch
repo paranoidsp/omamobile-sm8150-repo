@@ -1,5 +1,5 @@
 From cc2af23e135b1226ed558897fc369e3bf61a6e39 Mon Sep 17 00:00:00 2001
-From: karvi <karthik@wisefowl.org>
+From: omamobile <noreply@anthropic.com>
 Date: Wed, 30 Dec 2026 05:33:25 +0530
 Subject: [PATCH] keyboard: Esc on ?123, where the letters have Mic
 

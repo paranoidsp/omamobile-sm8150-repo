@@ -1,5 +1,5 @@
 From 20c7ca3a95add5a2d27f2fa92c5393dd789d0ad7 Mon Sep 17 00:00:00 2001
-From: karvi <karthik@wisefowl.org>
+From: omamobile <noreply@anthropic.com>
 Date: Sun, 20 Dec 2026 11:31:05 +0530
 Subject: [PATCH 3/4] autocorrect engine: lexicon, QWERTY-weighted distance,
  never-correct rules, corpus tests; fix close() for new rustc
@@ -30465,7 +30465,7 @@ index 0000000..629b3e4
 +            let m = e.chars.len();
 +            if m + 2 < n || m > n + 2 { continue; }
 +            if e.lower == lower { continue; }
-+            // never turn a word into a name ("karvi" -> "Kari")
++            // never turn a word into a name ("zarvi" -> "Zari")
 +            if e.display != e.lower { continue; }
 +            let d = distance_chars(&tchars, &e.chars, max);
 +            let bonus = self.lex.freq_bonus(e.freq);
@@ -30942,7 +30942,7 @@ index 0000000..33e2b5d
 +http://teh -> =
 +x2 -> =
 +# Never correct: unfamiliar names (no close common word)
-+karvi -> =
++zarvi -> =
 +phoc -> =
 +hyprland -> =
 +squeekboard -> =

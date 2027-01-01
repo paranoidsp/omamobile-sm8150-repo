@@ -1,5 +1,5 @@
 From 9da6c06f4c5db2bdb0bce04555092c88a5f1aeab Mon Sep 17 00:00:00 2001
-From: karvi <karthik@wisefowl.org>
+From: omamobile <noreply@anthropic.com>
 Date: Sun, 20 Dec 2026 11:36:06 +0530
 Subject: [PATCH 4/4] autocorrect: input-method integration (surrounding text,
  delete+commit, Backspace undo), suggestion strip in panel.c, gsettings keys,

@@ -1,5 +1,5 @@
 From cad7bdd359737486c258d8441fde67df9acd2297 Mon Sep 17 00:00:00 2001
-From: karvi <karthik@wisefowl.org>
+From: omamobile <noreply@anthropic.com>
 Date: Tue, 22 Dec 2026 09:33:00 +0530
 Subject: [PATCH] autocorrect: read a Chromium report as one commit behind when
  it disagrees

@@ -16,7 +16,7 @@ diff --git a/data/words/extra.txt b/data/words/extra.txt
 index 3b61188..b9302e7 100644
 --- a/data/words/extra.txt
 +++ b/data/words/extra.txt
-@@ -21,3 +21,13 @@ karthik anjali priya rohan ramesh suresh rahul rohit amit ankit anil sunil vijay
+@@ -21,3 +21,13 @@ anjali priya rohan ramesh suresh rahul rohit amit ankit anil sunil vijay
  diwali holi navratri dussehra eid onam pongal rakhi pooja puja mandir prasad
  dosa dosas idli idlis vada sambar sambhar rasam chutney poha upma paneer roti rotis chapati paratha parathas naan dal daal biryani pulao raita chai lassi samosa samosas pakora pakoras jalebi gulab jamun halwa kheer ladoo laddu barfi thali tiffin nashta sabzi sabji masala ghee curd bhindi aloo gobi palak rajma chole bhature vadapav pav bhaji
  kurta saree sari salwar dupatta lungi dhoti chappal auto autos rickshaw mobike scooty petrol diesel challan prepone preponed timepass jugaad godown batchmate cooly
@@ -786,7 +786,7 @@ index f493c7b..09fb795 100644
 +        let w = &self.weights;
 +        self.lex.near(&tchars, &costs, max, |e, d| {
 +            let m = e.lower.chars().count();
-             // never turn a word into a name ("karvi" -> "Kari")
+             // never turn a word into a name ("zarvi" -> "Zari")
 -            if e.display != e.lower { continue; }
 -            let d = distance_taps(&tchars, &costs, &e.chars, max, &mut scratch);
 -            let bonus = self.lex.freq_bonus(e.freq);
