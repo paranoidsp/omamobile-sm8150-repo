@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: MIT
-# Omarchy's own package 4.6.3-1, unchanged, under the number 4.6.3-1.1. Nothing is built: its files are taken out of the
+# Omarchy's own package 4.6.3-1, unchanged, under the number 4.6.3-1.2. Nothing is built: its files are taken out of the
 # package Omarchy signed, and packed again.
 # Why: omamobile-update up to omamobile-omarchy 0.1.68-1.11 installs new phone patches only together with an Omarchy that
 # counts as new, and otherwise ends with an error after everything else is installed. With this number the update that brings
-# the repair goes through. Omarchy's next package, 4.6.3-2 or 4.6.4-1, is newer than this one.
+# the repair goes through. 1.2 holds the same files as 1.1 and was packed in a clean build folder. Omarchy's next package, 4.6.3-2 or 4.6.4-1, is newer than this one.
 pkgname=omarchy
 pkgver=4.6.3
-pkgrel=1.1
+pkgrel=1.2
 pkgdesc="Beautiful, modern, and opinionated Arch Linux by DHH"
 arch=(aarch64)
 url="https://github.com/omacom/omarchy"
