@@ -4,7 +4,9 @@
 
 PHONE is guacamoleb (OnePlus 7) or hotdogb (OnePlus 7T). Writes the tree to OUT/root and packs it as OUT/initramfs.cpio.zst
 (needs cpio and zstd). packages.tsv names each package, files.tsv each entry of the ramdisk with its package and sha256.
-No root, no phone, no pmbootstrap. --cache DIR keeps the .apk files and takes those already there.
+No root, no phone, no pmbootstrap. --cache DIR keeps the .apk files and takes those already there. Where the mirror has dropped a
+version and no .apk of it is left, the folder's <name>-<version>.files.tar.gz stands for it: its files, cut out of a released start
+image, each checked against files.tsv. modules-<phone>.files.tar.gz there gives the 7.0 kernel modules the released images still hold.
 The mirrors drop old versions. Without --today a version that is neither in the cache nor on the mirror stops the run;
 with it, the mirror's current version is taken and every file that differs is printed.
 --compare TREE checks the result against an unpacked ramdisk.
@@ -40,6 +42,10 @@ REPOS = {
     "pmos-main": "https://mirror.postmarketos.org/postmarketos/main/aarch64",
     "pmos-systemd": "https://mirror.postmarketos.org/postmarketos/extra-repos/systemd/main/aarch64",
 }
+
+
+# the modules differ between the phones and files.tsv has the 7T's sha256 only: the two bundles are pinned here
+MODULES_SHA256 = {"guacamoleb": "9ddd42573f6c2348fcef7596f9bfd05e9426a4034e6398975780ab1895cf55a9", "hotdogb": "218b826ec12accfb52f25cf456dbb2442cb6f3058b9c566a3c78fe2632323876"}
 
 
 def rows(name):
@@ -87,6 +93,10 @@ def fetch(row, cache, today):
             if e.code != 404:
                 raise
             apk = None
+    bundle = cache / f"{name}-{version}.files.tar.gz"
+    if apk is None and bundle.exists():
+        print(f"kept files: {name} {version}")
+        return bundle.read_bytes(), version
     if apk is not None:
         if (sha256 != "-" and hashlib.sha256(apk).hexdigest() != sha256) or (control != "-" and control_sha1(apk) != control):
             raise SystemExit(f"{name} {version}: not the package packages.tsv names")
@@ -138,14 +148,21 @@ def main():
         got[name] = contents(apk)
         if version != row[1]:
             other[name] = (row[1], version)
+    modules, bundle = {}, cache / f"modules-{a.phone}.files.tar.gz"
+    if bundle.exists():
+        data = bundle.read_bytes()
+        if hashlib.sha256(data).hexdigest() != MODULES_SHA256[a.phone]:
+            raise SystemExit(f"{bundle.name}: not the file make names")
+        modules = contents(data)
     for path, kind, mode, package, source, sha256 in rows("files.tsv"):
         path = path.replace("hotdogb", a.phone)
         if path.startswith("/") or ".." in path.split("/"):
             raise SystemExit(f"files.tsv: bad path {path}")
         dest = root / path
         if kind in ("module", "depmod"):
-            left.append(path)
-            continue
+            if path not in modules:
+                left.append(path)
+                continue
         dest.parent.mkdir(parents=True, exist_ok=True)
         if kind == "dir":
             dest.mkdir(exist_ok=True)
@@ -153,7 +170,9 @@ def main():
             dest.symlink_to(source.replace("hotdogb", a.phone))
             continue
         else:
-            if kind == "device":
+            if kind in ("module", "depmod"):
+                data = modules[path]
+            elif kind == "device":
                 data = (HERE / f"deviceinfo/device-oneplus-{a.phone}").read_bytes()
             elif kind == "tree":  # a file kept in this folder: the theme is no Alpine or postmarketOS package
                 data = (HERE / source).read_bytes()
@@ -168,7 +187,7 @@ def main():
                     continue
             dest.write_bytes(data)
             # the OnePlus 7's deviceinfo is its own file, everything else is the same on both phones
-            if (kind != "device" or a.phone == "hotdogb") and hashlib.sha256(data).hexdigest() != sha256:
+            if (kind not in ("device", "module", "depmod") or a.phone == "hotdogb") and hashlib.sha256(data).hexdigest() != sha256:
                 differs.append(f"{path} ({package})")
         os.chmod(dest, int(mode, 8))
     subprocess.run("find . -exec touch -h -d @0 {} + && find . -mindepth 1 | LC_ALL=C sort | "

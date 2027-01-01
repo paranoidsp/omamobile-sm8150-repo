@@ -3,8 +3,9 @@
 # images BUILD_DIR OUT: this package's two start images from public parts alone: OUT/boot-guacamoleb.img (OnePlus 7), OUT/boot-hotdogb.img (7T).
 # BUILD_DIR: a finished kernel build (Image.gz, sm8150-oneplus-*.dtb). Each is that kernel, the base ramdisk (make, packages.tsv), the command
 # line in cmdline-*, and the PIN screen at the commit ../pin-screen names (added.tsv, parts.manifest there). No root, no phone.
-# Some of packages.tsv's versions are gone from the mirrors. Without them in CACHE the run stops; TODAY=yes takes the current versions instead
-# and prints what differs (make-*.log), so the ramdisk then isn't byte for byte the released one.
+# Some of packages.tsv's versions are gone from the mirrors. Give CACHE the folder that keeps them (.apk files, and for those nobody has any
+# more <name>-<version>.files.tar.gz; see make). Without that the run stops; TODAY=yes takes the current versions instead and prints what
+# differs (make-*.log), so the ramdisk then isn't the released one.
 # CACHE=DIR keeps make's packages. UNLOCK_PARTS=DIR holds the files the PIN screen's parts.manifest names (Alpine drops old versions: keep them).
 # PIN_SCREEN_REPO=DIR is a clone to take the commit from (else cloned from GitHub into OUT). Needs git, python3, clang, lld, ImageMagick, cpio,
 # zstd, mkbootimg and unpack_bootimg.

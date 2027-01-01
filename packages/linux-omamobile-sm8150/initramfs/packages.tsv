@@ -1,16 +1,17 @@
 # The Alpine and postmarketOS packages (aarch64) with files in the base initramfs. version and licence: from the package database of
 # the install the initramfs was made in. recipe: where its source comes from. proof "package" = the commit is recorded in the
 # package itself; "found" = postmarketOS records none, this commit was found and makes that version.
-# sha256: of the .apk as fetched on 1 January 2027; "-" = that version was no longer on the mirror.
+# sha256: of the .apk as fetched on 1 January 2027 (some from mirrors that lagged behind); "-" = no copy was to be had: make takes that
+# package's files from <name>-<version>.files.tar.gz in its --cache folder, cut out of a released start image (#283).
 # control: sha1 of the .apk control segment (apk database field C), to check a copy from anywhere else.
 # name	version	licence	recipe	proof	repo	sha256	control
 beebzzr	0_git20251214-r0	BSD-3-Clause	alpinelinux/aports@5d0357a8fd2cc940f164032cb28936277002e299:community/beebzzr	package	alpine-community	c922096a5c0360ad437b07f7c896b8dc0474c8e82c87665d42cdbe28e219c812	-
 blkid	2.42.4-r4	LGPL-2.1-or-later	alpinelinux/aports@4ef340e38d3a885262fa916eb8ff18737663704b:main/util-linux	package	alpine-main	1e6775b380b03f5326ed6b67dbf268eb50d351fdbc397b5f750bb3e7b951f005	-
 brotli-libs	1.2.1-r0	MIT	alpinelinux/aports@e3aa9d35acbcb4c1f595629ed44299f586ccca59:main/brotli	package	alpine-main	4a582d94a8a524de85133942d98dc2654fe7b9a9b39f200a7de14fda2e276b8f	-
-btrfs-progs	7.3-r0	GPL-2.0-or-later	alpinelinux/aports@f50d7166f7f56cb43d007b02abc87bc5bc2e3ebe:main/btrfs-progs	package	alpine-main	-	-
+btrfs-progs	7.3-r0	GPL-2.0-or-later	alpinelinux/aports@f50d7166f7f56cb43d007b02abc87bc5bc2e3ebe:main/btrfs-progs	package	alpine-main	aca628121f96a3d796580dbbe5498453110d78b9c12ce9018e25174086e94619	45f2878a800d68bfe1859f4ef0dd72bcf8fc3756
 buffyboard	3.6.0-r0	GPL-3.0-or-later	https://gitlab.nura.eco/postmarketOS/pmaports@9b69ca6b8f49fc1db03f810e9a2d01f855e67b13:main/buffybox	found	pmos-main	b93198cb3c32564fa6a772766467d5dca296382d79ac1a84d4c83a5ad3501b08	-
-busybox	1.38.0-r9	GPL-2.0-only	alpinelinux/aports@670c4c332e98ff2e88db95867c088c82161d1cf5:main/busybox	package	alpine-main	-	-
-busybox-extras	1.38.0-r9	GPL-2.0-only	alpinelinux/aports@670c4c332e98ff2e88db95867c088c82161d1cf5:main/busybox	package	alpine-main	-	-
+busybox	1.38.0-r9	GPL-2.0-only	alpinelinux/aports@670c4c332e98ff2e88db95867c088c82161d1cf5:main/busybox	package	alpine-main	0cc012e62cdac73662d08eb6d8e5ef57cfb473266923ae0887dbc4346972408c	aeb585a6ed91ed11c9cc35c530a94b956e55b473
+busybox-extras	1.38.0-r9	GPL-2.0-only	alpinelinux/aports@670c4c332e98ff2e88db95867c088c82161d1cf5:main/busybox	package	alpine-main	57a7c7cc7e9561dd6ee1118d0ab2a7c048b069b70f435e4c91f7f5e4a5edf92a	93f488a16bfdde25c9cbff582ee83032f8b3e28b
 device-mapper	2.03.44-r1	GPL-2.0-or-later AND LGPL-2.1-or-later	alpinelinux/aports@e78033d949129520d3a4980097844cd59039573a:main/device-mapper	package	alpine-main	d1d82066fd491f8706ca8c8d492194b2f6889136bccfc81b671007cd1eeb057c	-
 device-mapper-libs	2.03.44-r1	GPL-2.0-or-later AND LGPL-2.1-or-later	alpinelinux/aports@e78033d949129520d3a4980097844cd59039573a:main/device-mapper	package	alpine-main	b9b2145778221fadbb14dd1a5f0a05e1d53d3243974829dd6623d3a7055c7d62	-
 device-mapper-udev	2.03.44-r1	GPL-2.0-or-later AND LGPL-2.1-or-later	alpinelinux/aports@e78033d949129520d3a4980097844cd59039573a:main/device-mapper	package	alpine-main	a7afed91b2120dae1969a4444f7ae5d3bf83c2c7ed98cea744cca9038c1b881c	-
@@ -29,7 +30,7 @@ inih	62-r0	BSD-3-Clause	alpinelinux/aports@f62350e037a6e8cc2e4f21bd918862859b616
 iskey	3.6.0-r0	GPL-3.0-or-later	https://gitlab.nura.eco/postmarketOS/pmaports@9b69ca6b8f49fc1db03f810e9a2d01f855e67b13:main/buffybox	found	pmos-main	61d968ad0759731f08426fcc37c8bdcdae77bc62f08bac718e557eff59be07ca	-
 kmod	34.4-r0	GPL-2.0-or-later	alpinelinux/aports@a535a9c07f310bf25aef7f958c0d334b648263eb:main/kmod	package	alpine-main	1ddb6af8ffa151a70a8eb3fdf6447ecbb3a96a8461c81c35536adf6ff733788b	-
 kmod-libs	34.4-r0	LGPL-2.1-or-later	alpinelinux/aports@a535a9c07f310bf25aef7f958c0d334b648263eb:main/kmod	package	alpine-main	c1d8bd291118f33289edf7767b9cb63376c39fedac12204ca5595ef07c7432e4	-
-libblkid	2.42.4-r4	LGPL-2.1-or-later	alpinelinux/aports@4ef340e38d3a885262fa916eb8ff18737663704b:main/util-linux	package	alpine-main	-	-
+libblkid	2.42.4-r4	LGPL-2.1-or-later	alpinelinux/aports@4ef340e38d3a885262fa916eb8ff18737663704b:main/util-linux	package	alpine-main	a2dc3a7aff10bfdea20644332d43be76ec966bdf1daae02b855ccb12e1e27980	bfbadf402ff38da0fb02036d639a1578e8331d15
 libbz2	1.0.8-r6	bzip2-1.0.6	alpinelinux/aports@33283848034c9885d984c8e8697c645c57324938:main/bzip2	package	alpine-main	387613963132acce64d6210bf5a88b0c1522740d13e80060404f091260088038	-
 libcom_err	1.47.4-r0	GPL-2.0-or-later AND LGPL-2.0-or-later AND BSD-3-Clause AND MIT	alpinelinux/aports@8683a6972cb245fbbdb535dad6435a9930bb9374:main/e2fsprogs	package	alpine-main	b8d23585a851bfc732cfb39638b5d92c88a309ba1eb52243796c69c18a978b10	-
 libcrypto3	3.5.10-r0	Apache-2.0	alpinelinux/aports@50ad5d792191f346db948d0ca6614c561e3d3b4b:main/openssl	package	alpine-main	172bdb52009b6a31aa341ded41618a9c57bbceab1ecbebe8b37b499bdf37a136	-
@@ -37,37 +38,37 @@ libdrm	2.4.134-r0	MIT	alpinelinux/aports@2015800769b781bef45917b668d10bffe2ac538
 libeconf	0.8.8-r0	MIT	alpinelinux/aports@5eca3b0c3affd6256661bd6c5e1ba83e705b4f9a:main/libeconf	package	alpine-main	ec715547894ef36441bd0839ff2551ea4b6dabc0fcbcfeaf8feaf3e1ee22740a	-
 libevdev	1.13.6-r0	MIT	alpinelinux/aports@2af4dd0082956420a61fe680bb3da04034e67e34:community/libevdev	package	alpine-community	b7e085636e1d1abc78effe43fc7b29184b09060d32c64f182493278b5dc12ea2	-
 libexpat	2.11.0-r0	MIT	alpinelinux/aports@17a850105cb64f89503b8f0735b3330a65830387:main/expat	package	alpine-main	f2f93bbbb48ed88a697c96856e3928f63aea75638b2a68ba2fffdb5c03ca9fd5	-
-libinput-libs	1.32.0-r0	MIT	alpinelinux/aports@465ef3d8307203fa3762b0871478ce2d702937a4:community/libinput	package	alpine-community	-	-
-libncursesw	6.6_p20261114-r0	X11	alpinelinux/aports@ab3642382454a22a21319ef99ee271d18233b069:main/ncurses	package	alpine-main	-	-
+libinput-libs	1.32.0-r0	MIT	alpinelinux/aports@465ef3d8307203fa3762b0871478ce2d702937a4:community/libinput	package	alpine-community	9d783f5610d0e4d7d291b36e2f6b62605f887d0655e4459799db4923b7639366	5390efc0068357acd0333bba1d5038a9d1b78317
+libncursesw	6.6_p20261114-r0	X11	alpinelinux/aports@ab3642382454a22a21319ef99ee271d18233b069:main/ncurses	package	alpine-main	2ec6b3d87f12b013115f644d5d391c4b1b40ed71b0740ee27fcdb8c43ca87b80	af5f22286cfa0636958d3d2d1e0497820bce314b
 libpng	1.6.59-r0	Libpng	alpinelinux/aports@a25817f5080047111598530e33f3589ff819d840:main/libpng	package	alpine-main	3311b31e9d49060a2c7f3f4a5718175a4ab284af1c23ef1b059fc5f1736f1f51	-
 libselinux	3.11-r4	libselinux-1.0	alpinelinux/aports@716236a729a7d108f3786dcbf170c5e67768a97e:main/libselinux	package	alpine-main	b753d2569cf98791ed1778e3d8855e9f988c67c614ceeb6236e1f9b095dff165	-
 libsmartcols	2.42.4-r4	LGPL-2.1-or-later	alpinelinux/aports@4ef340e38d3a885262fa916eb8ff18737663704b:main/util-linux	package	alpine-main	d3f8bfbebf7e742e9870ab82bf3e7b186c1b1368bc5f38296c3cb7ab571167d8	-
 libucontext	1.5.2-r0	ISC	alpinelinux/aports@91e8cfebbfc032ebee2ccff6c3e22114c3e495c9:main/libucontext	package	alpine-main	1b6022353b44ca371a007fc88e78e9b6fb2be81344a20dab3700e4666b39a1c2	-
 libuuid	2.42.4-r4	BSD-3-Clause	alpinelinux/aports@4ef340e38d3a885262fa916eb8ff18737663704b:main/util-linux	package	alpine-main	f4525693b0118267ba009723e6854d36daf65b2651938816ccd9b2e13a3daaae	-
-libxkbcommon	1.13.2-r0	MIT AND MIT-open-group AND HPND AND HPND-sell-variant AND LicenseRef-digital-equipment-corporation	alpinelinux/aports@6ea05d8d07eb6e11dec2147cc1d07b2ab64bf6a0:main/libxkbcommon	package	alpine-main	-	-
+libxkbcommon	1.13.2-r0	MIT AND MIT-open-group AND HPND AND HPND-sell-variant AND LicenseRef-digital-equipment-corporation	alpinelinux/aports@6ea05d8d07eb6e11dec2147cc1d07b2ab64bf6a0:main/libxkbcommon	package	alpine-main	014f0f5b421c62207ed8a108d05f0f753a8ed460f0a899f0f477742f811caf0c	e1183d026a3ea5a0fec296076751be15d4efa42d
 losetup	2.42.4-r4	GPL-2.0-or-later	alpinelinux/aports@4ef340e38d3a885262fa916eb8ff18737663704b:main/util-linux	package	alpine-main	69a49ce42c30fe60028a3e6366412e4f3617e1305d2876f9e81a36b8c450767f	-
 lzo	2.10-r5	GPL-2.0-or-later	alpinelinux/aports@c657633f11b8430e2cfb0dd56b17f555ba305404:main/lzo	package	alpine-main	18ed9311744e737d3439482435ee9f2ecef798b3f8a73579f4bee6148cab1610	-
 mtdev	1.1.7-r0	MIT	alpinelinux/aports@e08040e6d605215afce727b42ff584868d0a61df:community/mtdev	package	alpine-community	76d9ecb155fe4813fc0a3f042d50a1fa7856dd391b06b73b1cb2d0634f58a436	-
-musl	1.2.6-r7	MIT	alpinelinux/aports@68e3a21a1aa6cc7d2b493f6dcf2e3489d85bccac:main/musl	package	alpine-main	-	-
+musl	1.2.6-r7	MIT	alpinelinux/aports@68e3a21a1aa6cc7d2b493f6dcf2e3489d85bccac:main/musl	package	alpine-main	7fc44f067557ca23e9cc70cb871a14c0fb27ae8b49f39c1bc68ced109b224b5f	062707d923758edc47bc98847f0751c161570020
 musl-fts	1.2.7-r7	BSD-3-Clause	alpinelinux/aports@4e8cdf57b4b8e4d2ce691447ea0dc2fcf7c4e281:main/musl-fts	package	alpine-main	d3947914670416e31c7dd9580230e862b7b59f6af1957b67d4fb161006438a71	-
 parted	3.8-r0	GPL-3.0-or-later	alpinelinux/aports@85a50c1dacffcd9101fe6dbe547f4936295de8a9:main/parted	package	alpine-main	7d8cc18a1b93c29146107f3475852322e40299d8bd5f7ca873f1ad5a6e603fa9	-
 pcre2	10.49-r0	BSD-3-Clause	alpinelinux/aports@da48785f59e5dda94cfe8e5017f13499dbde6e8d:main/pcre2	package	alpine-main	bf8b7b3bdae48c257711c290194da70521df3c68e2963e436b9bfbd834c45b81	-
 plymouth	26.134.222-r1	GPL-2.0-or-later	alpinelinux/aports@aa6094808ac6c3aa0fbf8d5fa8b8bc195ff86d69:community/plymouth	package	alpine-community	69272001b5a40459be697a26b9368fc758608da2354bcb0c337b3c0cc3f5b9b0	-
 plymouth-drm	26.134.222-r1	GPL-2.0-or-later	alpinelinux/aports@aa6094808ac6c3aa0fbf8d5fa8b8bc195ff86d69:community/plymouth	package	alpine-community	e0a921c0d6e8ab52f5981ae1d680b8e7397367fa16c4e68e5a72714cc0d7d8f2	-
-postmarketos-base-udev	80-r0	GPL-3.0-or-later	https://gitlab.nura.eco/postmarketOS/pmaports@c1523b15f6a0c9a9df1cafce1a3e0cc985f426c7:main/postmarketos-base	found	pmos-main	-	-
+postmarketos-base-udev	80-r0	GPL-3.0-or-later	https://gitlab.nura.eco/postmarketOS/pmaports@c1523b15f6a0c9a9df1cafce1a3e0cc985f426c7:main/postmarketos-base	found	pmos-main	-	e6905bc7a1a496b4a2dbb8ce183b8b50b3b20534
 postmarketos-bootsplash	3-r0	CC-BY-SA-3.0	https://gitlab.nura.eco/postmarketOS/pmaports@fe736c32ead5382617f2dcdf414431157ff27d28:main/postmarketos-bootsplash	found	pmos-main	30a89799a2361f9a851411c28ab029aab9ae4bcfe039f82a33b1e0e3151750eb	-
 postmarketos-initramfs	3.12.9-r0	GPL-2.0-or-later	https://gitlab.nura.eco/postmarketOS/pmaports@1e108f9d49ea8c5f19f38be5b4d16d65acfe49c7:main/postmarketos-initramfs	found	pmos-main	6d6296428ac2b2ee3579e083382e57d42f3795fd6e4fa434635f86a50e6cf7e4	-
 postmarketos-release	80-r0	GPL-3.0-or-later	https://gitlab.nura.eco/postmarketOS/pmaports@c1523b15f6a0c9a9df1cafce1a3e0cc985f426c7:main/postmarketos-base	found	pmos-main	-	-
 readline	8.3.3-r1	GPL-3.0-or-later	alpinelinux/aports@a854c03acdac188901fb012f7acbee70a36e8041:main/readline	package	alpine-main	ef3339d5a240b3501b57b21b48da192b429780af9e8a1ba3def629a72810dfbf	-
-systemd-shared	263_rc1-r0	MIT AND GPL-2.0-only AND LGPL-2.1-or-later	https://gitlab.nura.eco/postmarketOS/pmaports@402e5b1095f14e9791dcce2e438c92b85c3a689b:extra-repos/systemd/systemd	found	pmos-systemd	-	-
-systemd-udevd	263_rc1-r0	MIT AND GPL-2.0-only AND LGPL-2.1-or-later	https://gitlab.nura.eco/postmarketOS/pmaports@402e5b1095f14e9791dcce2e438c92b85c3a689b:extra-repos/systemd/systemd	found	pmos-systemd	-	-
+systemd-shared	263_rc1-r0	MIT AND GPL-2.0-only AND LGPL-2.1-or-later	https://gitlab.nura.eco/postmarketOS/pmaports@402e5b1095f14e9791dcce2e438c92b85c3a689b:extra-repos/systemd/systemd	found	pmos-systemd	-	f655466e84e8f6c35f481408c38d6a5d6fdd72fd
+systemd-udevd	263_rc1-r0	MIT AND GPL-2.0-only AND LGPL-2.1-or-later	https://gitlab.nura.eco/postmarketOS/pmaports@402e5b1095f14e9791dcce2e438c92b85c3a689b:extra-repos/systemd/systemd	found	pmos-systemd	-	6a7d0e84ad02143426168f178d122c17381ea506
 unudhcpd	0.5.0-r1	GPL-3.0-or-later	alpinelinux/aports@9eea88b3a9d31def91b63afb2214d88829f75b9c:community/unudhcpd	package	alpine-community	d3174396a2a98ad7155ac85a80670dc575720cd7b3b07fc02633b6d606e6d2da	-
 userspace-rcu	0.15.3-r0	LGPL-2.1-or-later	alpinelinux/aports@e7494294eddc019bc834a79e1eedeca35de22733:main/userspace-rcu	package	alpine-main	38f49cbe573e5bcbbea248b134ffc27e3f648baaedc762407795916a64939776	-
-util-linux-misc	2.42.4-r4	GPL-3.0-or-later AND GPL-2.0-or-later AND GPL-2.0-only AND GPL-1.0-only AND LGPL-2.1-or-later AND BSD-1-Clause AND BSD-3-Clause AND BSD-4-Clause-UC AND MIT AND LicenseRef-util-linux-Public-Domain	alpinelinux/aports@4ef340e38d3a885262fa916eb8ff18737663704b:main/util-linux	package	alpine-main	-	-
+util-linux-misc	2.42.4-r4	GPL-3.0-or-later AND GPL-2.0-or-later AND GPL-2.0-only AND GPL-1.0-only AND LGPL-2.1-or-later AND BSD-1-Clause AND BSD-3-Clause AND BSD-4-Clause-UC AND MIT AND LicenseRef-util-linux-Public-Domain	alpinelinux/aports@4ef340e38d3a885262fa916eb8ff18737663704b:main/util-linux	package	alpine-main	785afe00db4c24e8cfc4c398d0eed9cecd323ee95991ecbabe5e21f611b63fa0	e7c9c98632e7393c4a26dc1f5643d2e8a1360c30
 wireless-regdb	2025.10.07-r0	ISC	alpinelinux/aports@b622fe09a3d285b16d15fac251b30464be85f7aa:main/wireless-regdb	package	alpine-main	3eee27bbea321c09c65d952c24776e1a3aa84e252b8dbdf83b37c035819034b7	-
 xfsprogs	7.3.0-r0	LGPL-2.1-or-later	alpinelinux/aports@42a8bed9e32ccd252742e6b7ebced942fd8eb7ee:main/xfsprogs	package	alpine-main	50a6f4278db03ff9b61ef1840c1941ab5ed97bf04200dabed4ff80124063dfad	-
 xfsprogs-extra	7.3.0-r0	LGPL-2.1-or-later	alpinelinux/aports@42a8bed9e32ccd252742e6b7ebced942fd8eb7ee:main/xfsprogs	package	alpine-main	ae72aac3f0bd64de5d855f5ccb4d58b020704d36b88fd1ac5bba61db118aa0ff	-
-xkeyboard-config	99992.48-r0	MIT	https://gitlab.nura.eco/postmarketOS/pmaports@5ae0446e519bea8a55cfc958de43238fd7bd5e4c:temp/xkeyboard-config	found	alpine-main	-	-
+xkeyboard-config	99992.48-r0	MIT	https://gitlab.nura.eco/postmarketOS/pmaports@5ae0446e519bea8a55cfc958de43238fd7bd5e4c:temp/xkeyboard-config	found	alpine-main	-	d1b542c59553815e7bbdc0ace3e24a649d55dd2d
 xz-libs	5.8.5-r0	GPL-2.0-or-later AND 0BSD AND Public-Domain AND LGPL-2.1-or-later	alpinelinux/aports@007fb123e41729b07f96878c580a7763cf45cb8d:main/xz	package	alpine-main	7c02ae9fa1a5c8c5d71b510b6531087cc1792c21b9ad0a3ab0227fd7406ee974	-
 zlib	1.4-r0	Zlib	alpinelinux/aports@b2950bb0ed4be3c96c018350a4d1848316bf211c:main/zlib	package	alpine-main	64c790260fc28ba0296d78550908f19cf11eabbd3e2f6ec9c7109a166912d216	-
 zstd-libs	1.6.0-r1	BSD-3-Clause OR GPL-2.0-or-later	alpinelinux/aports@feb6f46f38c5a25cb9b9cebb594733e9edea6be1:main/zstd	package	alpine-main	de0cec0533363bb53f3b225de8aeb31466c107e993490b1fc3ad0a7dcd84e416	-
