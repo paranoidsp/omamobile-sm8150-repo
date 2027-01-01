@@ -1,6 +1,7 @@
 # The 7T base initramfs of the boot images of kernel package 7.3.11.r13-6, every entry. The 7 differs only in the entries of kind
 # device, module and depmod. kind: dir, link (source = target), file (source = path in the package), device (deviceinfo/),
-# module and depmod (kernel modules of the 7.0 kernel of December 2026 and their indices: the 7.3 kernel cannot load them; not in this recipe).
+# tree (source = file in this folder, not from a package: Omarchy's theme, and the
+# default that names it; since then, #281), module and depmod (kernel modules of the 7.0 kernel of December 2026 and their indices: the 7.3 kernel cannot load them; not in this recipe).
 # path	kind	mode	package	source	sha256
 bin	link	644	-	usr/bin	-
 boot	dir	755	-	-	-
@@ -329,12 +330,14 @@ usr/share/misc	dir	755	-	-	-
 usr/share/misc/source_deviceinfo	file	644	devicepkg-utils	usr/share/misc/source_deviceinfo	debf1c4c75632966ec8839fd478e66ca80be57288b7f2099b8015ae95437db8f
 usr/share/plymouth	dir	755	-	-	-
 usr/share/plymouth/bizcom.png	file	644	plymouth	usr/share/plymouth/bizcom.png	89a6da2fa902e1ae81494bc3104fa2fdd8d9414be08ec242d391c57d964e86fe
-usr/share/plymouth/plymouthd.defaults	file	644	postmarketos-bootsplash	usr/share/plymouth/plymouthd.defaults	0d4e91bb606f954a00db7fe11cc79d121e2a4a1d2e2491cb5a29c7f87f6478b9
+usr/share/plymouth/plymouthd.defaults	tree	644	postmarketos-bootsplash	theme/plymouthd.defaults	aeb9d27605844eed726449a4a0bece06d333140f17f19a159cd98c340aa64c1a
 usr/share/plymouth/themes	dir	755	-	-	-
-usr/share/plymouth/themes/pmos-spin	dir	755	-	-	-
-usr/share/plymouth/themes/pmos-spin/error.png	file	644	postmarketos-plymouth-themes	usr/share/plymouth/themes/pmos-spin/error.png	80d8d3b1f902ce18625fe6d1171ad7e0f88ecf40d86be7ede15d86d24fddc664
-usr/share/plymouth/themes/pmos-spin/left.png	file	644	postmarketos-plymouth-themes	usr/share/plymouth/themes/pmos-spin/left.png	6f8de1a0b963c556cdcea5e2d1c0541c1d2cc1df42b45c62633f6c03a454c356
-usr/share/plymouth/themes/pmos-spin/pmos-spin.plymouth	file	644	postmarketos-plymouth-themes	usr/share/plymouth/themes/pmos-spin/pmos-spin.plymouth	846392be1c1a325e71bcaa84e841818e18efeefb4c0b12be6df8987b674cd3a8
-usr/share/plymouth/themes/pmos-spin/pmos-spin.script	file	644	postmarketos-plymouth-themes	usr/share/plymouth/themes/pmos-spin/pmos-spin.script	b8a1683c5958e487deadfa739052d4649113d5cdb5f8f775433a50066621f9e3
-usr/share/plymouth/themes/pmos-spin/right.png	file	644	postmarketos-plymouth-themes	usr/share/plymouth/themes/pmos-spin/right.png	94d8421e2f90a3990f14bc295770e9c9c37e9729651e09673dfa2ee2e0fc191c
-usr/share/plymouth/themes/pmos-spin/top.png	file	644	postmarketos-plymouth-themes	usr/share/plymouth/themes/pmos-spin/top.png	54f25300ecd596d099e492135151e55323378a9f195407f99f5f6dc772ee1f25
+usr/share/plymouth/themes/omarchy	dir	755	-	-	-
+usr/share/plymouth/themes/omarchy/bullet.png	tree	644	omarchy-settings	theme/omarchy/bullet.png	875ea8297db71415aeef2e03a5ccd67997a13c16f794d4e4929a9d669aaa7327
+usr/share/plymouth/themes/omarchy/entry.png	tree	644	omarchy-settings	theme/omarchy/entry.png	494587957a28b0a69c7e1477a535f7a11d9b1790e9b7db7c77ed5fb231dfce4c
+usr/share/plymouth/themes/omarchy/lock.png	tree	644	omarchy-settings	theme/omarchy/lock.png	36be04a15773170b656bdadfa129dc14695e296abed3ac62247e23dbf213d836
+usr/share/plymouth/themes/omarchy/logo.png	tree	644	omarchy-settings	theme/omarchy/logo.png	95e45b4a48512025552037ed82bd249e9a4f41ee4d2a8d7d81a268919d9e7306
+usr/share/plymouth/themes/omarchy/omarchy.plymouth	tree	644	omarchy-settings	theme/omarchy/omarchy.plymouth	e53f4c2f1258b85c6a070219eb335c2970bbb56e9b7a57d2f9913af69a35ffbc
+usr/share/plymouth/themes/omarchy/omarchy.script	tree	644	omarchy-settings	theme/omarchy/omarchy.script	a0724649caaf6c5bcc17ae5077cc4587cda9b4155d86db1d7f1dea28fee39dda
+usr/share/plymouth/themes/omarchy/progress_bar.png	tree	644	omarchy-settings	theme/omarchy/progress_bar.png	f59afaedca8f4b0e310648afb0f34f16a2168c0020fd9135dbb6a7a0fd0d67b4
+usr/share/plymouth/themes/omarchy/progress_box.png	tree	644	omarchy-settings	theme/omarchy/progress_box.png	71ff80943fc380f02be6ef65301dc1974a640fe0cb1a315aa30be7eb38d0a297

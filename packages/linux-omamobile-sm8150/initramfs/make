@@ -16,6 +16,8 @@ whatever the mirrors serve that day, so running it again gives another ramdisk; 
 Not made here: the kernel modules (evdev, uinput, xfs of a 7.0 kernel) and their indices. The 7.3 kernel cannot load them.
 What is added to this base: the PIN screen (paranoidsp/omamobile-pin-screen at the commit in ../pin-screen). images makes the boot images
 from both.
+The start screen's theme is Omarchy's (theme/omarchy, MIT, licenses/omarchy.txt; #281), not postmarketOS's of the original:
+files.tsv's entries of kind tree. The installed system uses the same theme, from Omarchy's package omarchy-settings.
 """
 import argparse
 import gzip
@@ -153,6 +155,8 @@ def main():
         else:
             if kind == "device":
                 data = (HERE / f"deviceinfo/device-oneplus-{a.phone}").read_bytes()
+            elif kind == "tree":  # a file kept in this folder: the theme is no Alpine or postmarketOS package
+                data = (HERE / source).read_bytes()
             else:
                 files = got[package]
                 data = files.get(source)

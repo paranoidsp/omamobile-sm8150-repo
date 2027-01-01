@@ -1,5 +1,5 @@
 The start images (boot-*.img) in this package hold, besides the Linux kernel, a start ramdisk with programs from Alpine
-Linux and postmarketOS and what the PIN screen adds to it. Each keeps its own licence. Their versions, licences and
+Linux and postmarketOS and what the PIN screen adds to it. Each keeps its own licence. The start screen's theme is Omarchy's (MIT, omarchy.txt). Their versions, licences and
 recipes: packages/linux-omamobile-sm8150/initramfs/ (packages.tsv, added.tsv) in
 https://github.com/paranoidsp/omamobile-sm8150-repo
 
