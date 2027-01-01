@@ -1,4 +1,4 @@
-From 7760c484a413394ae9ed377317301ab5e5af6fd5 Mon Sep 17 00:00:00 2001
+From 093ba64dbc19e0eb064fb25ef06ea12f3582f046 Mon Sep 17 00:00:00 2001
 From: omamobile <noreply@anthropic.com>
 Date: Fri, 1 Jan 2027 14:38:54 +0530
 Subject: [PATCH] keyboard: choose how long a key is held for its symbol
@@ -15,7 +15,7 @@ Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
  3 files changed, 56 insertions(+), 12 deletions(-)
 
 diff --git a/data/sm.puri.Squeekboard.gschema.xml b/data/sm.puri.Squeekboard.gschema.xml
-index 0771908..c93fb53 100644
+index 0771908..e894da3 100644
 --- a/data/sm.puri.Squeekboard.gschema.xml
 +++ b/data/sm.puri.Squeekboard.gschema.xml
 @@ -112,6 +112,16 @@
@@ -23,13 +23,13 @@ index 0771908..c93fb53 100644
        </description>
      </key>
 +    <key name='hold-ms' type='i'>
-+      <range min='150' max='1000'/>
 +      <default>420</default>
 +      <summary>Hold a key for its symbol after this long</summary>
 +      <description>
 +        squeekboard-omamobile: milliseconds a letter or the full stop is held
 +        before its number or symbol shows. The comma menu, BackSpace and the
-+        suggestions keep their own times.
++        suggestions keep their own times. Under 150 counts as 150, over 1000
++        as 1000.
 +      </description>
 +    </key>
      <key name='copied-text' type='b'>
@@ -73,7 +73,7 @@ index f8b4233..d9b1594 100644
              Ok(mut s) => match s.comma.as_mut() {
                  Some(k) if k.press == press => {
 diff --git a/src/submission.rs b/src/submission.rs
-index 83e01c3..7b2d2d2 100644
+index 83e01c3..ee6bcdb 100644
 --- a/src/submission.rs
 +++ b/src/submission.rs
 @@ -190,6 +190,15 @@ impl AutoCorrect {
@@ -171,8 +171,8 @@ index 83e01c3..7b2d2d2 100644
 +        let schema = include_str!("../data/sm.puri.Squeekboard.gschema.xml");
 +        let key = schema.split("<key name='hold-ms' type='i'>").nth(1).unwrap().split("</key>").next().unwrap();
 +        assert!(key.contains(&format!("<default>{}</default>", SYMBOL_HOLD_MS)) && SYMBOL_HOLD_MS == 420);
-+        // every step Settings offers is allowed
-+        assert!(key.contains("<range min='150' max='1000'/>"));
++        // (no range: Settings' gsettings backend reads only plain types)
++        assert!(!key.contains("<range"));
 +    }
 +
      #[test]

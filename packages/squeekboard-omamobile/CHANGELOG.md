@@ -1,11 +1,12 @@
 # Changelog: squeekboard-omamobile
 
-## 1.43.1-44.107
+## 1.43.1-44.108
 
 - Settings > Keyboard > Hold a key for its symbol after: choose 0.2, 0.25, 0.3, 0.35 or 0.42 seconds (0.42 as before).
   It counts for letters, for the extra keys of the terminal and for the full stop's signs, at once. The menu of a held
   comma, the long Backspace and holding a suggestion take as long as they did. Needs omamobile-settings 0.2.0-95 or
   newer for the box to try it in.
+- A letter you rest on longer than that gives its signs, also with swipe typing on: start the slide sooner.
 
 ## 1.43.1-44.106
 
