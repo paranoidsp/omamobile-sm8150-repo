@@ -14,7 +14,7 @@ v1.6.3 brings small improvements, and it is the first release meant to become **
 - **Settings:** a setting says at the top where it belongs, and after a search, Back leads to the page it is on, then to your search. Your words as you typed them are found first.
 - **An update that was undone says so,** once: that the phone went back, why, and what to do. Only a phone that goes back to this release or a newer one can say it.
 - **The picture while the phone starts is Omarchy's** now. It comes with the kernel's start image, so you see it only after that has been written (below).
-- **While the phone restarts or turns off** it shows a picture again. The restart right after this update is still dark: it is the old system that goes down.
+- **While the phone restarts or turns off** it shows a picture again.
 - **A newly installed, encrypted phone** asks for your name, time zone and Wi-Fi by itself at the first login.
 - **OnePlus 7:** the speaker at your ear is no longer asked for its loud mode, which needs a protection program we don't have. Nothing sounds different.
 
@@ -26,13 +26,17 @@ v1.6.3 brings small improvements, and it is the first release meant to become **
 
 **If a OnePlus 7 no longer starts:** a repair for a computer with Linux is attached, `omamobile-repair-oneplus-7.tar.gz`, with [a guide](https://github.com/paranoidsp/omamobile-sm8150-repo/blob/main/docs/repair-oneplus-7.md). It writes the phone's start image again and leaves your files alone. It has repaired one real OnePlus 7, on the computer it was written on, whose start image we had broken on purpose; nobody has used it from another computer yet, and it is not for the OnePlus 7T.
 
+**Known:** use "Restart now" on the update's sheet. If you restart another way, the sheet can come back for half an hour and ask once more; the restart is done then, close it with its X.
+
 **For those who look closely:** the page now says how to check a package and where every part comes from. The kernel package and the keyboard hold the texts of their licences, and the Phone service lists the libraries built into it. No package names a folder of the computer it was built on. Omarchy is the same 4.6.3, file for file, under a higher package number (4.6.3-1.2).
 
 **If you come from v1.6.0 or older,** the phone's own **backup** comes with this update: read the notes of v1.6.1, also for what is not tried. Those limits hold here too.
 
-**How it was tried:** TO FILL IN AFTER THE PHONE.
+**How it was tried:** before publishing, on one OnePlus 7 with an encrypted disk, with the update's own start button. Once as a phone on testing, with the Omarchy and the phone patches of v1.5.9 put back in; then back to v1.6.2 with "Previous snapshot"; once as a phone on stable. On stable the update wrote the start image by itself, kept a copy of the old one, and filled in the phone's own Bluetooth address. Each time the phone restarted, took its PIN at the first try, and kept the update. Four restarts went down without the crash that left the screen dark, and in one of them we read the picture back from the phone's screen memory. After a sleep the lock opens to its PIN page, and a sentence typed on the keyboard arrives whole. The phone's self-test found no fault.
 
-**Not tried:** a OnePlus 7T with this set. The questions for time zone and Wi-Fi on a newly installed phone. No real call was made with it. Emergency calls are untested: don't rely on this phone for one.
+It was tried at night, so only at 10 % volume: there the speaker at the bottom was heard by the phone's microphone; the one at your ear was too quiet for it. Its amplifier runs with the values it had before. Wi-Fi off and on again took up to 8.4 seconds until a page loaded; we want 8.
+
+**Not tried:** a OnePlus 7T with this set. Loud sound, ringtone and alarm with this set. Mobile data: the phone had no SIM. The questions for time zone and Wi-Fi on a newly installed phone. No real call was made with it. Emergency calls are untested: don't rely on this phone for one.
 
 ### OnePlus 7 (omamobile-device-guacamoleb 0.3.5)
 
