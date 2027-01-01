@@ -1,0 +1,8 @@
+# What the PIN screen adds to the start ramdisk from Alpine edge (aarch64), fetched 28 December 2026. Also in it: parts of
+# musl (MIT) and of libgcc (GPL with the GCC Runtime Library Exception, no source duty) linked into its own program.
+# name	version	licence	recipe
+cryptsetup	2.8.8-r0	GPL-2.0-or-later WITH cryptsetup-OpenSSL-exception	alpinelinux/aports@698f5ac7d5ca428ea7d5af598c44d6b294582ec0:main/cryptsetup
+cryptsetup-libs	2.8.8-r0	GPL-2.0-or-later WITH cryptsetup-OpenSSL-exception	alpinelinux/aports@698f5ac7d5ca428ea7d5af598c44d6b294582ec0:main/cryptsetup
+json-c	0.19-r1	MIT	alpinelinux/aports@1db62b9c8587ddc66a5d404ebc4ddb139f161416:main/json-c
+popt	1.19-r4	MIT	alpinelinux/aports@d3abe30d43524bed75a29a3006e703ab51836548:main/popt
+openssh-server	10.6_p2-r1	SSH-OpenSSH	alpinelinux/aports@78d729a676f48b0fe75fcf1ee55d49536a98fe62:main/openssh
