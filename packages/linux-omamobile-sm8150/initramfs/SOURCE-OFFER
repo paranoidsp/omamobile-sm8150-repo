@@ -6,4 +6,7 @@ https://github.com/paranoidsp/omamobile-sm8150-repo
 The source of those under the GPL and LGPL is attached to the release that carries this package, as
 omamobile-vX.Y.Z-initramfs-sources.tar: https://github.com/paranoidsp/omamobile-sm8150-repo/releases
 
+The PIN screen's own program and scripts are MIT, and their source is https://github.com/paranoidsp/omamobile-pin-screen
+Its font is drawn from JetBrains Mono (OFL-1.1), as patched by Nerd Fonts.
+
 The licence files and copyright notices of the programs are beside this file.
