@@ -2,7 +2,7 @@
 
 **For the OnePlus 7 only** (not the 7 Pro, not the 7T) that already runs this system. Your files stay where they are: the repair writes one small part of the phone, the one that starts it (the "start image"), and nothing else.
 
-**How far this has been tried:** the repair has been done once on a real phone, by the people who wrote it, with an earlier helper system than the one in this download. The steps below were also followed on Ubuntu, Fedora and Arch against an imitation phone. **Nobody has yet tried it over a USB cable on another computer.** No warranty.
+**How far this has been tried:** the repair, with the files of this download, has been done on a real OnePlus 7 by the people who wrote it. The steps below were also followed on Ubuntu, Fedora and Arch against an imitation phone. **Nobody has yet tried it over a USB cable on another computer.** No warranty.
 
 ## Is this your problem?
 
