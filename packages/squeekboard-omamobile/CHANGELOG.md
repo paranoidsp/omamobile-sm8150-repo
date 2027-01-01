@@ -1,5 +1,9 @@
 # Changelog: squeekboard-omamobile
 
+## 1.43.1-44.109
+
+- The package holds the texts of its licences: the keyboard's own and those of its word lists. Nothing else changed.
+
 ## 1.43.1-44.108
 
 - Settings > Keyboard > Hold a key for its symbol after: choose 0.2, 0.25, 0.3, 0.35 or 0.42 seconds (0.42 as before).

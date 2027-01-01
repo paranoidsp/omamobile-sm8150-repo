@@ -102,14 +102,14 @@ _pkgname=squeekboard
 #  - 0051: a test only: a name no list knows stays once it was taken back.
 #  - 0052: gsettings `hold-ms` (420): how long a letter or the full stop is held for its symbol.
 pkgver=1.43.1
-pkgrel=44.108
+pkgrel=44.109
 pkgdesc='On-screen keyboard for Wayland, with autocorrect and word suggestions (omamobile)'
 arch=(aarch64 x86_64)
 url='https://gitlab.gnome.org/World/Phosh/squeekboard'
 license=(GPL-3.0-or-later CC-BY-SA-4.0 CC-BY-2.0)
 depends=(cairo dconf feedbackd gdk-pixbuf2 glib2 glibc gnome-desktop gtk3 hunspell
          hunspell-en_us libgcc libxkbcommon pango wayland wl-clipboard)
-makedepends=(glib2-devel libbsd meson python-gobject rust wayland-protocols)
+makedepends=(glib2-devel libbsd licenses meson python-gobject rust wayland-protocols)
 optdepends=('omamobile-settings: the Keyboard page in Settings' 'python-gobject: squeekboard-entry command')
 provides=("squeekboard=$pkgver" phosh-osk-provider)
 conflicts=(squeekboard stevia)
@@ -267,6 +267,11 @@ package() {
   install -Dm755 "$srcdir/osk-outside" "$pkgdir/usr/bin/osk-outside"
   # says that this keyboard shows sign-in codes; omamobile-shell's service for them waits for it
   install -Dm644 /dev/null "$pkgdir/usr/share/omamobile/keyboard-sms-code"
+  # the program's licence and those of the word lists in usr/share/squeekboard/words (each names its source at its top)
+  local l
+  for l in GPL-3.0-or-later CC-BY-SA-4.0 CC-BY-2.0; do
+    install -Dm644 "/usr/share/licenses/spdx/$l.txt" "$pkgdir/usr/share/licenses/$pkgname/$l.txt"
+  done
   # Settings shows the version and what each one changed
   [[ $(grep -m1 '^## ' "$startdir/CHANGELOG.md") == "## $pkgver-$pkgrel" ]] || { echo "CHANGELOG.md does not begin with $pkgver-$pkgrel"; return 1; }
   sed '1,/^$/d' "$startdir/CHANGELOG.md" | install -Dm644 /dev/stdin "$pkgdir/usr/share/omamobile/keyboard-changelog.md"
