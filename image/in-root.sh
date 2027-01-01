@@ -80,7 +80,7 @@ resolve() {
 		repo=$(awk -v n="$name" -v v="$ver" '$2==n && $3==v {print $1; exit}' /tmp/sl)
 		if [[ -n $repo ]]; then echo "$repo/$name" >> /tmp/want.3; continue; fi
 		# not to be had at the release's version: packages.txt's pin, if it has one, else the bare name
-		pin=$(names /img/packages.txt | grep -m1 -E "^[a-z]+/${name}\$" || true)
+		pin=$(grep -m1 -E "^[a-z]+/${name}\$" < <(names /img/packages.txt) || true)
 		echo "${pin:-$name}" >> /tmp/want.3
 		got=
 		for arch in aarch64 any; do   # pruned from the database but perhaps still served beside it
@@ -190,7 +190,7 @@ install_all() {
 	F
 	# kernels up to package 7.3.11.r13-5 have no ip6t_rt: with these three lines ufw refuses all its rules, the first start fails at
 	# "services and firewall" and begins again at every start. Linux drops such packets (routing header 0) by itself.
-	if ! find /usr/lib/modules -name 'ip6t_rt.ko*' | grep -q .; then
+	if [[ -z $(find /usr/lib/modules -name 'ip6t_rt.ko*') ]]; then
 		sed -i '/ -m rt --rt-type 0 -j DROP$/d' /etc/ufw/before6.rules
 		! grep -q -- '-m rt ' /etc/ufw/before6.rules || die "ufw's before6.rules still needs ip6t_rt"
 	fi

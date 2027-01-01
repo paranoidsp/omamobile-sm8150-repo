@@ -68,7 +68,7 @@ nspawn() {   # ROOT [nspawn options] -- command
 	local root=$1; shift
 	local opts=(); while [[ $1 != -- ]]; do opts+=("$1"); shift; done; shift
 	# a copy: bash reads a script while it runs, and an edit in the middle of a build broke one
-	local scripts; scripts=$(mktemp -d "$WORK/scripts-XXXXXX"); cp -r "$here/." "$scripts/"
+	local scripts; scripts=$(mktemp -d "$WORK/scripts-XXXXXX"); cp -R "$here/." "$scripts/"
 	sudo systemd-nspawn -q -D "$root" --register=no --keep-unit --as-pid2 --pipe \
 		--bind-ro="$scripts:/img" \
 		--setenv=ALARM_MIRROR="$ALARM_MIRROR" --setenv=SHELL_MIN="$SHELL_MIN" --setenv=RELEASE_URL="$RELEASE_URL" \
