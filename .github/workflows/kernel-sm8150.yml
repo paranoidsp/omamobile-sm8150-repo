@@ -2,19 +2,22 @@
 # Build the OnePlus 7 / 7T (SM8150) kernel from a TAG of
 # github.com/paranoidsp/linux-sm8150-oneplus (omamobile-<x.y.z>-<N>) on GitHub's free arm64 runner
 # (free for public repositories). Unsigned: Image.gz, both DTBs, the module tree and SHA256SUMS go to the
-# prerelease "ci-kernel-<tag>" of THIS repository. No boot image is built (it needs the phone's ramdisk,
-# which stays on the build machine: tools/kernel-bootimg.sh) and nothing here holds or uses a signing key.
+# prerelease "ci-kernel-<tag>" of THIS repository. No boot image is built (that is
+# packages/linux-omamobile-sm8150/stage --from-source) and nothing here holds or uses a signing key.
 # Triggers: manual (tag input) and release tags pushed to THIS repo (omamobile-* or v*), as a reproducibility check of
 # the release; the build machine remains the builder (GitHub Actions minutes are limited). A pushed
 # omamobile-<x.y.z>-<N> tag names the kernel tag to build; a v* tag builds the newest kernel tag with no release yet.
-# The config is ci/sm8150/kernel/config-omamobile-sm8150.aarch64 (pmaports r10 config); update it with the kernel.
+# It follows how the kernel package is built: the config is the tag's own arch/arm64/configs/omamobile_sm8150_defconfig,
+# no .git in the tree (no -gSHA suffix), target Image.gz. The name must be <x.y.z>-sm8150-omamobile-r<N>, as on the
+# phones. The compiler is the runner's clang, so the files are not byte for byte those in the package.
+# The prerelease is made from main and from release tags only; a run on another branch only keeps the artifact.
 name: kernel-sm8150
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "tag of paranoidsp/linux-sm8150-oneplus, e.g. omamobile-7.0.0-10"
+        description: "tag of paranoidsp/linux-sm8150-oneplus, e.g. omamobile-7.3.11-13"
         required: true
   push:
     tags:
@@ -67,36 +70,40 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq clang lld llvm flex bison bc libssl-dev libelf-dev dwarves device-tree-compiler kmod zstd >/dev/null
-      - name: "Build Image.gz, DTBs and modules (the pmaports recipe: LLVM=1, the pmaports config)"
+      - name: "Build Image.gz, DTBs and modules (LLVM=1, the tag's defconfig)"
         working-directory: linux
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
         run: |
           set -euo pipefail
-          tag=${{ needs.resolve.outputs.tag }}
-          rel=${tag#omamobile-7.0.0-}
-          cp ../ci/sm8150/kernel/config-omamobile-sm8150.aarch64 .config
-          sed -i 's/^CONFIG_LOCALVERSION_AUTO=y/# CONFIG_LOCALVERSION_AUTO is not set/' .config   # no -gSHA suffix (pmaports builds from a tarball, no git): modules land in 7.0.0-sm8150-omamobile-rN like on the phones
+          [[ $TAG =~ ^omamobile-([0-9]+\.[0-9]+\.[0-9]+)-([0-9]+)$ ]]
+          kver=${BASH_REMATCH[1]} n=${BASH_REMATCH[2]}
+          git rev-parse HEAD > ../commit
+          rm -rf .git   # as in the package's build (a source archive): no -gSHA suffix
           export KBUILD_BUILD_USER=ci KBUILD_BUILD_HOST=github-actions
-          make ARCH=arm64 LLVM=1 LOCALVERSION="-omamobile-r$rel" KBUILD_BUILD_VERSION="$((rel + 1))-postmarketos-qcom-sm8150-omamobile" olddefconfig
-          make ARCH=arm64 LLVM=1 LOCALVERSION="-omamobile-r$rel" KBUILD_BUILD_VERSION="$((rel + 1))-postmarketos-qcom-sm8150-omamobile" -j"$(nproc)"
+          m=(make ARCH=arm64 LLVM=1 LOCALVERSION="-omamobile-r$n")
+          "${m[@]}" omamobile_sm8150_defconfig
+          "${m[@]}" -j"$(nproc)" Image.gz dtbs modules
+          krel=$("${m[@]}" -s kernelrelease)
+          [[ $krel == "$kver-sm8150-omamobile-r$n" ]] || { echo "unexpected kernelrelease $krel" >&2; exit 1; }
+          echo "KREL=$krel" >> "$GITHUB_ENV"
       - name: Collect
         working-directory: linux
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
         run: |
           set -euo pipefail
-          tag=${{ needs.resolve.outputs.tag }}
           out=$GITHUB_WORKSPACE/out; mkdir -p "$out/dtbs/qcom" "$out/mods"
-          krel=$(make -s ARCH=arm64 LLVM=1 LOCALVERSION="-omamobile-r${tag#omamobile-7.0.0-}" kernelrelease)
-          make ARCH=arm64 LLVM=1 INSTALL_MOD_PATH="$out/mods" INSTALL_MOD_STRIP=1 modules_install
-          # CONFIG_EFI_ZBOOT=y: the default build has no Image.gz; arch/arm64/boot/vmlinuz is the gzip image the apk ships as boot/vmlinuz
-          if [[ -f arch/arm64/boot/vmlinuz ]]; then cp arch/arm64/boot/vmlinuz "$out/Image.gz"; else cp arch/arm64/boot/Image.gz "$out/Image.gz"; fi
+          make ARCH=arm64 LLVM=1 LOCALVERSION="-omamobile-r${TAG##*-}" INSTALL_MOD_PATH="$out/mods" INSTALL_MOD_STRIP=1 modules_install
+          cp arch/arm64/boot/Image.gz "$out/Image.gz"
           gzip -t "$out/Image.gz"
-          case $krel in 7.0.0-sm8150-omamobile-r*) ;; *) echo "unexpected kernelrelease $krel" >&2; exit 1 ;; esac
           for d in guacamoleb hotdogb; do cp arch/arm64/boot/dts/qcom/sm8150-oneplus-$d.dtb "$out/dtbs/qcom/"; done
           cp .config "$out/config"
-          rm -f "$out/mods/lib/modules/$krel"/{build,source}
-          tar -C "$out/mods/lib/modules" -cf - "$krel" | zstd -19 -T0 -o "$out/modules.tar.zst"
+          rm -f "$out/mods/lib/modules/$KREL"/{build,source}
+          tar -C "$out/mods/lib/modules" -cf - "$KREL" | zstd -19 -T0 -o "$out/modules.tar.zst"
           rm -rf "$out/mods"
-          printf 'tag %s\ncommit %s\nkernelrelease %s\nrun %s/%s/actions/runs/%s\nunsigned: no boot image, no signature\n' \
-            "$tag" "$(git rev-parse HEAD 2>/dev/null || echo "$tag")" "$krel" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > "$out/BUILDINFO.txt"
+          printf 'tag %s\ncommit %s\nkernelrelease %s\ncompiler %s\nrun %s/%s/actions/runs/%s\nunsigned: no boot image, no signature\n' \
+            "$TAG" "$(cat ../commit)" "$KREL" "$(clang --version | head -n1)" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > "$out/BUILDINFO.txt"
           (cd "$out" && find . -type f ! -name SHA256SUMS | sed 's|^\./||' | LC_ALL=C sort | xargs sha256sum > SHA256SUMS)
           cat "$out/SHA256SUMS"
       - uses: actions/upload-artifact@v4
@@ -107,6 +114,7 @@ jobs:
 
   publish:
     needs: [resolve, build]
+    if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
