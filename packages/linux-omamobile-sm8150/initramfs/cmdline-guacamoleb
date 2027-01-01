@@ -1,0 +1,1 @@
+quiet splash plymouth.ignore-serial-consoles plymouth.prefer-fbcon panic=5 softlockup_panic=1 hung_task_panic=1 qcom_scm.download_mode=0 pmos_rootfsopts=defaults clk_ignore_unused pd_ignore_unused pmos_rootfsopts=noatime,compress=zstd:1 pmos.stowaway hardlockup_panic=1 qcom_wdt.early_arm=1 watchdog.open_timeout=120

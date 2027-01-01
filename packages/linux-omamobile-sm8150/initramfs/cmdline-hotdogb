@@ -1,0 +1,1 @@
+clk_ignore_unused pd_ignore_unused regulator_ignore_unused panic=5 softlockup_panic=1 hung_task_panic=1 qcom_scm.download_mode=0 pmos_rootfsopts=defaults qcom_wdt.early_arm=1 watchdog.open_timeout=120 drm_client_lib.active=none loglevel=3 pmos_rootfsopts=noatime,compress=zstd:1 pmos.stowaway hardlockup_panic=1

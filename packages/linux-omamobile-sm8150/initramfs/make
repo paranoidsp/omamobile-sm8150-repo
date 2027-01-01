@@ -14,7 +14,8 @@ channel edge, device oneplus-guacamoleb / oneplus-hotdogb with the device packag
 `pmbootstrap install` and the boot partition's /initramfs (written by postmarketos-mkinitfs 2.12.2-r1). pmbootstrap takes
 whatever the mirrors serve that day, so running it again gives another ramdisk; this script pins the versions instead.
 Not made here: the kernel modules (evdev, uinput, xfs of a 7.0 kernel) and their indices. The 7.3 kernel cannot load them.
-What is added to this base is ../unlock/.
+What is added to this base: the PIN screen (paranoidsp/omamobile-pin-screen at the commit in ../pin-screen). images makes the boot images
+from both.
 """
 import argparse
 import gzip

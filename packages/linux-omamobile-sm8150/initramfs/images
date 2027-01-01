@@ -1,0 +1,39 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# images BUILD_DIR OUT: this package's two start images from public parts alone: OUT/boot-guacamoleb.img (OnePlus 7), OUT/boot-hotdogb.img (7T).
+# BUILD_DIR: a finished kernel build (Image.gz, sm8150-oneplus-*.dtb). Each is that kernel, the base ramdisk (make, packages.tsv), the command
+# line in cmdline-*, and the PIN screen at the commit ../pin-screen names (added.tsv, parts.manifest there). No root, no phone.
+# Some of packages.tsv's versions are gone from the mirrors. Without them in CACHE the run stops; TODAY=yes takes the current versions instead
+# and prints what differs (make-*.log), so the ramdisk then isn't byte for byte the released one.
+# CACHE=DIR keeps make's packages. UNLOCK_PARTS=DIR holds the files the PIN screen's parts.manifest names (Alpine drops old versions: keep them).
+# PIN_SCREEN_REPO=DIR is a clone to take the commit from (else cloned from GitHub into OUT). Needs git, python3, clang, lld, ImageMagick, cpio,
+# zstd, mkbootimg and unpack_bootimg.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd); build=$(cd "${1:?BUILD_DIR}" && pwd); out=${2:?OUT}
+parts=${UNLOCK_PARTS:?the folder with the files the PIN screen\'s parts.manifest names}
+die() { printf 'images: %s\n' "$*" >&2; exit 1; }
+commit=$(grep -v '^#' "$here/../pin-screen"); [[ $commit =~ ^[0-9a-f]{40}$ ]] || die "../pin-screen: no full commit id"
+mkdir -p "$out"; out=$(cd "$out" && pwd)
+[ ! -e "$out/work" ] || die "$out/work is there already"
+mkdir -p "$out/work/tmp" "$out/work/pin-screen"
+repo=${PIN_SCREEN_REPO:-}
+[ -n "$repo" ] || { repo=$out/work/clone; git clone -q https://github.com/paranoidsp/omamobile-pin-screen "$repo"; }
+git -C "$repo" cat-file -e "$commit^{commit}" 2>/dev/null || die "$repo has no commit $commit"
+git -C "$repo" archive "$commit" | tar -x -C "$out/work/pin-screen"
+export TMPDIR=$out/work/tmp
+UNLOCK_PARTS=$parts "$out/work/pin-screen/parts" "$out/work/parts" > "$out/work/parts.log"
+for cn in guacamoleb hotdogb; do
+	log=$out/work/make-$cn.log today=(); [ "${TODAY:-no}" != yes ] || today=(--today)
+	rc=0; "$here/make" "$cn" "$out/work/$cn" --cache "${CACHE:-$out/work/apk}" ${today[@]+"${today[@]}"} > "$log" || rc=$?
+	# with TODAY=yes files may differ, and data under usr/share may be gone; a missing program or library stops the run
+	[ $rc = 0 ] || { [ "${TODAY:-no}" = yes ] && grep -q ' missing, ' "$log" && ! grep '^missing: ' "$log" | grep -qv '^missing: usr/share/'; } || { cat "$log" >&2; die "the base ramdisk for $cn isn't the one files.tsv names"; }
+	[ $rc = 0 ] || { grep '^missing: ' "$log" || :; tail -n 1 "$log"; }
+	cat "$build/Image.gz" "$build/sm8150-oneplus-$cn.dtb" > "$out/work/$cn/kernel"
+	# the OnePlus 7's header has a second-stage address, the 7T's has none; mkbootimg writes none without a second stage
+	second=0x00f00000; [ "$cn" = guacamoleb ] || second=0
+	mkbootimg --header_version 0 --kernel "$out/work/$cn/kernel" --ramdisk "$out/work/$cn/initramfs.cpio.zst" --pagesize 0x1000 --base 0 \
+		--kernel_offset 0x8000 --ramdisk_offset 0x01000000 --second_offset "$second" --tags_offset 0x100 --cmdline "$(cat "$here/cmdline-$cn")" -o "$out/work/$cn/base.img"
+	[ "$cn" != guacamoleb ] || printf '\x00\x00\xf0\x00' | dd of="$out/work/$cn/base.img" bs=1 seek=28 conv=notrunc status=none
+	PARTS=$out/work/parts "$out/work/pin-screen/image" "$out/work/$cn/base.img" "$out/boot-$cn.img"
+	"$out/work/pin-screen/check" "$out/boot-$cn.img"
+done

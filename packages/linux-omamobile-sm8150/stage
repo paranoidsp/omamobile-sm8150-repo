@@ -8,8 +8,18 @@
 # tools/kernel-bootimg.sh. Checks each boot image carries that kernel and its own
 # phone's DTB (both phones share the kernel: swapped images differ only there), and
 # takes the file system ids of the maintainers' phones off its command line.
+#
+# ./stage --from-source BUILD_DIR TAG COMMIT [PREBUILT]: the same, with the two boot images made here from public parts
+# (initramfs/images; set UNLOCK_PARTS, see there).
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+if [[ ${1-} == --from-source ]]; then
+  build=$(cd "${2:?BUILD_DIR}" && pwd)
+  i=$(mktemp -d -p "${TMPDIR:-/var/tmp}" kpkg-images.XXXX); trap 'rm -rf "$i"' EXIT
+  initramfs/images "$build" "$i"
+  ./stage "$build" "$i/boot-guacamoleb.img" "$i/boot-hotdogb.img" "${3:?tag}" "${4:?commit}" "${5:-prebuilt}"
+  exit
+fi
 apk=${1:?Usage: ./stage APK OP7_BOOT_IMG OP7T_BOOT_IMG TAG COMMIT [PREBUILT]}
 op7=${2:?op7 boot image}; op7t=${3:?op7t boot image}; tag=${4:?tag}; commit=${5:?commit}
 pre=${6:-prebuilt}
@@ -36,7 +46,7 @@ cp "$pre/x/boot/vmlinuz" "$pre/Image.gz"
 for cn in guacamoleb hotdogb; do cp "$pre/x/boot/dtbs/qcom/sm8150-oneplus-$cn.dtb" "$pre/dtbs/qcom/"; done
 tar -C "$pre/x/usr/lib/modules" -cf "$pre/modules.tar" "$rel"
 # each boot image must carry exactly this Image.gz and that phone's DTB
-t=$(mktemp -d -p "${HOME}/mobile-os-artifacts/scratch" kpkg-stage.XXXX); trap 'rm -rf "$t" "$pre/x"' EXIT
+t=$(mktemp -d -p "${TMPDIR:-/var/tmp}" kpkg-stage.XXXX); trap 'rm -rf "$t" "$pre/x"' EXIT
 n=$(stat -c %s "$pre/Image.gz")
 for pair in guacamoleb:"$op7" hotdogb:"$op7t"; do
   cn=${pair%%:*}; img=${pair#*:}
