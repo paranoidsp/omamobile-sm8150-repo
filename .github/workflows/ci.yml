@@ -46,7 +46,8 @@ jobs:
         run: |
           shellcheck -S warning -s bash packages/omamobile-sm8150-keyring/omamobile-sm8150-repo-enable \
             packages/omamobile-sm8150-snapshot/pacman-snapshot ci/repo-health ci/check-versions ci/sm8150/build-pkgs \
-            ci/sm8150/publish-release ci/sm8150/select-packages ci/sm8150/test ci/repo-health-test
+            ci/sm8150/publish-release ci/sm8150/select-packages ci/sm8150/test ci/repo-health-test \
+            image/build image/in-root.sh
       - name: The repository order (keyring test)
         run: bash packages/omamobile-sm8150-keyring/test/all
       - name: repo-health waits out an upload, and still fails a broken channel

@@ -63,6 +63,9 @@ Other projects with our patches (upstream's version plus our build number):
   branch `omamobile-1.43.1`.
 - `modemmanager`, `mesa` (adds the Adreno drivers), `aquamarine` (Arch's recipe, rebuilt for libdisplay-info 0.4).
 
+`image/` builds the system image for the OnePlus 7 from a release's packages (`.github/workflows/image.yml`, by hand);
+see its README.
+
 CI (`.github/workflows/sm8150-packages.yml`) builds these and the fork's packages for aarch64, unsigned. Signing and
 publishing happen off CI, with the maintainers' own tools.
 

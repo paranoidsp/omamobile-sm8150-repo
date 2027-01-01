@@ -1,0 +1,753 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""fresh-check: does a system hold anything of the people who built it, or is it open from outside?
+
+  fresh-check ROOT             an unpacked or mounted system, or / on a phone (needs root there to read everything)
+  fresh-check --release FILE   a release's list (release.toml): packages and sources of ours, and our private names
+                               in it or in the notes beside it (FILE.md)
+      --packages DIR           also search inside the list's package files, found in DIR
+  fresh-check --package FILE...  search inside these package files (also beside --release: the marker package, which
+                               its own list can't name)
+
+One line per finding: "kind: where: what". Kinds: package, name, key, profile, password, listens, agent, sender.
+"unread: ..." lines are what could not be read. The private words come from a list that is not published (--words FILE; rows
+"kind<tab>regular expression<tab>what it is") and are masked as *** wherever a line would repeat one. Without a list
+everything else is checked, and the last line says that names were not looked for. Nothing is written.
+
+ROOT is judged as an image (every password and host key in it is on every phone) unless it is / or has been set up
+(a real machine-id); --image and --running say it outright. A running / is also asked what listens and runs now.
+gzip, zstd, xz and lz4 are opened, and a boot image's kernel and ramdisk (cpio): Image.gz, modules, initramfs.
+Contents of other archives (tar, zip) and pictures are not searched (their names are).
+
+Exit: 0 nothing found, 1 something found, 2 nothing found but something could not be read (that is no pass).
+"""
+import argparse
+import ctypes
+import ctypes.util
+import functools
+import io
+import lzma
+import os
+import re
+import stat
+import struct
+import subprocess
+import sys
+import tarfile
+import tomllib
+import zlib
+
+KINDS = ("name", "initials", "push", "fresh", "fresh-package")
+# name and initials are common enough in other people's work (authors, abbreviations) to be searched only where we or the
+# owner write: these folders, and the files of the packages built for these phones.
+SCOPED_DIRS = ("etc", "home", "root", "opt", "srv", "var/log", "var/cache")
+OUR_BUILDS = re.compile(r"omamobile|mobile-os|omatel|omaphone|omacam|squeekboard")
+PACKED = re.compile(r"\.(bz2|zip|apk|png|jpe?g|webp|gif|mp3|mp4|m4a|opus|ogg|webm|woff2|tgz)$|\.tar(\.\w+)?$", re.I)
+CHUNK, OVERLAP = 4 << 20, 256
+GZIP, XZ, ZSTD, LZ4 = b"\x1f\x8b\x08", b"\xfd7zXZ\0", b"\x28\xb5\x2f\xfd", (b"\x02\x21\x4c\x18", b"\x04\x22\x4d\x18")
+COMPRESSED = (GZIP, XZ, ZSTD, *LZ4)
+BOOT, CPIO = b"ANDROID!", (b"070701", b"070702")
+TOO_BIG = 1 << 30      # one compressed file is not unpacked beyond this
+# public defaults of the distributions and tools involved, not anybody's secret
+DEFAULT_PASSWORDS = ("", "root", "alarm", "toor", "arch", "password", "1234", "12345", "123456", "147147",
+                     "omamobile", "postmarketos", "user", "phone")
+DAEMONS = {"sshd": "SSH", "dropbear": "SSH", "telnet": "telnet", "telnetd": "telnet", "avahi-daemon": "mDNS",
+           "tailscaled": "a private network's remote access", "vsftpd": "FTP", "proftpd": "FTP", "smb": "file sharing",
+           "smbd": "file sharing", "nmb": "file sharing", "nfs-server": "file sharing", "rpcbind": "RPC",
+           "wayvnc": "screen sharing", "x11vnc": "screen sharing", "vncserver": "screen sharing", "xrdp": "screen sharing",
+           "sunshine": "screen sharing", "rustdesk": "screen sharing", "syncthing": "file sync", "httpd": "a web server",
+           "nginx": "a web server", "caddy": "a web server", "lighttpd": "a web server", "mosquitto": "MQTT",
+           "adbd": "Android debugging", "dnsmasq": "DNS and DHCP", "cups-browsed": "printer discovery"}
+AGENT_PROGRAMS = {"claude", "codex", "t3", "hermes", "gemini", "opencode",
+                  "omamobile-agent", "omamobile-voice-agent", "omamobile-health"}
+AGENT_UNITS = re.compile(r"^(omamobile-health(-updates)?|omamobile-(voice-)?agent|t3code"
+                         r"|claude(-code|-agent|-remote)?|codex|hermes)(@[^.]*)?\.(service|timer|path|socket)$")
+LOGINS = (".claude/.credentials.json", ".codex/auth.json", ".gemini/oauth_creds.json", ".config/gh/hosts.yml",
+          ".git-credentials", ".netrc")
+
+
+class Check:
+    def __init__(self, root, words, running):
+        self.root = os.path.abspath(root)
+        self.words = words
+        self.running = running
+        self.found, self.unread = [], []
+
+    # ---- output
+    def mask(self, text):
+        for kind, rx, _ in self.words:
+            if kind != "fresh-package":
+                text = rx.sub("***", text)
+        return "".join(c if c.isprintable() else "?" for c in text)
+
+    def add(self, kind, where, what):
+        line = self.mask(f"{kind}: {where}: {what}")
+        if line not in self.found:
+            self.found.append(line)
+
+    def cannot(self, where, why):
+        line = self.mask(f"unread: {where}: {why}")
+        if line not in self.unread:
+            self.unread.append(line)
+
+    # ---- reading, never outside ROOT and never writing
+    def real(self, rel):
+        """The path of rel on this machine, symlinks followed as the system in ROOT would."""
+        todo, done, hops = [p for p in rel.split("/") if p], [], 0
+        while todo:
+            part = todo.pop(0)
+            if part == ".":
+                continue
+            if part == "..":
+                done = done[:-1]
+                continue
+            path = os.path.join(self.root, *done, part)
+            if os.path.islink(path) and hops < 40:
+                hops += 1
+                target = os.readlink(path)
+                if target.startswith("/"):
+                    done = []
+                todo = [p for p in target.split("/") if p] + todo
+                continue
+            done.append(part)
+        return os.path.join(self.root, *done)
+
+    def listdir(self, rel):
+        try:
+            return sorted(os.listdir(self.real(rel)))
+        except (FileNotFoundError, NotADirectoryError):
+            return []
+        except OSError as e:
+            self.cannot(rel, e.strerror)
+            return []
+
+    def read(self, rel, limit=1 << 20):
+        """Text of rel, or None when it is not there (or unreadable: then said)."""
+        path = self.real(rel)
+        try:
+            if not stat.S_ISREG(os.stat(path).st_mode):
+                return None
+            with open(path, "rb") as f:
+                return f.read(limit).decode("utf-8", "replace")
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+        except OSError as e:
+            self.cannot(rel, e.strerror)
+            return None
+
+    def users(self):
+        return self.listdir("home")
+
+    # ---- packages
+    def packages(self):
+        """Report packages of ours; return the files that belong to packages built for these phones."""
+        ours, db = set(), "var/lib/pacman/local"
+        entries = [e for e in self.listdir(db) if e != "ALPM_DB_VERSION"]
+        if not entries:
+            self.cannot(db, "no package database, installed packages not checked")
+        for entry in entries:
+            desc = self.read(f"{db}/{entry}/desc") or ""
+            m = re.search(r"^%NAME%\n(.+)$", desc, re.M)
+            if not m:
+                self.cannot(f"{db}/{entry}", "no package name")
+                continue
+            name = m.group(1)
+            if any(k == "fresh-package" and rx.search(name) for k, rx, _ in self.words):
+                self.add("package", name, "a package made for us is installed")
+            if OUR_BUILDS.search(name):
+                files = self.read(f"{db}/{entry}/files", 8 << 20) or ""
+                ours.update(files.split("%BACKUP%")[0].split("\n")[1:])
+        return ours
+
+    # ---- names, mail addresses and the like, in file names and contents
+    def search(self, ours):
+        every = [(rx, what) for k, rx, what in self.words if k in ("push", "fresh")]
+        scoped = [(rx, what) for k, rx, what in self.words if k == "name"]
+        initials = [(rx, what) for k, rx, what in self.words if k == "initials"]
+        skip = {"proc", "sys", "dev", "run", ".snapshots"} | ({"tmp", "mnt", "media"} if self.running else set())
+        remote = self.remote_mounts()
+        hits = []   # (path, what)
+
+        def error(e):
+            self.cannot(os.path.relpath(e.filename, self.root), e.strerror)
+
+        for top, dirs, files in os.walk(self.root, onerror=error):
+            rel_top = os.path.relpath(top, self.root)
+            rel_top = "" if rel_top == "." else rel_top + "/"
+            if not rel_top:
+                dirs[:] = [d for d in dirs if d not in skip]
+            for d in list(dirs):
+                if os.path.join(top, d) in remote:
+                    dirs.remove(d)
+                    self.cannot(rel_top + d, "a mounted remote file system, not searched")
+            if rel_top == "var/lib/pacman/":
+                dirs[:] = [d for d in dirs if d != "sync"]
+            for name in dirs + files:
+                for rx, what in every + scoped:
+                    if rx.search(name):
+                        hits.append((rel_top + name, f"its name holds {what}"))
+            for name in files:
+                rel = rel_top + name
+                if PACKED.search(name) or (rel.startswith("var/lib/pacman/local/") and name in ("files", "mtree")):
+                    continue
+                wide = rel.startswith(tuple(d + "/" for d in SCOPED_DIRS)) or rel in ours
+                hits.extend((rel, what) for what in self.contents(rel, every + (scoped if wide else []),
+                                                                  initials if wide else []))
+        self.report_names(hits)
+
+    def contents(self, rel, words, initials):
+        path = os.path.join(self.root, rel)
+        try:
+            st = os.lstat(path)
+            if stat.S_ISLNK(st.st_mode):
+                target = os.readlink(path)
+                return [f"the link holds {what}" for rx, what in words if rx.search(target)]
+            if not stat.S_ISREG(st.st_mode):
+                return []
+            with open(path, "rb") as f:
+                head = f.read(8)
+                f.seek(0)
+                if head.startswith(COMPRESSED + (BOOT,)):
+                    if st.st_size > TOO_BIG:
+                        self.cannot(rel, "too large to look into")
+                        return []
+                    return self.inside(rel, f.read(), words, initials)
+                return find(iter(lambda: f.read(CHUNK), b""), words, initials)
+        except OSError as e:
+            self.cannot(rel, e.strerror)
+        return []
+
+    def inside(self, rel, data, words, initials, where="", depth=0):
+        """What `data` holds, opened as far as it goes: compressed streams, a boot image's parts, a cpio's files."""
+        def grep(part, at):
+            chunks = (part[i:i + CHUNK] for i in range(0, len(part), CHUNK))
+            return [f"in {at}: {x}" if at else x for x in find(chunks, words, initials)]
+
+        def deeper(part, at):
+            return self.inside(rel, part, words, initials, at, depth + 1)
+
+        def name(*parts):
+            return ", ".join(p for p in parts if p)
+
+        if depth > 6:
+            self.cannot(rel, "compressed too many times over")
+            return []
+        found = []
+        if data.startswith(BOOT) and len(data) > 44:
+            found += grep(data, where)     # the header with the command line, and whatever is stored as it is
+            ksize, rsize2, rsize3 = struct.unpack_from("<I", data, 8) + struct.unpack_from("<I", data, 16) + struct.unpack_from("<I", data, 12)
+            page, version = struct.unpack_from("<II", data, 36)
+            rsize = rsize2
+            if 3 <= version <= 8:
+                page, rsize = 4096, rsize3
+            if not 512 <= page <= 65536:
+                self.cannot(rel, "a boot image whose header could not be read")
+                return found
+            ramdisk = page + (ksize + page - 1) // page * page
+            if ramdisk + rsize > len(data):
+                self.cannot(rel, "a boot image that is cut off")
+            found += deeper(data[page:page + ksize], name(where, "its kernel"))
+            found += deeper(data[ramdisk:ramdisk + rsize], name(where, "its ramdisk"))
+        elif data.startswith(COMPRESSED):
+            rest = data
+            while rest.startswith(COMPRESSED):     # several streams one after the other, as ramdisks have them
+                try:
+                    out, rest = unpack(rest)
+                except (OSError, EOFError, zlib.error, lzma.LZMAError, ValueError, subprocess.SubprocessError) as e:
+                    self.cannot(name(rel, where), f"compressed and could not be opened ({str(e)[:60]})")
+                    return found + grep(rest, where)
+                found += deeper(out, where)
+                rest = rest.lstrip(b"\0")
+            if rest:                               # a device tree behind the kernel
+                found += deeper(rest, where)
+        elif data.startswith(CPIO):
+            at = 0
+            while data.startswith(CPIO, at):
+                try:
+                    size, namesize = int(data[at + 54:at + 62], 16), int(data[at + 94:at + 102], 16)
+                except ValueError:
+                    break
+                member = data[at + 110:at + 110 + namesize - 1].decode("utf-8", "replace")
+                start = at + (110 + namesize + 3 & ~3)
+                if start + size > len(data):
+                    self.cannot(name(rel, where), "a cpio archive that is cut off")
+                    break
+                at = start + (size + 3 & ~3)
+                if member != "TRAILER!!!":
+                    found += [f"in {name(where, member)}: its name holds {what}" for rx, what in words if rx.search(member)]
+                    found += deeper(data[start:start + size], name(where, member))
+                else:
+                    while at < len(data) and data[at] == 0:
+                        at += 1
+            if at < len(data):                     # another archive, compressed, or something unknown
+                found += deeper(data[at:], where)
+        else:
+            found += grep(data, where)
+        return found
+
+    def report_names(self, hits):
+        """One line per file; a user's folder with many files becomes one line."""
+        folders = {}
+        for path, what in hits:
+            parts = path.split("/")
+            folder = "/".join(parts[:3]) if parts[0] in ("home", "var") and len(parts) > 3 else ""
+            folders.setdefault(folder, {}).setdefault(path, []).append(what)
+        for folder, paths in folders.items():
+            if folder and len(paths) > 5:
+                self.add("name", folder + "/", f"{len(paths)} files in it hold private words")
+                continue
+            for path, whats in paths.items():
+                self.add("name", path, "; ".join(dict.fromkeys(whats)))
+
+    def remote_mounts(self):
+        if not self.running:
+            return set()
+        out = set()
+        for row in (self.read("proc/mounts") or "").splitlines():
+            f = row.split()
+            if len(f) > 2 and f[2].split(".")[0] in ("fuse", "nfs", "nfs4", "cifs", "sshfs"):
+                out.add(os.path.join(self.root, f[1].lstrip("/").replace("\\040", " ")))
+        return out
+
+    # ---- keys and profiles
+    def keys(self):
+        homes = [f"home/{u}" for u in self.users()] + ["root", "etc/skel"]
+        for home in homes:
+            names = self.listdir(f"{home}/.ssh")
+            for name in names:
+                rel = f"{home}/.ssh/{name}"
+                text = self.read(rel)
+                if text is None:
+                    continue
+                if name.startswith("authorized_keys") and any(x.strip() and not x.startswith("#") for x in text.split("\n")):
+                    self.add("key", rel, "an SSH key may log in")
+                elif re.search(r"-----BEGIN [A-Z ]*PRIVATE KEY-----", text):
+                    self.add("key", rel, "a private key")
+            for login in LOGINS:
+                if self.read(f"{home}/{login}", 16) is not None:
+                    self.add("key", f"{home}/{login}", "a signed-in account")
+            if self.listdir(f"{home}/.local/share/omamobile-user/repo"):
+                self.add("profile", f"{home}/.local/share/omamobile-user/repo", "a private settings repository")
+        if not self.running:
+            for name in self.listdir("etc/ssh"):
+                if re.fullmatch(r"ssh_host_\w+_key", name):
+                    self.add("key", f"etc/ssh/{name}", "a host key that every phone would share")
+        for rel, kind, what in (("var/lib/tailscale/tailscaled.state", "key", "joined to a private network"),
+                                ("var/lib/omamobile/profile/current.json", "profile", "a settings profile is applied"),
+                                ("etc/omamobile/dev-unlock", "key", "unlocking without the password is switched on")):
+            if self.read(rel, 16):
+                self.add(kind, rel, what)
+        saved = self.listdir("etc/NetworkManager/system-connections")
+        if saved:    # their names are the networks' names: counted, never printed
+            self.add("profile", "etc/NetworkManager/system-connections", f"{len(saved)} saved network(s)")
+        for folder, prefix in (("etc/sudoers.d", "omamobile-profile-"), ("etc/ssh/sshd_config.d", "50-omamobile-profile")):
+            for name in self.listdir(folder):
+                if name.startswith(prefix):
+                    self.add("profile", f"{folder}/{name}", "written by a settings profile")
+
+    # ---- passwords
+    def passwords(self):
+        uids = {}
+        for row in (self.read("etc/passwd") or "").splitlines():
+            f = row.split(":")
+            if len(f) > 2 and f[2].isdigit():
+                uids[f[0]] = int(f[2])
+                if f[1] == "":
+                    self.add("password", f"etc/passwd, account {f[0]}", "empty password")
+        shadow = self.read("etc/shadow", 8 << 20)
+        if shadow is None:
+            if not os.path.exists(self.real("etc/shadow")):
+                self.cannot("etc/shadow", "not there, passwords not checked")
+        for row in (shadow or "").splitlines():
+            f = row.split(":")
+            if len(f) < 2 or f[1].startswith(("!", "*")):
+                continue
+            user, secret = f[0], f[1]
+            where = f"etc/shadow, account {user}"
+            default = secret and self.is_default(secret, user)
+            if secret == "":
+                self.add("password", where, "empty password")
+            elif default:
+                self.add("password", where, "a well-known default password")
+            elif not self.running:
+                self.add("password", where, "a password that every phone built from this would share")
+            elif uids.get(user, 0) < 1000:
+                self.add("password", where, "a system account with a password")
+        conf = self.read("etc/omamobile/firstboot.conf")
+        if conf:
+            if re.search(r"^PASSWORD_HASH=.", conf, re.M):
+                self.add("password", "etc/omamobile/firstboot.conf", "a password set in advance for first start")
+            if re.search(r"^SSH_KEY=.", conf, re.M):
+                self.add("key", "etc/omamobile/firstboot.conf", "an SSH key set in advance for first start")
+
+    def is_default(self, secret, user):
+        try:
+            lib = ctypes.CDLL(ctypes.util.find_library("crypt") or "libcrypt.so.2")
+            lib.crypt.restype = ctypes.c_char_p
+            lib.crypt.argtypes = (ctypes.c_char_p, ctypes.c_char_p)
+            for word in DEFAULT_PASSWORDS + (user,):
+                out = lib.crypt(word.encode(), secret.encode())
+                if out is None or out.startswith(b"*"):
+                    raise OSError("this computer cannot check that kind of password hash")
+                if out.decode() == secret:
+                    return True
+        except (OSError, AttributeError) as e:
+            self.cannot(f"etc/shadow, account {user}", f"not tried against default passwords ({e})")
+        return False
+
+    # ---- what starts by itself
+    def unit_dirs(self, scope):
+        homes = [f"home/{u}/.config/systemd/user" for u in self.users()] if scope == "user" else []
+        return homes + [f"etc/systemd/{scope}", f"usr/local/lib/systemd/{scope}", f"usr/lib/systemd/{scope}"]
+
+    def enabled(self):
+        """{(scope, unit): unit file text with its drop-ins} for every unit something pulls in."""
+        out = {}
+        for scope in ("system", "user"):
+            dirs = self.unit_dirs(scope)
+            names = set()
+            for d in dirs:
+                for entry in self.listdir(d):
+                    if entry.endswith((".wants", ".requires")):
+                        names.update(self.listdir(f"{d}/{entry}"))
+            for name in sorted(names):
+                if any(self.real(f"{d}/{name}") == os.path.join(self.root, "dev/null") for d in dirs):
+                    continue    # masked
+                template = re.sub(r"@[^.]*\.", "@.", name)
+                text = None
+                for candidate in [f"{d}/{n}" for n in dict.fromkeys((name, template)) for d in dirs]:
+                    if os.path.lexists(os.path.join(self.root, candidate)):
+                        text = self.read(candidate)
+                        break
+                if not text:
+                    continue    # not there or empty: systemd starts nothing
+                for d in reversed(dirs):
+                    for drop in self.listdir(f"{d}/{name}.d"):
+                        if drop.endswith(".conf"):
+                            text += "\n" + (self.read(f"{d}/{name}.d/{drop}") or "")
+                out[(scope, name)] = text
+        return out
+
+    def listens(self, units):
+        daemons = set()
+        for (scope, name), text in units.items():
+            base, _, suffix = name.rpartition(".")
+            base = base.split("@")[0]
+            where = f"{name} ({scope})"
+            if suffix == "socket":
+                ports = []
+                for key, value in re.findall(r"^(Listen(?:Stream|Datagram|SequentialPacket))=(.*)$", text, re.M):
+                    value = value.strip()
+                    if not value:
+                        ports = []
+                    elif not value.startswith(("/", "@", "%", "vsock:", "127.", "[::1]", "localhost:")):
+                        ports.append(value)
+                if ports:
+                    daemons.add(base)
+                    self.add("listens", where, "switched on, open to the outside at " + ", ".join(ports))
+            elif suffix != "service":
+                continue
+            if base in DAEMONS:
+                if base == "sshd" and self.ssh_only_local():
+                    continue
+                daemons.add(base)
+                self.add("listens", where, f"switched on: {DAEMONS[base]}")
+        firstboot = self.read("usr/bin/omamobile-firstboot") or ""
+        if not self.running and ("system", "omamobile-firstboot.service") in units and \
+                re.search(r"^\s*systemctl enable [^\n]*sshd", firstboot, re.M):
+            self.add("listens", "usr/bin/omamobile-firstboot", "first start switches SSH on")
+        return daemons
+
+    def ssh_only_local(self):
+        texts = [self.read("etc/ssh/sshd_config") or ""]
+        texts += [self.read(f"etc/ssh/sshd_config.d/{n}") or "" for n in self.listdir("etc/ssh/sshd_config.d")]
+        addresses = [a for t in texts for a in re.findall(r"^\s*ListenAddress\s+(\S+)", t, re.M | re.I)]
+        return bool(addresses) and all(a.startswith(("127.", "::1", "[::1]", "localhost")) for a in addresses)
+
+    def agents(self, units):
+        for (scope, name), text in units.items():
+            programs = {os.path.basename(x.lstrip("-@+!:").strip('"'))
+                        for x in re.findall(r"^ExecStart=\s*(\S+)", text, re.M)}
+            ours = any(k == "fresh-package" and rx.search(name) for k, rx, _ in self.words)
+            if AGENT_UNITS.match(name) or programs & AGENT_PROGRAMS:
+                self.add("agent", f"{name} ({scope})", "an agent starts by itself")
+            elif ours:
+                self.add("agent", f"{name} ({scope})", "a background program of ours starts by itself")
+        autostart = ["etc/xdg/autostart"] + [f"home/{u}/.config/autostart" for u in self.users()]
+        for folder in autostart:
+            for name in self.listdir(folder):
+                m = re.search(r"^Exec=\s*(\S+)", self.read(f"{folder}/{name}") or "", re.M)
+                if m and os.path.basename(m.group(1).strip('"')) in AGENT_PROGRAMS:
+                    self.add("agent", f"{folder}/{name}", "an agent starts with the session")
+
+    def senders(self, units):
+        def conf(rel):
+            return dict(re.findall(r"^\s*([A-Z_]+)\s*=\s*(\S*)", self.read(rel) or "", re.M))
+        history = {**conf("etc/omamobile/history-export.conf"), **conf("etc/omamobile/history-export.settings.conf")}
+        if history.get("SEND") == "on":
+            self.add("sender", "etc/omamobile/history-export.conf", "another computer is let fetch the battery history")
+        if conf("etc/omamobile/backup.conf").get("SEND") == "on":
+            self.add("sender", "etc/omamobile/backup.conf", "another computer is let fetch backups")
+        if ("system", "systemd-journal-upload.service") in units:
+            self.add("sender", "systemd-journal-upload.service", "logs are sent away")
+
+    # ---- what a running system does now
+    def live(self, daemons):
+        owners = {}
+        for pid in self.listdir("proc"):
+            if not pid.isdigit():
+                continue
+            try:
+                with open(os.path.join(self.root, "proc", pid, "cmdline"), "rb") as f:
+                    argv = f.read().decode("utf-8", "replace").split("\0")
+            except OSError:
+                continue
+            program = os.path.basename(argv[0].split(" ")[0]).rstrip(":")    # "sshd: ... [listener]"
+            if len(argv) > 1 and re.fullmatch(r"(python3?|node|bash|sh)", program):
+                program = os.path.basename(argv[1])
+            if program in AGENT_PROGRAMS:
+                self.add("agent", program, "an agent is running now")
+            fds = os.path.join(self.root, "proc", pid, "fd")
+            try:
+                for fd in os.listdir(fds):
+                    link = os.readlink(os.path.join(fds, fd))
+                    if link.startswith("socket:["):
+                        owners[link[8:-1]] = program
+            except FileNotFoundError:
+                continue
+            except OSError as e:
+                self.cannot("proc/*/fd", f"{e.strerror}: listening programs are not named")
+        open_ports = {}
+        for proto in ("tcp", "tcp6", "udp", "udp6"):
+            table = self.read(f"proc/net/{proto}", 8 << 20)
+            if table is None:
+                self.cannot(f"proc/net/{proto}", "not there")
+                continue
+            for row in table.splitlines()[1:]:
+                f = row.split()
+                address, port = f[1].rsplit(":", 1)
+                port = int(port, 16)
+                if f[3] != ("0A" if proto.startswith("tcp") else "07") or loopback(address):
+                    continue
+                # DHCP clients, and the resolver's address on Docker's bridge: neither is a service to the outside
+                if proto.startswith("udp") and port in (68, 546) or address == "010011AC" and port == 53:
+                    continue
+                program = owners.get(f[9], "an unknown program")
+                open_ports.setdefault(program, set()).add(f"{proto[:3]} {port}")
+        for program, ports in sorted(open_ports.items()):
+            if program not in daemons:
+                self.add("listens", program, "listening now on " + ", ".join(sorted(ports)))
+
+    def run(self):
+        ours = self.packages()
+        self.keys()
+        self.passwords()
+        units = self.enabled()
+        daemons = self.listens(units)
+        self.agents(units)
+        self.senders(units)
+        if self.running:
+            self.live(daemons)
+        self.search(ours)
+
+
+def find(chunks, words, initials):
+    """["line N holds X", ...] for a file given as pieces; in one that is no text, without lines and initials."""
+    found, line, tail, text = [], 1, "", True
+    first = True
+    for chunk in chunks:
+        if first:
+            text, first = b"\0" not in chunk[:4096], False
+        data = tail + chunk.decode("latin-1")
+        low = data.lower()
+        for rx, what in list(words) + (initials if text else []):
+            # a case-blind regex is slow on gigabytes: only run it where its letters are
+            part = literal(rx.pattern)
+            if part and part not in low:
+                continue
+            m = rx.search(data)
+            label = f"holds {what}"
+            if m and not any(label in x for x in found):
+                at = line + data.count("\n", 0, m.start())
+                found.append(f"line {at} {label}" if text else f"{label} (a program or data file)")
+        line += data.count("\n") - data[-OVERLAP:].count("\n")
+        tail = data[-OVERLAP:]
+    return found
+
+
+def unpack(data):
+    """(what the first compressed stream of `data` holds, the bytes behind it)"""
+    if data.startswith(LZ4):
+        return external("lz4", data), b""
+    if data.startswith(ZSTD):
+        try:
+            from compression import zstd       # Python 3.14
+        except ImportError:
+            return external("zstd", data), b""
+        d = zstd.ZstdDecompressor()
+    else:
+        d = zlib.decompressobj(31) if data.startswith(GZIP) else lzma.LZMADecompressor()
+    try:
+        out = d.decompress(data, TOO_BIG)
+    except Exception as e:     # compression.zstd has an error class of its own
+        raise ValueError(e) from e
+    if not d.eof:
+        raise ValueError("too large" if len(out) >= TOO_BIG else "cut off")
+    return out, d.unused_data
+
+
+def external(program, data):
+    return subprocess.run([program, "-dc"], input=data, capture_output=True, check=True, timeout=300).stdout
+
+
+@functools.cache
+def literal(pattern):
+    """Lower-case text that every match of pattern holds, or "" when that is not plain to see."""
+    if "|" in pattern:
+        return ""
+    bare = re.sub(r"\(\?[^)]*\)|\\[bB]", " ", pattern)
+    runs = re.findall(r"(?:[A-Za-z0-9_@/-]|\\[.+])+(?![?*{])", bare)
+    return max((r.replace("\\", "").lower() for r in runs), key=len, default="")
+
+
+def loopback(address):
+    """An address as /proc/net writes it (32-bit words, little-endian)."""
+    if len(address) == 8:
+        return address.endswith("7F")
+    return address == "0" * 24 + "01000000" or address.startswith("0" * 16 + "FFFF0000") and address.endswith("7F")
+
+
+def release(check, path):
+    try:
+        with open(path, "rb") as f:
+            packages = tomllib.load(f)["package"]
+        rows = [(p["name"], p.get("source", "")) for p in packages]
+        if not rows:
+            raise ValueError("no packages in it")
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        check.cannot(path, f"not a release's list ({e.__class__.__name__})")
+        return
+    for name, source in rows:
+        what = []
+        if any(k == "fresh-package" and rx.search(name) for k, rx, _ in check.words):
+            what.append("a package made for us")
+        if any(k in ("push", "fresh") and rx.search(source) for k, rx, _ in check.words):
+            what.append("built from a source of ours")
+        if what:
+            check.add("package", name, ", ".join(what))
+    # the list and its notes go out as they are: our computer, network and repository are not named in them
+    for text in (path, os.path.splitext(path)[0] + ".md"):
+        try:
+            with open(text, encoding="utf-8", errors="replace") as f:
+                lines = f.read().split("\n")
+        except FileNotFoundError:
+            continue
+        except OSError as e:
+            check.cannot(text, e.strerror)
+            continue
+        said = {}
+        for n, line in enumerate(lines, 1):
+            for k, rx, what in check.words:
+                if k in ("push", "fresh") and rx.search(line):
+                    said.setdefault(what, n)
+        for what, n in said.items():
+            check.add("name", f"{os.path.basename(text)}, line {n}", f"holds {what}")
+
+
+def packages(check, path, folder):
+    """The private names inside the package files of a release's list: what the list itself can't show."""
+    try:
+        with open(path, "rb") as f:
+            rows = [(p["name"], p["filename"]) for p in tomllib.load(f)["package"] if p.get("group") == "ours"]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        check.cannot(path, f"its package files are not known ({e.__class__.__name__})")
+        return
+    package_files(check, [(name, os.path.join(folder, filename)) for name, filename in rows])
+
+
+def package_files(check, rows):
+    """The private names inside package files: [(package name, path)]."""
+    every = [(rx, what) for k, rx, what in check.words if k in ("push", "fresh")]
+    scoped = [(rx, what) for k, rx, what in check.words if k == "name"]
+    initials = [(rx, what) for k, rx, what in check.words if k == "initials"]
+    for name, file in rows:
+        filename = os.path.basename(file)
+        wide = bool(OUR_BUILDS.search(name))
+        words, marks = every + (scoped if wide else []), initials if wide else []
+        try:
+            with open(file, "rb") as f:
+                data = f.read()
+            if data.startswith(ZSTD):      # tarfile opens it by itself only from Python 3.14 on
+                data = external("zstd", data)
+            with tarfile.open(fileobj=io.BytesIO(data)) as t:
+                for member in t:
+                    where = f"{name}, {member.name}"
+                    said = [f"its name holds {what}" for rx, what in every + scoped if rx.search(member.name)]
+                    if member.issym():
+                        said += [f"the link holds {what}" for rx, what in words if rx.search(member.linkname)]
+                    elif member.isreg() and member.name != ".MTREE" and not PACKED.search(member.name):
+                        if member.size > TOO_BIG:
+                            check.cannot(where, "too large to look into")
+                        else:
+                            said += check.inside(where, t.extractfile(member).read(), words, marks)
+                    if said:
+                        check.add("name", where, "; ".join(dict.fromkeys(said)))
+        except Exception as e:      # compression.zstd has an error class of its own; whatever it is, it was not read
+            check.cannot(filename, f"not read ({e.__class__.__name__})")
+
+
+def load_words(path):
+    with open(path, encoding="utf-8") as f:
+        rows = [r.rstrip("\n").split("\t") for r in f if not r.startswith("#")]
+    words = [(r[0], re.compile(r[1]), r[2]) for r in rows if r[0] in KINDS]
+    missing = {"name", "fresh", "fresh-package"} - {k for k, _, _ in words}
+    if missing:
+        raise ValueError("no rows of kind " + ", ".join(sorted(missing)))
+    return words
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("root", nargs="?", help="folder that holds the system, / for the running one")
+    ap.add_argument("--release", metavar="FILE", help="check a release's list instead")
+    ap.add_argument("--words", metavar="FILE", help="the private word list")
+    ap.add_argument("--packages", metavar="DIR", help="with --release: search inside its package files too")
+    ap.add_argument("--package", metavar="FILE", nargs="+", action="extend", default=[], help="search inside package files")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--image", action="store_true", help="what is in ROOT goes onto every phone")
+    mode.add_argument("--running", action="store_true", help="ROOT is a set-up phone")
+    args = ap.parse_args(argv)
+    if bool(args.root) == bool(args.release or args.package):
+        ap.error("give either ROOT, or --release FILE and/or --package FILE")
+    if args.packages and not args.release:
+        ap.error("--packages goes with --release")
+    try:
+        words = load_words(args.words) if args.words else []
+    except (OSError, ValueError, IndexError, re.error) as e:
+        print(f"fresh-check: the private word list could not be read ({e}); nothing checked", file=sys.stderr)
+        return 2
+    if not args.root:
+        check = Check(".", words, False)
+        if args.release:
+            release(check, args.release)
+        if args.packages:
+            packages(check, args.release, args.packages)
+        # name-version-release-arch.pkg.tar.*
+        package_files(check, [(os.path.basename(p).rsplit("-", 3)[0], p) for p in args.package])
+    else:
+        if not os.path.isdir(args.root):
+            print("fresh-check: ROOT is not a folder", file=sys.stderr)
+            return 2
+        check = Check(args.root, words, False)
+        set_up = re.fullmatch(r"[0-9a-f]{32}", (check.read("etc/machine-id") or "").strip())
+        check.running = not args.image and bool(args.running or set_up or check.root == "/")
+        check.run()
+    for line in check.found + check.unread:
+        print(line)
+    names = "" if words else "; names were not looked for (no --words list)"
+    print(f"fresh-check: {len(check.found)} findings, {len(check.unread)} unread{names}", file=sys.stderr)
+    return 1 if check.found else 2 if check.unread else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

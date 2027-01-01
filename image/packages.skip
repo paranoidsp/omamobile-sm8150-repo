@@ -1,0 +1,20 @@
+# Names of Omarchy's lists, or of the tarball, that the image doesn't get.
+# The first part is rootfs/packages.omarchy-skip of omamobile (MIT, see NOTICE).
+qemu-user-static-binfmt
+omarchy-hyprland-titlebars
+superwhisper-bin
+owe
+fcitx5-chewing
+fcitx5-chinese-addons
+fcitx5-hangul
+fcitx5-mozc
+fcitx5-table-extra
+# A private network's daemon: Omarchy's menu installs it when somebody wants it
+tailscale
+# Arch Linux ARM's kernel and the whole firmware set; the phone's kernel is linux-omamobile-sm8150
+linux-aarch64
+linux-firmware
+# vi's old twin conflicts with vi
+ex-vi-compat
+# split from our mesa build: for Mali graphics
+vulkan-panfrost

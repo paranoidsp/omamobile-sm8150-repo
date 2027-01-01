@@ -1,0 +1,418 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""firmware-owned ROOT|IMAGE|FILE... [--list FILE] [--sums FILE]: do we pass on files of the phone's maker?
+
+ROOT is a system's folder, or / on a phone (needs root there to read everything). IMAGE is an ext4 or btrfs image
+of a root system, or such an image as .img.zst (nothing is mounted; a btrfs image is unpacked into TMPDIR, default
+/var/tmp, which needs room for the whole system). Any other FILE is a download: a package, a start image, an
+archive; everything in it is looked at, archives in archives and start images' ramdisks included.
+
+The maker's files are known by size and sha256 (../firmware/maker-files.toml, and ../firmware/maker-sums.tsv
+from the maker's own partitions). An archive given with --shallow is opened one level only: what it holds is
+compared as it is, archives in it are not opened (for a source archive with upstream's own
+tarballs: a whole kernel source takes many minutes to open).
+What it can't see: a maker's file that was changed by one byte, one from another
+version of the maker's Android, a part cut out of one or built into a program, and encrypted archives.
+
+One line per finding, "kind: path: what" ("a!b" is b inside the archive a):
+  unowned   a file or link under usr/lib/firmware that no pacman package owns
+  maker     a file with the bytes of one of the maker's, anywhere in usr, etc, var, opt, boot, srv, home or root,
+            compressed firmware and start images included, or anywhere in a download
+  suspect   in a package or start image only: a file that by its name or kind is firmware or a vendor's program
+  package   the same, inside a pacman package
+  private   files of one phone or of the maker that the list names by place (modem storage, sensor settings)
+Links into /run/msm-firmware-loader (the phone's own partitions at run time) and links to a file inside the
+firmware folder hold no bytes of their own and pass.
+
+Exit: 0 nothing found, 1 something found, 2 nothing found but not everything could be read (that is no pass).
+"""
+import argparse
+import bz2
+import fnmatch
+import gzip
+import hashlib
+import io
+import lzma
+import os
+import re
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+import tomllib
+import zipfile
+import zlib
+
+HERE = os.path.dirname(os.path.realpath(globals().get("__file__", ".")))  # no __file__ when sent over ssh with -c
+FIRMWARE = "usr/lib/firmware"
+# firmware and vendor programs by their names. The wireless rules database is the kernel project's, not a vendor's.
+VENDOR_NAME = re.compile(r"(^|/)(usr/)?lib/firmware/(?!regulatory\.db(\.p7s)?$).+"
+                         r"|\.(mbn|mdt|b\d\d|fw|acdb|tlv|jsn)(\.zst|\.xz|\.gz)?$"
+                         r"|(^|/)(vendor|odm)/(lib|lib64|etc|firmware)/.+")
+EM_HEXAGON = 164
+TREES = ("usr", "etc", "var", "opt", "boot", "srv", "lib", "home", "root")
+LOADER = "/run/msm-firmware-loader/"
+
+
+def owned_files(root, unread):
+    """path -> package, from the root's own pacman database."""
+    db = os.path.join(root, "var/lib/pacman/local")
+    owned = {}
+    try:
+        packages = sorted(os.listdir(db))
+    except OSError:
+        unread.append(f"var/lib/pacman/local: no package database")
+        return owned
+    for package in packages:
+        if not os.path.isdir(os.path.join(db, package)):
+            continue
+        name = package.rsplit("-", 2)[0]
+        try:
+            with open(os.path.join(db, package, "files"), errors="surrogateescape") as f:
+                lines = f.read().split("\n")
+        except OSError:
+            unread.append(f"var/lib/pacman/local/{package}/files")
+            continue
+        inside = False
+        for line in lines:
+            if line.startswith("%"):
+                inside = line == "%FILES%"
+            elif inside and line and not line.endswith("/"):
+                if line.startswith("lib/"):
+                    line = "usr/" + line
+                owned[line] = name
+    return owned
+
+
+def walk(root, top, unread):
+    """(path below root, lstat) of everything that isn't a folder; links are not followed."""
+    start = os.path.join(root, top)
+    if os.path.islink(start) or not os.path.isdir(start):
+        return
+
+    def failed(e):
+        unread.append(os.path.relpath(e.filename, root))
+
+    for folder, folders, files in os.walk(start, onerror=failed):
+        links = [d for d in folders if os.path.islink(os.path.join(folder, d))]
+        for name in files + links:
+            path = os.path.join(folder, name)
+            try:
+                info = os.lstat(path)
+            except OSError:
+                unread.append(os.path.relpath(path, root))
+                continue
+            yield os.path.relpath(path, root), info
+
+
+class Maker:
+    """The maker's files, by size and sha256, and the places the list names."""
+
+    def __init__(self, listed, sums=""):
+        self.by_size = {}
+        for e in listed["maker"]:
+            self.by_size.setdefault(e["size"], {}).setdefault(e["sha256"], f"{e['device']} {e['source']}")
+        for line in sums.split("\n"):
+            if line and not line.startswith("#"):
+                size, sha, where = line.split("\t", 2)
+                self.by_size.setdefault(int(size), {}).setdefault(sha, where)
+        self.places = [e["path"] for e in listed.get("never", [])]
+
+    def source(self, data):
+        candidates = self.by_size.get(len(data))
+        return candidates and candidates.get(hashlib.sha256(data).hexdigest())
+
+    def private(self, path):
+        return any(fnmatch.fnmatch(path, p) for p in self.places)
+
+
+def zstd(data):
+    r = subprocess.run(["zstd", "-dcq"], input=data, capture_output=True)
+    if r.returncode:
+        raise ValueError("zstd")
+    return r.stdout
+
+
+def decompressor(data):
+    if data[:2] == b"\x1f\x8b":
+        return gzip.decompress
+    if data[:6] == b"\xfd7zXZ\x00":
+        return lzma.decompress
+    if data[:3] == b"BZh" and data[3:4].isdigit():
+        return bz2.decompress
+    if data[:4] == b"\x28\xb5\x2f\xfd":
+        return zstd
+    return None
+
+
+def cpio_members(data):
+    """(name, bytes) of the regular files in a newc cpio, further archives appended to it included."""
+    at = 0
+    while data[at:at + 6] in (b"070701", b"070702"):
+        head = data[at:at + 110]
+        mode, size, name_size = int(head[14:22], 16), int(head[54:62], 16), int(head[94:102], 16)
+        name = data[at + 110:at + 110 + name_size - 1].decode("utf-8", "replace")
+        start = at + (110 + name_size + 3 & ~3)
+        if start + size > len(data):
+            raise ValueError("cpio cut off")
+        if stat.S_ISREG(mode) and name != "TRAILER!!!":
+            yield name.removeprefix("./"), data[start:start + size]
+        at = start + (size + 3 & ~3)
+        if name == "TRAILER!!!":
+            while data[at:at + 4] == b"\0\0\0\0":
+                at += 4
+    rest = data[at:]
+    if rest.strip(b"\0"):
+        if not decompressor(rest):
+            raise ValueError("bytes after a cpio archive that can't be read")
+        yield from cpio_members(decompressor(rest)(rest))
+
+
+def members(data):
+    """(name, bytes) of what an archive or start image holds; None when data is neither."""
+    if data[:8] == b"ANDROID!":
+        word = lambda o: int.from_bytes(data[o:o + 4], "little")
+        ksize, rsize, page = word(8), word(16), word(36)
+        if not page or word(40) > 2:
+            raise ValueError("a start image of a kind that can't be read")
+        start = page + (ksize + page - 1) // page * page
+        return [("ramdisk", data[start:start + rsize])] if rsize else []
+    if data[:6] in (b"070701", b"070702"):
+        return cpio_members(data)
+    if data[257:262] == b"ustar":
+        def tar():
+            with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as t:
+                for m in t:
+                    if m.isreg():
+                        yield m.name.removeprefix("./"), t.extractfile(m).read()
+        return tar()
+    if data[:4] == b"PK\x03\x04":
+        def unzip():
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                for m in z.infolist():
+                    if not m.is_dir():
+                        yield m.filename, z.read(m)
+        return unzip()
+    return None
+
+
+def vendor_reason(path, head):
+    if VENDOR_NAME.search(path):
+        return "firmware or vendor file by its name"
+    if head[:4] == b"\x7fELF":
+        if int.from_bytes(head[18:20], "little") == EM_HEXAGON:
+            return "program for Qualcomm's signal processor"
+        if b"/system/bin/linker" in head:
+            return "Android program"
+    return None
+
+
+def scan(shown, data, maker, findings, unread, rule=None, inner="", depth=0, deepest=8):
+    """Look at data and at everything inside it. rule: judge members by name too (packages and start images)."""
+    source = maker.source(data)
+    if source:
+        findings.append(("maker", shown, f"the maker's file ({source})"))
+    elif rule and inner:
+        why = rule(inner, data[:4096])
+        if why:
+            findings.append(("suspect", shown, why))
+    if inner and data and maker.private(inner):
+        findings.append(("private", shown, "listed by place: the maker's or one phone's own"))
+    if depth >= deepest and depth:
+        return
+    try:
+        unpack_it = decompressor(data)
+        if unpack_it:
+            if depth > 8:
+                raise ValueError("too deep")
+            # the compression around an archive is not a level of its own
+            scan(shown, unpack_it(data), maker, findings, unread, rule, inner and inner.rsplit(".", 1)[0], depth,
+                 deepest)
+            return
+        held = members(data)
+        if held is None:
+            return
+        if depth > 8:
+            raise ValueError("too deep")
+        for name, content in held:
+            scan(f"{shown}!{name}", content, maker, findings, unread, rule, name, depth + 1, deepest)
+    except (ValueError, OSError, EOFError, lzma.LZMAError, tarfile.TarError, zipfile.BadZipFile, zlib.error,
+            RuntimeError, NotImplementedError) as e:
+        unread.append(f"{shown} ({e or type(e).__name__})")
+
+
+def scan_download(path, maker, findings, unread, deepest=8):
+    with open(path, "rb") as f:
+        data = f.read()
+    name = os.path.basename(path)
+    # a package or a start image is what a phone installs; a source archive is judged by checksum only
+    rule = vendor_reason if ".pkg.tar." in name or data[:8] == b"ANDROID!" else None
+    scan(name, data, maker, findings, unread, rule, deepest=deepest)
+
+
+def link_passes(root, path):
+    target = os.readlink(os.path.join(root, path))
+    absolute = os.path.normpath(os.path.join("/" + os.path.dirname(path), target))
+    if absolute.startswith(LOADER):
+        return True
+    if absolute.startswith("/lib/"):
+        absolute = "/usr" + absolute
+    return absolute.startswith(f"/{FIRMWARE}/") and os.path.lexists(os.path.join(root, absolute[1:]))
+
+
+def looks_inside(path, head):
+    """What in a system is looked into: compressed firmware, start images, packages left in the cache."""
+    return head[:8] == b"ANDROID!" or ".pkg.tar." in path and not path.endswith(".sig") or (
+        path.startswith(FIRMWARE + "/") and decompressor(head) is not None)
+
+
+def check(root, maker):
+    findings, unread = [], []
+    owned = owned_files(root, unread)
+    for top in TREES:
+        for path, info in walk(root, top, unread):
+            shown = path
+            if path.startswith("lib/"):
+                path = "usr/" + path
+            package = owned.get(path)
+            if stat.S_ISLNK(info.st_mode):
+                if path.startswith(FIRMWARE + "/") and not package and not link_passes(root, shown):
+                    findings.append(("unowned", shown, "a link to " + os.readlink(os.path.join(root, shown))))
+                continue
+            if not stat.S_ISREG(info.st_mode):
+                continue
+            if not package and info.st_size and maker.private(path):
+                findings.append(("private", shown, "listed by place: the maker's or one phone's own"))
+                continue
+            if path.startswith(FIRMWARE + "/") and not package:
+                findings.append(("unowned", shown, f"{info.st_size} bytes, no package owns it"))
+            try:
+                with open(os.path.join(root, shown), "rb") as f:
+                    head = f.read(8)
+                    inside = looks_inside(path, head)
+                    if info.st_size not in maker.by_size and not inside:
+                        continue
+                    data = head + f.read()
+            except OSError:
+                unread.append(shown)
+                continue
+            if inside:
+                found = []
+                scan(shown, data, maker, found, unread)
+            else:
+                source = maker.source(data)
+                found = [("maker", shown, f"the maker's file ({source})")] if source else []
+            for kind, where, what in found:
+                if package and kind == "maker":
+                    kind, what = "package", f"{what}, owned by package {package}"
+                findings.append((kind, where, what))
+    return findings, unread
+
+
+def is_btrfs(image):
+    with open(image, "rb") as f:
+        f.seek(0x10040)
+        return f.read(8) == b"_BHRfS_M"
+
+
+def check_image(image, maker, tmp):
+    if image.endswith(".zst"):
+        plain = os.path.join(tmp, "image")
+        subprocess.run(["zstd", "-dq", image, "-o", plain], check=True)
+        image = plain
+    into = os.path.join(tmp, "root")
+    os.mkdir(into)
+    if not is_btrfs(image):
+        unpack(image, into)
+        return check(into, maker)
+    run = subprocess.run(["btrfs", "restore", "-S", image, into], capture_output=True, text=True)
+    if run.returncode or "ERROR" in run.stderr:
+        raise OSError(f"{image}: btrfs restore: {run.stderr.strip()[:300]}")
+    # our images: the system is the subvolume @omamobile, the others are looked through for the maker's bytes
+    system = os.path.join(into, "@omamobile")
+    if not os.path.isdir(system):
+        system = into
+    findings, unread = check(system, maker)
+    if system != into:
+        for top in sorted(os.listdir(into)):
+            if top == "@omamobile":
+                continue
+            for path, info in walk(into, top, unread):
+                if stat.S_ISREG(info.st_mode):
+                    with open(os.path.join(into, path), "rb") as f:
+                        scan(path, f.read(), maker, findings, unread)
+    return findings, unread
+
+
+def unpack(image, into):
+    for inner in ("usr", "etc", "var", "opt", "boot", "srv"):
+        probe = subprocess.run(["debugfs", "-R", f"stat /{inner}", image], capture_output=True, text=True)
+        if "Type: directory" not in probe.stdout:
+            if inner in ("usr", "var"):
+                raise OSError(f"{image}: not an ext4 image of a root system (no /{inner})")
+            continue
+        subprocess.run(["debugfs", "-R", f"rdump /{inner} {into}", image], capture_output=True, check=True)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("paths", nargs="*", metavar="ROOT|IMAGE|FILE")
+    ap.add_argument("--shallow", action="append", default=[], metavar="ARCHIVE", help="opened one level only")
+    ap.add_argument("--list", help="default: ../firmware/maker-files.toml; - reads it from the standard input")
+    ap.add_argument("--sums", help="default: ../firmware/maker-sums.tsv, unless --list is given")
+    args = ap.parse_intermixed_args(argv)
+    default = os.path.join(HERE, "..", "firmware", "maker-files.toml")
+    sums = args.sums or (None if args.list else os.path.join(HERE, "..", "firmware", "maker-sums.tsv"))
+    findings, unread = [], []
+    try:
+        if args.list == "-":
+            listed = tomllib.loads(sys.stdin.read())
+        else:
+            with open(args.list or default, "rb") as f:
+                listed = tomllib.load(f)
+        if not listed.get("maker"):
+            raise OSError(f"{args.list or default}: no maker's files listed")
+        text = ""
+        if sums:
+            with open(sums, encoding="utf-8", errors="surrogateescape") as f:
+                text = f.read()
+        maker = Maker(listed, text)
+        paths = args.paths + args.shallow
+        if not paths:
+            raise OSError("nothing to check")
+        for path in paths:
+            image = path.endswith((".img", ".img.zst"))
+            if not os.path.isdir(path):
+                with open(path, "rb") as f:
+                    if f.read(8) == b"ANDROID!":
+                        image = False
+            if os.path.isdir(path):
+                got = check(path, maker)
+            elif image:
+                with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as tmp:
+                    got = check_image(path, maker, tmp)
+            else:
+                got = [], []
+                scan_download(path, maker, *got, deepest=1 if path in args.shallow else 8)
+            prefix = f"{os.path.basename(path)}: " if len(paths) > 1 and (image or os.path.isdir(path)) else ""
+            findings += [(k, prefix + p, w) for k, p, w in got[0]]
+            unread += [prefix + p for p in got[1]]
+    except (OSError, ValueError, tomllib.TOMLDecodeError, subprocess.CalledProcessError) as e:
+        print(f"firmware-owned: {e}", file=sys.stderr)
+        return 2
+    for kind, path, what in sorted(findings):
+        print(f"{kind}: {path}: {what}")
+    for path in unread:
+        print(f"unread: {path}")
+    counts = {}
+    for kind, _, _ in findings:
+        counts[kind] = counts.get(kind, 0) + 1
+    detail = ", ".join(f"{n} {kind}" for kind, n in sorted(counts.items())) or "nothing found"
+    print(f"firmware-owned: {'FAIL' if findings else 'UNREAD' if unread else 'PASS'}: {detail}" +
+          (f", {len(unread)} unread" if unread else ""))
+    return 1 if findings else 2 if unread else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

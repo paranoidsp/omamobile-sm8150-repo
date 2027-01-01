@@ -1,0 +1,78 @@
+# The packages of the image, one name per line, on top of what Omarchy's own lists name (install/omarchy-base.packages and
+# omarchy-aarch64.packages in its package) and what the Arch Linux ARM tarball brings. "repo/name" takes the package from
+# that repository. Versions of everything a release of ours lists come from the release, not from here.
+#
+# Based on rootfs/packages.base and rootfs/packages.omamobile of omamobile, https://github.com/derekross/omamobile
+# (MIT, Copyright (c) 2026 Derek Ross and Omamobile contributors; see NOTICE), without what only Pixel phones need.
+
+# --- base (Arch Linux ARM)
+base
+sudo
+openssh
+networkmanager
+ufw
+iptables-nft
+sddm
+e2fsprogs
+btrfs-progs
+kmod
+python
+polkit
+pciutils
+usbutils
+less
+wireless-regdb
+archlinuxarm-keyring
+
+# --- Omarchy
+omarchy-keyring
+omarchy
+omarchy-settings
+voxtype-bin
+
+# --- omamobile
+omamobile-keyring
+omamobile-firstboot
+omamobile-omarchy
+omamobile-shell
+omamobile-voice
+omacam
+omamobile-apps
+omaphone
+omamessages
+omatel-agent
+omamobile-mirror
+neard
+# omamobile's mesa is built for Mali graphics only; these phones have an Adreno
+extra/mesa
+# omamobile's and Omarchy's hyprland want an older libhyprgraphics than Arch Linux ARM has
+extra/hyprland
+libcamera
+libcamera-ipa
+gst-plugin-libcamera
+
+# --- sensors, vibration
+iio-sensor-proxy
+libssc
+feedbackd
+evtest
+
+# --- radio: modem, Wi-Fi, position
+modemmanager
+libqmi
+mobile-broadband-provider-info
+geoclue
+# names that omamobile's qrtr-git and rmtfs-git provide
+qrtr
+rmtfs
+
+# --- backups
+restic
+
+# --- firmware that linux-firmware may pass on
+linux-firmware-atheros
+linux-firmware-qcom
+btrfs-progs
+# Omarchy's wlroots0.20 wants libdisplay-info.so=3; Arch Linux ARM has moved on and rebuilt its own (31 Dec 2026).
+# Unpin when Omarchy's has caught up.
+extra/wlroots0.20

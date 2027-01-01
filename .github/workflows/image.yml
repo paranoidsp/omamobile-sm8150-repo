@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: MIT
+# The system image for the OnePlus 7 from a published release (image/README.md), on GitHub's free arm64 runner (free for
+# public repositories). Only by hand. It uses public downloads and no secret, signs nothing and publishes no release:
+# the image, its start image and their sha256 stay on the run's page as an artifact for a few days.
+# A check that finds something makes the run fail; the image is kept all the same, with FAILED-CHECKS in its name.
+name: image
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "published release to build from"
+        required: true
+        default: v1.6.3
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image
+  cancel-in-progress: false
+
+jobs:
+  guacamoleb:
+    name: OnePlus 7 (guacamoleb)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    env:
+      IMAGE_RELEASE: ${{ inputs.release }}
+      IMAGE_KEEP_FREE_GB: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tools
+        run: |
+          echo "IMAGE_WORK=$RUNNER_TEMP/image" >> "$GITHUB_ENV"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq systemd-container libarchive-tools btrfs-progs zstd lz4 gnupg curl >/dev/null
+          df -h / "$RUNNER_TEMP"
+      - name: The checks find what they should
+        run: for t in image/checks/test_*.py; do python3 -B "$t"; done
+      - name: Download and verify
+        run: image/build fetch
+      # each of these folders is made by the step before and not needed by the next one
+      - name: Room
+        run: |
+          sudo rm -rf --one-file-system "$IMAGE_WORK/builder"
+          df -h "$IMAGE_WORK"
+      - name: Install
+        run: image/build root a
+      - name: Room
+        run: |
+          rm -rf "$IMAGE_WORK/inputs/cache" "$IMAGE_WORK/inputs/extra"
+          df -h "$IMAGE_WORK"
+      - name: Check
+        id: check
+        continue-on-error: true
+        run: image/build check a
+      - name: Image
+        run: |
+          image/build image a
+          df -h "$IMAGE_WORK"
+      - name: Summary
+        run: |
+          {
+            echo "### Image from $IMAGE_RELEASE"
+            echo '```'
+            cat "$IMAGE_WORK"/out/*.sha256
+            echo
+            cat "$IMAGE_WORK"/out/a.check
+            echo
+            echo "Versions that could not be had as the release lists them:"
+            cat "$IMAGE_WORK"/inputs/version.notes
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: omamobile-guacamoleb-${{ inputs.release }}
+          path: |
+            ${{ runner.temp }}/image/out/*.img.zst
+            ${{ runner.temp }}/image/out/*.boot.img
+            ${{ runner.temp }}/image/out/*.sha256
+            ${{ runner.temp }}/image/out/*.check
+            ${{ runner.temp }}/image/out/*.files
+            ${{ runner.temp }}/image/inputs/lock.sha256
+            ${{ runner.temp }}/image/inputs/version.notes
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0
+      - name: The checks passed
+        if: steps.check.outcome != 'success'
+        run: |
+          cat "$IMAGE_WORK"/out/a.check
+          exit 1

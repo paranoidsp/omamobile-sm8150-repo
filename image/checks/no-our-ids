@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""no-our-ids [--pin-screen] ROOT|IMAGE...: does a start image name the storage of the phone it was built on?
+
+pmos_root_uuid= and pmos_boot_uuid= in a start image's command line (or its ramdisk) are the file system ids of one
+phone. On another phone the start doesn't find the system; without them it looks for the label pmOS_root. ROOT is a
+system's folder: every start image under usr/share/omamobile and boot is read. One line per finding.
+--pin-screen: also a finding when a start image has no PIN screen, without which an encrypted phone doesn't start.
+Exit: 0 nothing found, 1 found, 2 no start image to read (that is no pass).
+"""
+import os
+import struct
+import subprocess
+import sys
+
+WORDS = (b"pmos_root_uuid=", b"pmos_boot_uuid=")
+
+
+def images(path):
+    if not os.path.isdir(path):
+        yield path
+        return
+    for top in ("usr/share/omamobile", "boot"):
+        for folder, _, files in os.walk(os.path.join(path, top)):
+            for name in files:
+                file = os.path.join(folder, name)
+                if os.path.isfile(file) and not os.path.islink(file):
+                    with open(file, "rb") as f:
+                        if f.read(8) == b"ANDROID!":
+                            yield file
+
+
+def found(data, pin_screen):
+    kernel, _, ramdisk, _, _, _, _, page = struct.unpack_from("<8I", data, 8)
+    start = page + (kernel + page - 1) // page * page
+    packed = data[start:start + ramdisk]
+    tool = ["zstd", "-dc"] if packed[:4] == b"\x28\xb5\x2f\xfd" else ["gzip", "-dc"]
+    plain = subprocess.run(tool, input=packed, capture_output=True, check=True).stdout
+    if pin_screen and b"usr/bin/unlock-lib" not in plain:
+        yield "ramdisk: no PIN screen"
+    cmdline = data[64:576].split(b"\0")[0] + data[608:1632].split(b"\0")[0]
+    for word in cmdline.split():
+        if word.startswith(WORDS):
+            yield f"command line: {word.decode()}"
+    for word in WORDS:
+        at = plain.find(word)
+        # the ramdisk's own scripts name the words; a value right behind one is what counts
+        while at >= 0:
+            value = plain[at + len(word):at + len(word) + 36]
+            if value.count(b"-") == 4 and len(value) == 36:
+                yield f"ramdisk: {(word + value).decode('ascii', 'replace')}"
+            at = plain.find(word, at + 1)
+
+
+def main(paths):
+    pin_screen = "--pin-screen" in paths
+    paths = [p for p in paths if p != "--pin-screen"]
+    seen = hits = 0
+    for path in paths:
+        for image in images(path):
+            seen += 1
+            with open(image, "rb") as f:
+                for what in found(f.read(), pin_screen):
+                    hits += 1
+                    print(f"our-id: {image}: {what}")
+    print(f"no-our-ids: {'FAIL' if hits else 'PASS' if seen else 'UNREAD'}: {hits} found in {seen} start images")
+    return 1 if hits else 0 if seen else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]) if sys.argv[1:] else 2)

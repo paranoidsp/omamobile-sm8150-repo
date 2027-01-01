@@ -1,0 +1,348 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# build: the system image for the OnePlus 7, from public downloads and a published release. See README.md beside it.
+#
+#   build [all]            fetch (once), root a, check a, image a. Exit 1 if a check finds something
+#   build fetch            download and verify every input into WORK/inputs, write its lock
+#   build root NAME        a fresh system in WORK/root-NAME, from the inputs only (no network)
+#   build check NAME       the three programs in checks/ on it
+#   build image NAME       btrfs image of it in WORK/out, with the start image and sha256
+#   build compare A B      file lists and hashes of two roots
+#   build lock             after a fetch that broke off behind its last download
+#
+# Environment: IMAGE_WORK (default out/image in this repository, ignored by git), IMAGE_RELEASE (v1.6.3),
+# IMAGE_REPLACE ("FILE.pkg.tar.zst FILE...": newer builds of packages the release has, installed in their place; the image's
+# name then ends in "+replaced" and /usr/share/omamobile-image/replaced.txt lists them: a try, not the release),
+# IMAGE_KEEP_FREE_GB (stop before a step would leave less, default 5), ALARM_MIRROR.
+# Needs: sudo, systemd-nspawn, curl, gpg, bsdtar, zstd, lz4, btrfs-progs, python 3.11; not on an ARM computer also
+# qemu-user-static with binfmt flag "F". No step removes a folder: delete WORK yourself, after checking nothing is
+# mounted in it.
+set -euo pipefail
+here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+repo=$(cd "$here/.." && pwd)
+V=${IMAGE_RELEASE:-v1.6.3}
+[[ $V =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "image/build: IMAGE_RELEASE is a version such as v1.6.0" >&2; exit 2; }
+WORK=$(realpath -m "${IMAGE_WORK:-$repo/out/image}")
+KEEP_FREE_GB=${IMAGE_KEEP_FREE_GB:-5}
+IN=$WORK/inputs OUT=$WORK/out
+CODENAME=guacamoleb
+SHELL_MIN=0.2.189-1.60   # the first omamobile-shell that asks for time zone and Wi-Fi by itself after the first start
+RELEASE_URL=https://github.com/paranoidsp/omamobile-sm8150-repo/releases/download/$V
+ALARM_URL=http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz
+ALARM_MIRROR=${ALARM_MIRROR:-http://mirror.archlinuxarm.org}
+ALARM_KEY=68B3537F39A313B3E574D06777193F152BDBE6A6   # Arch Linux ARM Build System
+# the keys a keyring package may be signed with
+OMARCHY_KEYS="40DFB630FF42BCFFB047046CF0134EE680CAC571 0C370F6E842C95CE724A651F8421F6BC798B6132"
+OMAMOBILE_KEYS="6C84FE3D240709E70E27CC94B301F5EA62B249FE 20567593566EEEE2DD8864608632C8075EB94673"
+SM8150_KEYS="E065FED6CE97AF66775842F96D63C6F492C98CA7"
+
+say() { printf '==> [%s] %s\n' "$(date +%H:%M:%S)" "$*"; }
+die() { printf 'image/build: %s\n' "$*" >&2; exit 1; }
+# curl gives up on a stalled connection, and tries again after any fault, a reset in the middle included
+get() { curl -fsSL --connect-timeout 15 --retry 5 --retry-delay 5 --retry-all-errors --speed-limit 1000 --speed-time 30 -o "$1" "$2" || die "download failed: $2"; }
+need_gb() {
+	local free; free=$(df -BG --output=avail "$WORK" | tail -1 | tr -dc 0-9)
+	((free - $1 >= KEEP_FREE_GB)) || die "$free GB free in $WORK; this step needs $1 and must leave $KEEP_FREE_GB"
+}
+
+# the signature of FILE (FILE.sig) is by one of the pinned keys; KEYFILE holds the public keys
+signed_by() {
+	local file=$1 keyfile=$2 pins=$3 home fp
+	home=$(mktemp -d "$IN/gnupg/XXXXXX")
+	gpg --homedir "$home" -q --import "$keyfile" 2>/dev/null
+	fp=$(gpg --homedir "$home" --status-fd 1 --verify "$file.sig" "$file" 2>/dev/null | awk '$2=="VALIDSIG" {print $NF; exit}')
+	gpgconf --homedir "$home" --kill all 2>/dev/null || true
+	[[ -n $fp && " $pins " == *" $fp "* ]] || die "$(basename "$file"): signature by '${fp:-nobody}', wanted one of: $pins"
+}
+
+keyring_pkg() {   # NAME URL PINS
+	local name=$1 url=$2 pins=$3 file=$IN/keyring/${2##*/}
+	get "$file" "$url"; get "$file.sig" "$url.sig"
+	bsdtar -xOf "$file" "usr/share/pacman/keyrings/$name.gpg" > "$IN/gnupg/$name.gpg"
+	signed_by "$file" "$IN/gnupg/$name.gpg" "$pins"
+}
+
+toml() { python3 -I - "$IN/$V.toml" "$here"; }
+
+nspawn() {   # ROOT [nspawn options] -- command
+	local root=$1; shift
+	local opts=(); while [[ $1 != -- ]]; do opts+=("$1"); shift; done; shift
+	# a copy: bash reads a script while it runs, and an edit in the middle of a build broke one
+	local scripts; scripts=$(mktemp -d "$WORK/scripts-XXXXXX"); cp -r "$here/." "$scripts/"
+	sudo systemd-nspawn -q -D "$root" --register=no --keep-unit --as-pid2 --pipe \
+		--bind-ro="$scripts:/img" \
+		--setenv=ALARM_MIRROR="$ALARM_MIRROR" --setenv=SHELL_MIN="$SHELL_MIN" --setenv=RELEASE_URL="$RELEASE_URL" \
+		--setenv=SOURCE_DATE_EPOCH="$(cat "$IN/epoch")" "${opts[@]}" "$@"
+}
+
+new_root() {   # DIR: the verified Arch Linux ARM tarball, unpacked
+	[[ ! -e $1 ]] || die "$1 exists already"
+	sudo mkdir -p "$1"
+	# by number: the same group has another number on Ubuntu, and names would be looked up there
+	sudo bsdtar --numeric-owner -xpf "$IN/alarm.tar.gz" -C "$1"
+}
+
+cmd_fetch() {
+	[[ ! -e $IN/lock.sha256 ]] || die "$IN is fetched already (its lock exists)"
+	mkdir -p "$IN"/{keyring,cache,sync,extra,gnupg} "$OUT"
+	chmod 700 "$IN/gnupg"
+	need_gb 12
+	say "Arch Linux ARM tarball, signature checked"
+	# a tarball left by a fetch that was cut off is used again; its signature is checked either way
+	[[ -s $IN/alarm.tar.gz && -s $IN/alarm.tar.gz.sig ]] || { get "$IN/alarm.tar.gz" "$ALARM_URL"; get "$IN/alarm.tar.gz.sig" "$ALARM_URL.sig"; }
+	local gh=$IN/gnupg/alarm; mkdir -p "$gh"; chmod 700 "$gh"
+	local try
+	for try in 1 2 3; do
+		gpg --homedir "$gh" -q --keyserver hkps://keyserver.ubuntu.com --recv-keys "$ALARM_KEY" && break
+		((try < 3)) || die "the key server did not give Arch Linux ARM's key"
+		sleep 10
+	done
+	gpg --homedir "$gh" --export "$ALARM_KEY" > "$IN/gnupg/alarm.gpg"
+	gpgconf --homedir "$gh" --kill all 2>/dev/null || true
+	signed_by "$IN/alarm.tar.gz" "$IN/gnupg/alarm.gpg" "$ALARM_KEY"
+
+	say "release $V"
+	get "$IN/$V.toml" "$RELEASE_URL/$V.toml"
+	# the list itself carries no signature; the release's own package does, and holds the same list
+	local pkg smv
+	get "$IN/channel.db" "$RELEASE_URL/omamobile-sm8150.db"; get "$IN/channel.db.sig" "$RELEASE_URL/omamobile-sm8150.db.sig"
+	signed_by "$IN/channel.db" "$repo/omamobile-sm8150.asc" "$SM8150_KEYS"
+	pkg=$(bsdtar -xOf "$IN/channel.db" 'omamobile-sm8150-release-*/desc' | sed -n '/^%FILENAME%$/{n;p;}')
+	[[ $pkg == "omamobile-sm8150-release-${V#v}-"*.pkg.tar.zst && $pkg != */* ]] || die "the release page has no omamobile-sm8150-release ${V#v}"
+	get "$IN/cache/$pkg" "$RELEASE_URL/$pkg"; get "$IN/cache/$pkg.sig" "$RELEASE_URL/$pkg.sig"
+	signed_by "$IN/cache/$pkg" "$repo/omamobile-sm8150.asc" "$SM8150_KEYS"
+	bsdtar -xOf "$IN/cache/$pkg" usr/share/omamobile-sm8150/release/release.toml | cmp -s - "$IN/$V.toml" ||
+		die "the published $V.toml is not the one in the signed $pkg"
+	grep -qx "version = \"${V#v}\"" "$IN/$V.toml" || die "$V.toml is the list of another release"
+	toml <<'P' > "$IN/release.rows"
+import sys, tomllib
+rel = tomllib.load(open(sys.argv[1], "rb"))
+skip = {line.split("#")[0].strip() for line in open(sys.argv[2] + "/packages.skip")}
+for p in rel["package"]:
+    name = p["name"]
+    if name in skip or "guacamoleb" not in p.get("phones", ["guacamoleb"]):
+        continue
+    if name.startswith("omamobile-device-") and name not in ("omamobile-device-guacamoleb", "omamobile-device-sm8150-oneplus"):
+        continue
+    print("ours" if p["group"] == "ours" else "upstream", name, p["version"])
+P
+	# the list can't name the package it is in; with it the phone knows which release it runs
+	smv=${pkg#omamobile-sm8150-release-}; echo "ours omamobile-sm8150-release ${smv%-*.pkg.tar.zst}" >> "$IN/release.rows"
+	toml <<'P' > "$IN/epoch"
+import sys, tomllib, datetime
+print(int(datetime.datetime.fromisoformat(tomllib.load(open(sys.argv[1], "rb"))["release"]["created"]).timestamp()))
+P
+	# said now, not after hours; in-root.sh checks again, with what IMAGE_REPLACE gives
+	local shell; shell=$(awk '$2=="omamobile-shell" {print $3}' "$IN/release.rows")
+	[[ -n ${IMAGE_REPLACE:-} || $(printf '%s\n' "$SHELL_MIN" "$shell" | sort -V | head -1) == "$SHELL_MIN" ]] ||
+		die "$V has omamobile-shell ${shell:-(none)}; the image needs $SHELL_MIN or newer: take a newer release"
+	# what the phone needs from its own partitions: names and hashes, never the files
+	toml <<'P' > "$IN/from-phone.txt"
+import sys, tomllib
+listed = tomllib.load(open(sys.argv[2] + "/firmware/maker-files.toml", "rb"))
+print("# Not in this image: files of the phone's maker. The phone reads them from its own partitions at every start.")
+print("# path, source on the phone, sha256")
+for e in listed["maker"]:
+    if e["device"] == "op7" and e.get("fetch"):
+        print(e["path"], e["source"], e["sha256"])
+P
+
+	say "keyring packages, signatures checked"
+	read -r _ _ smv < <(grep ' omamobile-sm8150-keyring ' "$IN/release.rows")
+	keyring_pkg omamobile-sm8150 "$RELEASE_URL/omamobile-sm8150-keyring-$smv-any.pkg.tar.zst" "$SM8150_KEYS"
+	read -r _ _ smv < <(grep ' omamobile-keyring ' "$IN/release.rows")
+	keyring_pkg omamobile "https://pkgs.omamobile.org/stable/aarch64/omamobile-keyring-$smv-any.pkg.tar.zst" "$OMAMOBILE_KEYS"
+	get "$IN/omarchy.db" https://pkgs.omarchy.org/stable/aarch64/omarchy.db
+	smv=$(bsdtar -tf "$IN/omarchy.db" | sed -n 's,^omarchy-keyring-\([^-]*-[0-9]*\)/desc$,\1,p')
+	keyring_pkg omarchy "https://pkgs.omarchy.org/stable/aarch64/omarchy-keyring-$smv-any.pkg.tar.zst" "$OMARCHY_KEYS"
+
+	say "our channel's files from the release's page"
+	toml <<'P' > "$IN/release.files"
+import sys, tomllib
+rows = {l.split()[1] for l in open(sys.argv[1].rsplit("/", 1)[0] + "/release.rows")}
+for p in tomllib.load(open(sys.argv[1], "rb"))["package"]:
+    if p["name"] in rows and p["group"] == "ours":
+        print(p["filename"])
+P
+	local f
+	while read -r f; do
+		[[ -s $IN/cache/$f && -s $IN/cache/$f.sig ]] && continue
+		get "$IN/cache/$f" "$RELEASE_URL/$f"; get "$IN/cache/$f.sig" "$RELEASE_URL/$f.sig"
+	done < "$IN/release.files"
+
+	say "resolve and download the packages (in the ARM system itself, every signature required)"
+	new_root "$WORK/builder"
+	nspawn "$WORK/builder" --bind="$IN:/in" --resolv-conf=replace-host -- /bin/bash /img/in-root.sh resolve
+
+	cmd_lock
+}
+
+cmd_lock() {   # the end of fetch; by hand only when that was cut off after in-root.sh had finished
+	[[ -s $IN/want && -e $IN/version.notes && ! -e $IN/lock.sha256 ]] || die "nothing to lock"
+	say "check our channel's files against the release, and write the lock"
+	toml <<'P'
+import sys, tomllib, hashlib, os
+release = sys.argv[1]
+rows = tomllib.load(open(release, "rb"))["package"]
+cache = os.path.join(os.path.dirname(release), "cache")
+bad = n = 0
+for p in rows:
+    f = os.path.join(cache, p.get("filename", "?"))
+    if os.path.exists(f) and p.get("sha256"):
+        n += 1
+        if hashlib.sha256(open(f, "rb").read()).hexdigest() != p["sha256"]:
+            print("sha256 differs from the release:", p["filename"]); bad += 1
+print(f"{n} files have the release's sha256, {bad} differ")
+sys.exit(bool(bad))
+P
+	(cd "$IN" && find keyring cache sync extra alarm.tar.gz "$V.toml" want release.rows extra.list from-phone.txt epoch -type f -print0 |
+		LC_ALL=C sort -z | xargs -0 sha256sum > lock.sha256)
+	say "fetched $(find "$IN/cache" -name '*.pkg.tar.*' ! -name '*.sig' | wc -l) packages, $(du -sh "$IN" | cut -f1), in $SECONDS s"
+}
+
+cmd_root() {
+	local name=${1:?root NAME} R
+	R=$WORK/root-$name
+	[[ -f $IN/lock.sha256 ]] || die "run: build fetch"
+	need_gb 11
+	local start=$SECONDS
+	say "inputs match their lock"
+	(cd "$IN" && sha256sum -c --quiet lock.sha256) || die "an input changed since fetch"
+	say "install into $R (no network)"
+	new_root "$R"
+	mkdir -p "$OUT" "$WORK/replace-$name"
+	local f
+	for f in ${IMAGE_REPLACE:-}; do cp "$f" "$WORK/replace-$name/"; done
+	nspawn "$R" --bind-ro="$IN:/in" --bind-ro="$WORK/replace-$name:/replace" --private-network --resolv-conf=off -- /bin/bash /img/in-root.sh install
+	sudo ln -sfn /run/systemd/resolve/stub-resolv.conf "$R/etc/resolv.conf"
+	sudo rmdir "$R/in" "$R/img" "$R/replace" 2>/dev/null || true
+	say "root $name in $((SECONDS - start)) s, $(sudo du -sxh "$R" | cut -f1)"
+}
+
+cmd_check() {
+	local name=${1:?check NAME} R rc=0
+	R=$WORK/root-$name
+	[[ -d $R ]] || die "no $R"
+	mkdir -p "$OUT"
+	{
+		echo "== fresh-check"
+		sudo "$here/checks/fresh-check" --image "$R" 2>&1 || echo "fresh-check exit $?"
+		echo "== firmware-owned"
+		sudo "$here/checks/firmware-owned" "$R" 2>&1 || echo "firmware-owned exit $?"
+		echo "== no-our-ids"
+		sudo "$here/checks/no-our-ids" "$R" 2>&1 || echo "no-our-ids exit $?"
+	} | tee "$OUT/$name.check"
+	! grep -q ' exit [0-9]*$' "$OUT/$name.check" || rc=1
+	return $rc
+}
+
+# one line per path: what it is, its mode and owner, and its content
+file_list() {
+	sudo python3 -I - "$1" <<'P'
+import os, sys, stat, hashlib
+root = sys.argv[1]
+out = []
+for top, dirs, files in os.walk(root):
+    for n in dirs + files:
+        p = os.path.join(top, n)
+        s = os.lstat(p)
+        if stat.S_ISLNK(s.st_mode):
+            what = "link " + os.readlink(p)
+        elif stat.S_ISREG(s.st_mode):
+            h = hashlib.sha256()
+            with open(p, "rb") as f:
+                while b := f.read(1 << 20):
+                    h.update(b)
+            what = f"file {s.st_size} {h.hexdigest()}"
+        else:
+            what = "dir" if stat.S_ISDIR(s.st_mode) else "special"
+        out.append(f"{os.path.relpath(p, root)}\t{stat.S_IMODE(s.st_mode):o} {s.st_uid}:{s.st_gid} {what}")
+sys.stdout.buffer.write("".join(x + "\n" for x in sorted(out)).encode("utf-8", "surrogateescape"))
+P
+}
+
+cmd_compare() {
+	local a=${1:?compare A B} b=${2:?compare A B} n
+	for n in "$a" "$b"; do [[ -d $WORK/root-$n ]] && file_list "$WORK/root-$n" > "$OUT/$n.files"; [[ -s $OUT/$n.files ]] || die "no file list of $n"; done
+	python3 -I - "$OUT/$a.files" "$OUT/$b.files" <<'P' | tee "$OUT/compare-$a-$b.txt"
+import sys, collections
+def load(p):
+    return dict(l.rstrip("\n").split("\t", 1) for l in open(p, errors="surrogateescape"))
+a, b = load(sys.argv[1]), load(sys.argv[2])
+only_a, only_b = sorted(a.keys() - b.keys()), sorted(b.keys() - a.keys())
+diff = sorted(k for k in a.keys() & b.keys() if a[k] != b[k])
+print(f"paths: {len(a)} and {len(b)}; only in the first {len(only_a)}, only in the second {len(only_b)}, differ {len(diff)}")
+for title, paths in (("only first", only_a), ("only second", only_b), ("differ", diff)):
+    for p in paths:
+        print(f"{title}: {p}")
+P
+}
+
+cmd_image() {
+	local name=${1:?image NAME} R
+	R=$WORK/root-$name
+	[[ -d $R ]] || die "no $R"
+	mkdir -p "$OUT"
+	local start=$SECONDS suffix=""
+	[[ -f $OUT/$name.check ]] && ! grep -q ' exit [0-9]*$' "$OUT/$name.check" || suffix=-FAILED-CHECKS
+	[[ ! -e $R/usr/share/omamobile-image/replaced.txt ]] || suffix=+replaced$suffix
+	local base=$OUT/omamobile-$CODENAME-$V-$name$suffix
+	# the start image beside it is the kernel package's own, unchanged. It finds this system by its label, pmOS_root
+	local boot=$R/usr/share/omamobile/sm8150/$CODENAME/boot.img
+	[[ $(sha256sum < "$boot" | cut -d' ' -f1) == $(cut -d' ' -f1 "$boot.sha256") ]] || die "the start image differs from the sha256 beside it"
+	cp "$boot" "$base.boot.img"
+	"$here/checks/no-our-ids" --pin-screen "$base.boot.img" || die "this start image is not for everybody's phone"
+	# the kernel package's hook, run here where there is no phone, notes that it couldn't tell which one it is
+	sudo rm -f "$R/var/lib/omamobile/boot/auto-refused"
+	local used; used=$(sudo du -sxm "$R" | cut -f1)
+	need_gb $((used / 1024 + 1))
+	say "btrfs image (root $used MiB)"
+	# made as small as it gets: what stays empty in it, the phone has to write as zeros during the installation, for minutes
+	# and without an answer. The start image grows the file system to the whole disk at each start.
+	local T=$WORK/tree-$name
+	[[ ! -e $T ]] || die "$T exists: an image build was cut off; move $T/@omamobile back to $R"
+	sudo mkdir -p "$T/@home-omamobile" "$T/@snapshots"
+	# the start image takes an empty /home for a lost one and doesn't start the system
+	echo "New: nobody's files yet." | sudo tee "$T/@home-omamobile/.omamobile-home" >/dev/null
+	sudo chmod 644 "$T/@home-omamobile/.omamobile-home"
+	sudo mv "$R" "$T/@omamobile"
+	tree=$T root=$R; trap 'sudo mv "$tree/@omamobile" "$root"' EXIT
+	sudo rm -f "$base.img"; truncate -s 0 "$base.img"
+	local mk=(mkfs.btrfs -q -L pmOS_root --compress zstd:3 --subvol default:@omamobile --subvol rw:@home-omamobile --subvol rw:@snapshots --shrink)
+	if grep -q -- --subvol < <(mkfs.btrfs --help 2>&1); then
+		sudo "${mk[@]}" --rootdir "$T" "$base.img"
+	else   # Ubuntu 24.04's is too old: the new system's own does it. Nothing is written into that system: it is
+		# mounted read-only. norbind: without it the image gets the /dev that systemd-nspawn lays over the system
+		sudo systemd-nspawn -q -D "$T/@omamobile" --read-only --register=no --keep-unit --as-pid2 --pipe --private-network --resolv-conf=off \
+			--bind-ro="$T:/mnt:norbind" --bind="$OUT:/srv" -- "${mk[@]}" --rootdir /mnt "/srv/${base##*/}.img"
+	fi
+	trap - EXIT; sudo mv "$T/@omamobile" "$R"
+	sudo rm "$T/@home-omamobile/.omamobile-home"; sudo rmdir "$T/@home-omamobile" "$T/@snapshots" "$T"
+	btrfs check --readonly "$base.img" > /dev/null 2>&1 || die "btrfs check fails on the image"
+	# what is in the image is what was checked, neither more nor less
+	mkdir -p "$WORK/mnt"; sudo mount -o ro,loop "$base.img" "$WORK/mnt"; trap 'sudo umount "$WORK/mnt"' EXIT
+	file_list "$WORK/mnt" > "$OUT/$name.files"
+	sudo umount "$WORK/mnt"; trap - EXIT
+	file_list "$R" | cmp - "$OUT/$name.files" || die "the image does not hold what is in $R"
+	zstd -q -f -T0 -9 "$base.img" -o "$base.img.zst"
+	(cd "$OUT" && sha256sum "${base##*/}.img.zst" "${base##*/}.boot.img" > "${base##*/}.sha256")
+	say "image in $((SECONDS - start)) s: $base.img.zst $(du -h "$base.img.zst" | cut -f1)"
+}
+
+case ${1:-all} in
+fetch) cmd_fetch ;;
+lock) cmd_lock ;;
+root) cmd_root "${2:-}" ;;
+check) cmd_check "${2:-}" ;;
+image) cmd_image "${2:-}" ;;
+compare) cmd_compare "${2:-}" "${3:-}" ;;
+all)
+	mkdir -p "$WORK"; start=$SECONDS
+	[[ -f $IN/lock.sha256 ]] || cmd_fetch
+	cmd_root a
+	rc=0; cmd_check a || rc=1
+	cmd_image a
+	say "all in $((SECONDS - start)) s, checks $( ((rc == 0)) && echo passed || echo FAILED)"
+	exit $rc ;;
+*) sed -n '3,21p' "$0"; exit 2 ;;
+esac
