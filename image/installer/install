@@ -51,7 +51,6 @@ attached() { fastboot devices 2>/dev/null | awk '$NF == "fastboot" { print $1 }'
 # its own closing line is dropped: after a cut-off run it would not be true
 precheck() { python3 -I -u "$here/precheck.py" "$@" | sed '/^Nothing has been written to the phone\.$/d'; }
 
-# every end but the good one: what is wrong, what state the phone is in, what to do
 # The fingerprint of the main key behind a good signature, from gpg's --status-fd lines; nothing when it isn't good: exactly one signature
 # (GOODSIG and VALIDSIG once each), by a key that wasn't taken back and hasn't ended. gpg says VALIDSIG for those too. Only whole
 # words at a line's start count: the maker's name and a file's name are free text further on.
@@ -61,6 +60,7 @@ good_signer() {
     $2 ~ /^(BADSIG|ERRSIG|EXPSIG|EXPKEYSIG|REVKEYSIG|NODATA|FAILURE|PLAINTEXT)$/ { bad = 1 }
     END { if (good == 1 && valid == 1 && !bad && key ~ /^[0-9A-F]+$/ && length(key) == 40) print key }'
 }
+# every end but the good one: what is wrong, what state the phone is in, what to do
 stop() {
   printf '\nSTOPPED: %s\n' "$*"
   if [[ -e ${me:-/nowhere}/finished ]]; then
