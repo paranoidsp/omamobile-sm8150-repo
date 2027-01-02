@@ -1,4 +1,8 @@
 post_install() {
+  # also in an image that is being built, where nothing can be started
+  systemctl enable omamobile-sm8150-keys.timer >/dev/null 2>&1 || true
+  systemctl daemon-reload >/dev/null 2>&1 || true
+  systemctl start omamobile-sm8150-keys.timer >/dev/null 2>&1 || true
   if [[ -d /etc/pacman.d/gnupg ]]; then
     pacman-key --populate omamobile-sm8150
   fi
@@ -13,4 +17,8 @@ post_install() {
 
 post_upgrade() {
   post_install
+}
+
+pre_remove() {
+  systemctl disable --now omamobile-sm8150-keys.timer >/dev/null 2>&1 || true
 }

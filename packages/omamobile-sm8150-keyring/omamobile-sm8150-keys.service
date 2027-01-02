@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Fetch this year's signing key of the phone's package repository
+Documentation=https://github.com/paranoidsp/omamobile-sm8150-repo
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/omamobile-sm8150-keys-refresh
+TimeoutStartSec=2min
+Nice=15
+PrivateTmp=yes

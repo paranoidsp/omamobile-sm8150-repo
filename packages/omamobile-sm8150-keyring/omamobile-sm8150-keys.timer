@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Once a day, and after a start: this year's signing key of the package repository
+
+[Timer]
+OnBootSec=3min
+# by the clock: a timer that counts running time stands still while the phone sleeps. Persistent: a day switched off is made up for
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

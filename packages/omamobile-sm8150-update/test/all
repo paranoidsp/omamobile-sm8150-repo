@@ -72,10 +72,11 @@ fi
 exec /usr/bin/dd "\$@"
 EOF
   printf '#!/bin/bash\necho "$1 $2" >> %s/notes\n' "$T" > "$T/restart-note"; chmod +x "$T/restart-note"
+  printf '#!/bin/bash\necho keys >> %s/calls; exit 1\n' "$T" > "$T/update-keys"; chmod +x "$T/update-keys"
   chmod +x "$T"/bin/*
   export PATH=$T/bin:$PATH OMAMOBILE_UPDATE_TEST=1 OMAMOBILE_UPDATE_STATE=$T/snap/omamobile-update \
     OMAMOBILE_UPDATE_SNAPDIR=$T/snap OMAMOBILE_UPDATE_SNAPTOOL=snaptool OMAMOBILE_UPDATE_REBOOT="systemctl reboot" \
-    OMAMOBILE_RESTART_NOTE=$T/restart-note \
+    OMAMOBILE_RESTART_NOTE=$T/restart-note OMAMOBILE_UPDATE_KEYS=$T/update-keys \
     OMAMOBILE_UPDATE_BOOTUPDATE=$T/no-kernel-package OMAMOBILE_UPDATE_BOOT_B=$T/boot_b OMAMOBILE_UPDATE_WRITING=$T/writing-boot_b OMAMOBILE_UPDATE_INHIBIT= OMAMOBILE_UPDATE_CARDS=$T/cards OMAMOBILE_UPDATE_HEALTHD=$T/healthd \
     OMAMOBILE_UPDATE_IGNORE=$T/ignore OMAMOBILE_UPDATE_IGNORED=$T/ignored.d OMAMOBILE_UPDATE_WAIT_PERCENT=1 OMAMOBILE_UPDATE_QBOOTCTL=qbootctl \
     OMAMOBILE_UPDATE_MODULES=$T/modules OMAMOBILE_UPDATE_CACHE=$T/cache OMAMOBILE_UPDATE_TOP=$T/top OMAMOBILE_UPDATE_DRI=$T/dri OMAMOBILE_UPDATE_PROC=$T/proc
@@ -108,6 +109,7 @@ setup
 echo "a 2" > "$T/pacman-changes"; echo "old-broken.service loaded failed failed x" > "$T/failed"
 "$tool" run --syu >/dev/null 2>&1
 check "syu: pacman -Syu" "grep -q '^pacman -Syu' $T/calls"
+check "syu: this year's signing key is fetched before pacman, and a failure there stops nothing" "[[ \$(grep -nE '^keys|^pacman -Syu' $T/calls | sed -n 1,2p | cut -d: -f2 | cut -d' ' -f1 | xargs) == 'keys pacman' ]]" "$(cat $T/calls)"
 printf 'old-broken.service loaded failed failed x\ndrill-broken.service loaded failed failed x\n' > "$T/failed"
 : > "$T/calls"
 out=$("$tool" verify 2>&1); rc=$?

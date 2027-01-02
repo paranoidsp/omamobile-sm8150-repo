@@ -47,14 +47,24 @@ need_gb() {
 	((free - $1 >= KEEP_FREE_GB)) || die "$free GB free in $WORK; this step needs $1 and must leave $KEEP_FREE_GB"
 }
 
+# The fingerprint of the main key behind a good signature, from gpg's --status-fd lines; nothing when it isn't good: exactly one signature
+# (GOODSIG and VALIDSIG once each), by a key that wasn't taken back and hasn't ended. gpg says VALIDSIG for those too. Only whole
+# words at a line's start count: the maker's name and a file's name are free text further on.
+good_signer() {
+	awk '!/^\[GNUPG:\] / { next }
+		$2 == "GOODSIG" { good++ } $2 == "VALIDSIG" { valid++; key = $NF }
+		$2 ~ /^(BADSIG|ERRSIG|EXPSIG|EXPKEYSIG|REVKEYSIG|NODATA|FAILURE|PLAINTEXT)$/ { bad = 1 }
+		END { if (good == 1 && valid == 1 && !bad && key ~ /^[0-9A-F]+$/ && length(key) == 40) print key }'
+}
+
 # the signature of FILE (FILE.sig) is by one of the pinned keys; KEYFILE holds the public keys
 signed_by() {
 	local file=$1 keyfile=$2 pins=$3 home fp
 	home=$(mktemp -d "$IN/gnupg/XXXXXX")
 	gpg --homedir "$home" -q --import "$keyfile" 2>/dev/null
-	fp=$(gpg --homedir "$home" --status-fd 1 --verify "$file.sig" "$file" 2>/dev/null | awk '$2=="VALIDSIG" {print $NF; exit}')
+	fp=$(gpg --homedir "$home" --status-fd 1 --verify "$file.sig" "$file" 2>/dev/null | good_signer) || fp=
 	gpgconf --homedir "$home" --kill all 2>/dev/null || true
-	[[ -n $fp && " $pins " == *" $fp "* ]] || die "$(basename "$file"): signature by '${fp:-nobody}', wanted one of: $pins"
+	[[ -n $fp && " $pins " == *" $fp "* ]] || die "$(basename "$file"): the signature is not good (signed by '${fp:-nobody we can name}', wanted one of: $pins). The file was changed on the way, isn't from its maker, or was signed with a key that is no longer used. It is not used. Fetch this repository again and try once more; if it still says this, don't go on and report it."
 }
 
 keyring_pkg() {   # NAME URL PINS

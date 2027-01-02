@@ -44,9 +44,9 @@ jobs:
           ci/public-words "$BASE..HEAD"
       - name: shellcheck
         run: |
-          shellcheck -S warning -s bash packages/omamobile-sm8150-keyring/omamobile-sm8150-repo-enable \
+          shellcheck -S warning -s bash packages/omamobile-sm8150-keyring/omamobile-sm8150-{repo-enable,keys-refresh} \
             packages/omamobile-sm8150-snapshot/pacman-snapshot ci/repo-health ci/check-versions ci/sm8150/build-pkgs \
-            ci/sm8150/publish-release ci/sm8150/select-packages ci/sm8150/test ci/repo-health-test \
+            ci/sm8150/publish-release ci/sm8150/select-packages ci/sm8150/test ci/repo-health-test ci/key-files ci/key-files-test \
             image/build image/in-root.sh image/first-start/image image/reader/make \
             image/installer/install image/installer/back-to-android
       - name: The system image's checks, on made-up files
@@ -54,20 +54,17 @@ jobs:
           pacman -S --noconfirm --needed libarchive cpio zstd lz4 btrfs-progs e2fsprogs
           for t in image/checks/test_*.py; do python3 -B "$t"; done
       - name: The repository order (keyring test)
-        run: bash packages/omamobile-sm8150-keyring/test/all
+        run: |
+          bash packages/omamobile-sm8150-keyring/test/all
+          bash packages/omamobile-sm8150-keyring/test/keys-refresh
       - name: repo-health waits out an upload, and still fails a broken channel
         run: pacman -S --noconfirm --needed libarchive curl && ci/repo-health-test
       - name: Version rules (ci/check-versions)
         run: ci/check-versions
       - name: Key files agree (asc, keyring .gpg, trusted, README)
         run: |
-          fpr() { gpg --show-keys --with-colons "$1" | awk -F: '$1=="fpr"{print $10; exit}'; }
-          a=$(fpr omamobile-sm8150.asc)
-          k=$(fpr packages/omamobile-sm8150-keyring/omamobile-sm8150.gpg)
-          t=$(cut -d: -f1 packages/omamobile-sm8150-keyring/omamobile-sm8150-trusted)
-          echo "asc $a / keyring $k / trusted $t"
-          [ -n "$a" ] && [ "$a" = "$k" ] && [ "$a" = "$t" ]
-          grep -q "$a" README.md
+          ci/key-files
+          ci/key-files-test
       - name: makepkg (with check)
         run: |
           useradd -m ci && chown -R ci: "$GITHUB_WORKSPACE"

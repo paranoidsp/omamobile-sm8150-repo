@@ -1,0 +1,81 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# omamobile-sm8150-keys-refresh with throwaway keys: what it takes from the file in the channel, and above all what it doesn't,
+# whoever wrote that file. No root, no network.
+set -uo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." || exit 1
+for c in gpg gpgv gpgsplit curl flock python3; do command -v $c >/dev/null || { echo "ok - # SKIP no $c"; exit 0; }; done
+t=$(mktemp -d); fails=0 srv=''
+trap 'for h in "$t"/*/; do gpgconf --homedir "$h" --kill all 2>/dev/null; done; [[ -z $srv ]] || kill "$srv"; rm -rf "$t"' EXIT
+ok() { if eval "$2"; then echo "ok - $1"; else echo "not ok - $1"; sed 's/^/    /' "$t/out" 2>/dev/null; fails=1; fi; }
+g() { local h=$t/$1; shift; gpg --homedir "$h" -q --batch --no-permission-warning --pinentry-mode loopback --passphrase '' "$@" 2>/dev/null; }
+fprs() { g "$1" --with-colons --list-keys | awk -F: '$1 == "fpr" { print $10 }'; }
+new() { mkdir -m700 "$t/$1"; g "$1" --quick-gen-key "$1" ed25519 cert never; }
+# the main key with working key A; then B; then A taken back. And somebody else with a key of his own
+new main; M=$(fprs main | head -1); g main --quick-add-key "$M" ed25519 sign 1y; A=$(fprs main | tail -1); g main --export >"$t/A"
+g main --quick-add-key "$M" ed25519 sign 1y; B=$(fprs main | tail -1); g main --export >"$t/AB"
+cp -a "$t/main" "$t/later"; printf 'key 1\nrevkey\ny\n1\n\ny\nsave\n' | gpg --homedir "$t/later" -q --no-tty --pinentry-mode loopback --passphrase '' --command-fd 0 --edit-key "$M" >/dev/null 2>&1; g later --export >"$t/B-only"
+new evil; E=$(fprs evil | head -1); g evil --quick-add-key "$E" ed25519 sign 1y; ES=$(fprs evil | tail -1); g evil --export >"$t/evil-key"
+echo data >"$t/data"; for s in A B; do g main -u "${!s}!" -o "$t/by-$s" --detach-sign "$t/data"; done; g evil -u "$ES!" -o "$t/by-E" --detach-sign "$t/data"
+
+# a phone: pacman's ring as pacman-key makes it (pubring.gpg, its own master key, the main key signed locally and with trust 4)
+R=$t/phone; K=$R/usr/share/pacman/keyrings/omamobile-sm8150; ring=$R/etc/pacman.d/gnupg; out=$R/var/lib/omamobile/sm8150-keys.gpg
+phone() {
+  [[ ! -d $ring ]] || gpgconf --homedir "$ring" --kill all; rm -rf "$R"; mkdir -p "$R"/{run,ch,etc/pacman.d,var/lib/pacman} "${K%/*}"; mkdir -m700 "$ring"; : >"$ring/pubring.gpg"
+  echo "Server = file://$R/ch" >"$R/etc/pacman.d/omamobile-sm8150-mirrorlist"; echo "$M:4:" >"$K-trusted"; : >"$K-revoked"
+  P() { gpg --homedir "$ring" -q --batch --no-permission-warning --pinentry-mode loopback --passphrase '' "$@" 2>/dev/null; }
+  P --quick-gen-key master ed25519 cert never; P --import "$t/A"; P --yes --quick-lsign-key "$M" >/dev/null; P --import-ownertrust "$K-trusted"; P --check-trustdb; }
+run() { local s=$SECONDS; KEYS_REFRESH_ROOT=$R bash ./omamobile-sm8150-keys-refresh >"$t/out" 2>&1; rc=$?; took=$((SECONDS - s)); }
+quiet() { [[ $rc == 0 && ! -s $t/out ]]; }
+in_ring() { P --with-colons --list-keys | grep "$1" >/dev/null; }
+good() { P --status-fd 1 --verify "$1" "$t/data" | awk '$2 == "GOODSIG" { g++ } $2 == "TRUST_FULLY" || $2 == "TRUST_ULTIMATE" { u++ } END { exit !(g == 1 && u == 1) }'; }   # good, and trusted: what pacman asks
+trust() { P --export-ownertrust | grep -v '^#' | sort | sha256sum; P --with-colons --list-keys | awk -F: '$1 == "pub" { print $2, $5 }'; }
+sum() { sha256sum "$ring/pubring.gpg" "$ring/trustdb.gpg" | cut -c1-64 | xargs; }
+as_before() { [[ $(trust) == "$trust0" && $(sum) == "$sum0" ]]; }
+start() { phone; trust0=$(trust); sum0=$(sum); }
+
+start; run; ok "no file in the channel (as today): silent, nothing changed" 'quiet && as_before'
+printf 'Server = https://127.0.0.1:1\n' >"$R/etc/pacman.d/omamobile-sm8150-mirrorlist"; run; ok "no network: silent, at once" 'quiet && as_before && ((took <= 2))'
+python3 -c 'import socket, time
+s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(5); print(s.getsockname()[1], flush=True); time.sleep(60)' >"$t/port" & srv=$!
+until [[ -s $t/port ]]; do sleep 0.1; done
+printf 'Server = https://127.0.0.1:%s\n' "$(<"$t/port")" >"$R/etc/pacman.d/omamobile-sm8150-mirrorlist"; run; ok "a server that never answers: given up after some seconds ($took)" 'quiet && as_before && ((took <= 11))'
+printf 'Server = http://127.0.0.1:%s\n' "$(<"$t/port")" >"$R/etc/pacman.d/omamobile-sm8150-mirrorlist"; run; ok "not over plain http" 'quiet && ((took <= 1))'
+
+start; ok "before: A is good, B unknown" 'good "$t/by-A" && ! good "$t/by-B"'
+cp "$t/AB" "$R/ch/main-key-public.asc"; run; ok "B is taken" '[[ $rc == 0 ]] && good "$t/by-B" && good "$t/by-A" && in_ring "$B"'
+ok "and nobody is trusted more or less than before" '[[ $(trust) == "$trust0" ]]'
+ok "the copy for the small updates knows B, and anybody may read it" '[[ $(stat -c %a "$out") == 644 ]] && gpgv --homedir "$t/evil" --keyring "$out" "$t/by-B" "$t/data" 2>/dev/null'
+before=$(sum; stat -c %Y.%i "$ring/pubring.gpg" "$out"); run; ok "the same file again: silent, nothing written" 'quiet && [[ $(sum; stat -c %Y.%i "$ring/pubring.gpg" "$out") == "$before" ]]'
+g main --armor --export >"$R/ch/main-key-public.asc"; run; ok "nor for the same keys written another way (armor)" 'quiet && [[ $(sum; stat -c %Y.%i "$ring/pubring.gpg" "$out") == "$before" ]]'
+cp "$t/A" "$R/ch/main-key-public.asc"; run; ok "an old file takes nothing away" 'quiet && good "$t/by-B"'
+cp "$t/B-only" "$R/ch/main-key-public.asc"; run; ok "A taken back by the main key: refused from now on, B stays" '! good "$t/by-A" && good "$t/by-B" && [[ $(trust) == "$trust0" ]]'
+cp "$t/AB" "$R/ch/main-key-public.asc"; run; ok "and the file from before doesn't bring it back" '! good "$t/by-A"'
+start; cp "$t/AB" "$R/ch/main-key-public.asc"; : >"$R/var/lib/pacman/db.lck"; run; ok "pacman at work: later" '[[ $rc == 0 ]] && as_before'
+
+# whoever can write to the channel, but has no key of ours
+start; head -c 2000000 /dev/zero >"$R/ch/main-key-public.asc"; run; ok "hostile: a huge file" '[[ $rc == 0 ]] && grep -q "too large" "$t/out" && as_before'
+rm "$R/ch/main-key-public.asc"; ln -s /dev/zero "$R/ch/main-key-public.asc"; run; ok "hostile: one without an end" '[[ $rc == 0 ]] && as_before && ((took <= 11))'
+rm "$R/ch/main-key-public.asc"; { cat "$t/AB"; head -c 200000 /dev/urandom; } >"$R/ch/main-key-public.asc"; run; ok "hostile: good keys first, then too much: none of it" '[[ $rc == 0 ]] && as_before'
+echo rubbish >"$R/ch/main-key-public.asc"; run; ok "rubbish" '[[ $rc == 0 ]] && as_before'
+cat "$t/evil-key" >"$R/ch/main-key-public.asc"; run; ok "hostile: only somebody else's key" '[[ $rc == 0 ]] && as_before && ! in_ring "$E" && ! in_ring "$ES"'
+cat "$t/evil-key" "$t/AB" >"$R/ch/main-key-public.asc"; run; ok "hostile: his key beside ours: ours is taken, his isn't" 'good "$t/by-B" && ! in_ring "$E" && ! good "$t/by-E" && ! gpg --homedir "$t/evil" --show-keys --with-colons "$out" 2>/dev/null | grep -q "$E"'
+# packets put together by hand: his name, and his signing key, under our main key
+mkdir "$t/pm" "$t/pe"; (cd "$t/pm" && gpgsplit "$t/AB"); (cd "$t/pe" && gpgsplit "$t/evil-key")
+m=("$t"/pm/*) e=("$t"/pe/*)     # pub, uid, sig, sub, sig, ...
+start; cat "${m[0]}" "${m[1]}" "${m[2]}" "${e[1]}" "${e[2]}" "${m[@]:3}" >"$R/ch/main-key-public.asc"; run
+ok "hostile: another name on our key, signed by him" '[[ $rc == 0 ]] && good "$t/by-B" && ! P --with-colons --list-keys | grep -q ":evil:" && [[ $(trust) == "$trust0" ]]'
+start; cat "${m[0]}" "${e[1]}" "${m[2]}" "${m[@]:3}" >"$R/ch/main-key-public.asc"; run; ok "hostile: our name replaced by another" '[[ $rc == 0 ]] && good "$t/by-A" && ! P --with-colons --list-keys | grep -q ":evil:"'
+start; cat "${m[@]}" "${e[3]}" "${e[4]}" >"$R/ch/main-key-public.asc"; run; ok "hostile: his signing key put under our main key" '[[ $rc == 0 ]] && ! in_ring "$ES" && ! good "$t/by-E" && good "$t/by-B"'
+mkdir -m700 "$t/mix"; g mix --import "$t/AB"; g evil --export-secret-keys | g mix --import; g mix --yes --quick-sign-key "$M" >/dev/null; g mix --export "$M" >"$t/certified"
+start; cp "$t/certified" "$R/ch/main-key-public.asc"; run; ok "other people's signatures on our key stay outside (that is how a key is made huge)" '[[ $rc == 0 ]] && good "$t/by-B" && ! P --with-colons --list-sigs | grep "^sig" | grep -q "${E: -16}"'
+# the main key itself taken back: the certificate lies on the sticks without a passphrase
+sed 's/^:---/---/' "$t/main/openpgp-revocs.d/$M.rev" >"$t/rev"; cp -a "$t/main" "$t/dead"; g dead --import "$t/rev"; g dead --export >"$t/dead-key"
+ok "(the made-up file really says: revoked)" 'gpg --homedir "$t/evil" --show-keys --with-colons "$t/dead-key" 2>/dev/null | grep -q "^pub:r"'
+start; cp "$t/dead-key" "$R/ch/main-key-public.asc"; run; ok "hostile: a real revocation of the main key: not used, so updates go on" '[[ $rc == 0 ]] && grep -q "revoked or has ended" "$t/out" && as_before && good "$t/by-A"'
+P --import "$t/dead-key"; ok "(a plain import of that file would have left the phone without a key)" '! good "$t/by-A"'
+start; cp "$t/rev" "$R/ch/main-key-public.asc"; run; ok "hostile: the revocation alone" '[[ $rc == 0 ]] && as_before && good "$t/by-A"'
+cat "$t/AB" "$t/rev" >"$R/ch/main-key-public.asc"; run; ok "hostile: behind a good key" '[[ $rc == 0 ]] && good "$t/by-A"'
+start; echo "$M" >"$K-revoked"; cp "$t/AB" "$R/ch/main-key-public.asc"; run; ok "a main key that the keyring package took back gets nothing new" 'quiet && as_before'
+start; echo "$E:4:" >>"$K-trusted"; cp "$t/evil-key" "$R/ch/main-key-public.asc"; run; ok "a trusted key that pacman doesn't have yet is left to the package's install step" '[[ $rc == 0 ]] && ! in_ring "$E"'
+exit $fails

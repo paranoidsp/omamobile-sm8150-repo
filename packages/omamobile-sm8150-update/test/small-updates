@@ -207,14 +207,79 @@ class Small(unittest.TestCase):
 
     def test_a_list_that_isnt_ours_is_not_used(self):
         self.publish(self.entry("cam", "1.1-1"), key=1)
-        self.untouched("no good signature")
+        self.untouched("signature of the files is not good")
         self.publish(self.entry("cam", "1.1-1"))
         f = self.t / "testing/small-updates.json.asc"
         f.write_text(f.read_text().replace("the cam", "the CAM"))
-        self.untouched("no good signature")
+        self.untouched("signature of the files is not good")
         self.publish(self.entry("cam", "1.1-1"))
         self.put("usr/share/pacman/keyrings/omamobile-sm8150-revoked", self.fpr[0] + "\n")
-        self.untouched("no good signature")
+        self.untouched("signature of the files is not good")
+
+    def signed_by_subkey(self, *more):
+        """A main key with a signing key under it, the list signed by that, then more done to the main key. Returns both fingerprints."""
+        home = tempfile.mkdtemp(prefix="su-m.")
+        self.addCleanup(shutil.rmtree, home, True)
+        self.addCleanup(subprocess.run, ["gpgconf", "--homedir", home, "--kill", "all"], capture_output=True)
+        past = ("--faked-system-time", "20250101T000000") if "ended" in more else ()
+        gpg(home, *past, "--quick-gen-key", "[GNUPG:] GOODSIG made up", "ed25519", "cert", "never")     # a name that looks like gpg's answer
+        listed = lambda: [l.split(":")[9] for l in gpg(home, "--list-keys", "--with-colons").splitlines() if l.startswith("fpr")]
+        main = listed()[0]
+        gpg(home, *past, "--quick-add-key", main, "ed25519", "sign", "30d")
+        self.entry("cam", "1.1-1")
+        f = self.t / "testing/small-updates.json.asc"
+        text = subprocess.run(["gpg", "--homedir", home, "-q", "--batch", "--decrypt", str(f)], capture_output=True, text=True).stdout
+        gpg(home, *past, "--clearsign", "-o", str(f), input=text)
+        ring = "usr/share/pacman/keyrings/omamobile-sm8150"
+        self.put(ring + ".gpg", gpg(home, "--armor", "--export"))
+        self.put(ring + "-trusted", f"{main}:4:\n{self.fpr[0]}:4:\n")
+        if "taken back" in more:
+            subprocess.run(["gpg", "--homedir", home, "-q", "--no-tty", "--pinentry-mode", "loopback", "--passphrase", "", "--command-fd", "0",
+                            "--edit-key", main], input="key 1\nrevkey\ny\n1\n\ny\nsave\n", capture_output=True, text=True)
+        return home, main
+
+    def test_a_signing_key_under_a_main_key(self):
+        self.signed_by_subkey()
+        self.assertNotIn("not good", self.tool("check"))
+
+    def test_a_key_taken_back_or_ended_is_refused(self):
+        home, main = self.signed_by_subkey("taken back")
+        self.assertNotIn("not good", self.tool("check"))       # the package's file doesn't know it yet ...
+        fresh = self.t / "var/lib/omamobile/sm8150-keys.gpg"
+        fresh.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["gpg", "--homedir", home, "-q", "--batch", "--yes", "-o", str(fresh), "--export"], check=True)
+        self.untouched("not good")                             # ... the one fetched since does, and counts first
+        fresh.unlink()
+        self.put("usr/share/pacman/keyrings/omamobile-sm8150.gpg", gpg(home, "--armor", "--export"))
+        self.untouched("not good")
+
+    def test_a_signing_key_that_ended_is_refused(self):
+        self.signed_by_subkey("ended")
+        self.untouched("not good")
+
+    def test_gpgs_answer_can_t_be_made_up(self):
+        import importlib.machinery, importlib.util
+        l = importlib.machinery.SourceFileLoader("small", str(TOOL))
+        m = importlib.util.module_from_spec(importlib.util.spec_from_loader("small", l))
+        l.exec_module(m)
+        f, o = "A" * 40, "B" * 40
+        good, valid = "[GNUPG:] GOODSIG 1234 some body\n", f"[GNUPG:] VALIDSIG {o} 2027-01-02 1 0 4 0 22 8 00 {f}\n"
+        self.assertEqual(m.good_signer("[GNUPG:] NEWSIG\n" + good + valid + "[GNUPG:] TRUST_UNDEFINED 0 pgp\n"), f)
+        for bad in ("", good, valid, good + good + valid, good + valid + valid, "x" + good + valid, good + " " + valid,
+                    "[GNUPG:] EXPKEYSIG 1234 [GNUPG:] GOODSIG 1234 x\n" + valid, "[GNUPG:] REVKEYSIG 1234 GOODSIG\n" + valid,
+                    "[GNUPG:] REVKEYSIG 1234 x\r[GNUPG:] GOODSIG 1\n" + valid, "[GNUPG:] REVKEYSIG 1234 x\x0b\u2028[GNUPG:] GOODSIG 1\n" + valid,
+                    good + valid + "[GNUPG:] ERRSIG 99 22 8 00 1 9\n", good + valid + "[GNUPG:] BADSIG 99 x\n", good + valid + "[GNUPG:] EXPSIG 99 x\n",
+                    good + valid.replace(f, f[:39])):
+            self.assertIsNone(m.good_signer(bad), repr(bad))
+
+    def test_this_years_key_is_fetched_first(self):
+        self.put("usr/lib/omamobile/update-keys", f"#!/bin/bash\necho keys >>{self.t}/keys-calls\nexit 1\n")
+        (self.t / "usr/lib/omamobile/update-keys").chmod(0o755)
+        self.tool("check")
+        self.assertFalse((self.t / "keys-calls").exists(), "check changes nothing")
+        self.tool("run")
+        self.assertTrue((self.t / "keys-calls").exists())
+        self.assertEqual(self.has("cam"), "1.1-1")
 
     def test_text_around_the_signed_part_is_not_read(self):
         f = self.t / "testing/small-updates.json.asc"

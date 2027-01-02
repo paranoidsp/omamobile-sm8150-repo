@@ -83,7 +83,7 @@ The computer talks to the helper system over a network that appears on the USB c
 ## When to stop and ask
 
 - The tool says the phone no longer starts from slot b, or has given up on slot b. **Do not change the slot yourself.**
-- The tool says the signature of the download is wrong.
+- The tool says that the signature of the files is not good.
 - It says DONE, but the screen stays dark for 3 minutes, or your PIN is accepted and the system does not start.
 - The same FAILED twice.
 

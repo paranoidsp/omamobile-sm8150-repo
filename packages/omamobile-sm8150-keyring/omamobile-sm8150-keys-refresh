@@ -1,0 +1,65 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# omamobile-sm8150-keys-refresh: before an update, fetch the public part of the repository's main key again, so that the phone
+# knows the key that signs this year, and the ones that were taken back. Without it a phone that was off while the signing key
+# changed refuses the new package database, and can't get the package that would tell it.
+# Daily from its timer, and from both updaters (as /usr/lib/omamobile/update-keys). Root. Always exit 0: an update goes on
+# with the keys there are. Nothing in the channel, no network, nothing new: silent.
+#
+# It never decides whom to trust. The file needs no signature: a signing key in it counts only with the main key's signature on
+# it, which gpg checks. And only this is taken from the file, whoever wrote it:
+#   - at most 64 KiB; gpg gets ten seconds
+#   - main keys this phone trusts already (omamobile-sm8150-trusted, without -revoked); other keys stay outside
+#   - only what the main key signed itself: no other people's signatures, and no name it didn't sign
+#   - nothing of a main key that the file says is revoked or ended. That would leave the phone without any key; a main key is
+#     taken back by the keyring package, which brings the next one.
+# The small updates read the same keys from $OUT: pacman's own are in a folder only root may open.
+set -uo pipefail
+export LC_ALL=C
+R=${KEYS_REFRESH_ROOT:-}     # tests only: a prefix for every path below
+RING=$R/etc/pacman.d/gnupg KEYS=$R/usr/share/pacman/keyrings/omamobile-sm8150
+LIST=$R/etc/pacman.d/omamobile-sm8150-mirrorlist OUT=$R/var/lib/omamobile/sm8150-keys.gpg LOCK=$R/run/omamobile-sm8150-keys.lock
+FILE=main-key-public.asc
+say() { echo "omamobile-sm8150-keys-refresh: $*" >&2; }
+umask 077
+base=$(sed -n '/^[[:space:]]*Server[[:space:]]*=/ { s/^[^=]*=[[:space:]]*//p; q }' "$LIST" 2>/dev/null)
+[[ -n $base && -s $RING/pubring.gpg ]] || exit 0
+case $base in https://*) proto='=https' ;; *) [[ -n $R ]] && proto='=https,file' || exit 0 ;; esac
+exec 9>>"$LOCK" || exit 0
+flock -n 9 || exit 0
+t=$(mktemp -d) || exit 0; trap 'rm -rf "$t"' EXIT
+
+# a hostile or broken server may also send without end: head and the clock stop it
+timeout 10 curl -fsSL --proto "$proto" --proto-redir "$proto" --connect-timeout 4 --max-time 8 "$base/$FILE" 2>/dev/null | head -c 65537 >"$t/file"
+((PIPESTATUS[0] == 0)) || { [[ $(stat -c %s "$t/file") -le 65536 ]] || say "the key file is too large: not used"; exit 0; }
+[[ -s $t/file ]] || exit 0
+(($(stat -c %s "$t/file") <= 65536)) || { say "the key file is too large: not used"; exit 0; }
+
+g() { local h=$1; shift; timeout 10 gpg --homedir "$h" --batch --no-autostart --no-auto-check-trustdb --quiet "$@" 2>/dev/null; }
+# a key out of pacman's ring, read only: gpg never opens the folder itself, where a second start at a bad moment leaves a new empty ring
+held() { g "$t/read" --no-default-keyring --keyring "$RING/pubring.gpg" --export "$1"; }
+mkdir "$t/new" "$t/read" "$t/out"
+g "$t/new" --import-options self-sigs-only --import "$t/file" || { say "the key file can't be read: not used"; exit 0; }
+
+trusted=$(sed -n 's/^\([0-9A-F]\{40\}\):.*/\1/p' "$KEYS-trusted" 2>/dev/null)
+for key in $trusted; do
+  ! grep -qxF "$key" "$KEYS-revoked" 2>/dev/null || continue
+  state=$(g "$t/new" --with-colons --list-keys "$key" | awk -F: '$1 == "pub" { s = $2 } $1 == "fpr" && !f { f = $10 } END { print f, s }')
+  [[ ${state% *} == "$key" ]] || continue
+  case ${state#* } in r|e|d|i) say "the file says the main key $key is revoked or has ended: not used"; continue ;; esac
+  held "$key" >"$t/old"; [[ -s $t/old ]] || continue     # pacman doesn't have it yet: the package's install step brings it
+  g "$t/new" --export-options export-minimal --export "$key" >"$t/one"; [[ -s $t/one ]] || continue
+  # anything new? Merge both outside, and write pacman's ring only when the result differs: about once a year
+  rm -rf "$t/merge"; mkdir "$t/merge"; g "$t/merge" --import "$t/old"
+  before=$(g "$t/merge" --export "$key" | sha256sum); g "$t/merge" --import "$t/one"
+  if [[ $(g "$t/merge" --export "$key" | sha256sum) != "$before" ]]; then
+    [[ ! -e $R/var/lib/pacman/db.lck ]] || { say "pacman is at work: later"; exit 0; }
+    if g "$RING" --no-permission-warning --import "$t/one"; then say "new: the signing keys of $key"; else say "the keys of $key could not be taken"; fi
+  fi
+  held "$key" >"$t/now" && g "$t/out" --import "$t/now"
+done
+g "$t/out" --export-options export-minimal --export >"$t/all"
+if [[ -s $t/all ]] && ! cmp -s "$t/all" "$OUT"; then
+  install -d -m755 "${OUT%/*}" && install -m644 "$t/all" "$OUT.new" && mv "$OUT.new" "$OUT"
+fi
+exit 0

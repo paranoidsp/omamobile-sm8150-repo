@@ -63,6 +63,8 @@ BOOT_ID = ROOT + "/proc/sys/kernel/random/boot_id"
 DRM = ROOT + "/sys/class/drm"
 MIRRORLIST = ROOT + "/etc/pacman.d/omamobile-sm8150-mirrorlist"
 KEYS = ROOT + "/usr/share/pacman/keyrings/omamobile-sm8150"
+FRESH_KEYS = ROOT + "/var/lib/omamobile/sm8150-keys.gpg"     # the same keys as fetched last (omamobile-sm8150-keys-refresh)
+REFRESH = ROOT + "/usr/lib/omamobile/update-keys"
 STATE = ROOT + "/.snapshots/omamobile-small-updates"
 SNAPS = ROOT + "/.snapshots"
 RUNNING = STATE + "/running.json"
@@ -246,6 +248,29 @@ def fetch(url, to, limit):
         raise Later("could not get %s (%s)" % (url.rsplit("/", 1)[1], err.strip()[-120:] or rc))
 
 
+BAD_SIGNATURE = ("they were changed on the way, aren't from us, or were signed with a key that is no longer used. Nothing of them is "
+                 "used. The phone looks again later; a normal update also brings new keys")
+
+
+def good_signer(status):
+    """The fingerprint of the main key behind a good signature, from gpg's --status-fd lines; None when it isn't good: exactly
+    one signature (GOODSIG and VALIDSIG once each), by a key that wasn't taken back and hasn't ended. gpgv says VALIDSIG for
+    those too. Only whole words at a line's start count: names in a key are free text further on."""
+    lines = [l.split() for l in status.split("\n") if l.startswith("[GNUPG:] ")]
+    said = [l[1] for l in lines if len(l) > 1]
+    valid = [l for l in lines if l[1:2] == ["VALIDSIG"]]
+    if (said.count("GOODSIG") != 1 or len(valid) != 1 or not re.fullmatch("[0-9A-F]{40}", valid[0][-1])
+            or set(said) & {"BADSIG", "ERRSIG", "EXPSIG", "EXPKEYSIG", "REVKEYSIG", "NODATA", "FAILURE"}):
+        return None
+    return valid[0][-1]
+
+
+def refresh_keys():
+    """Before the list is read: this year's signing key. Quiet, some seconds at most, and nothing depends on it."""
+    if os.access(REFRESH, os.X_OK):
+        sh(REFRESH, timeout=40)
+
+
 def signed_text(path, tmp, detached=None):
     """The signed text of a clearsigned file, or True for a file with a detached signature, when a trusted key made it"""
     ring = os.path.join(tmp, "ring.gpg")
@@ -257,11 +282,13 @@ def signed_text(path, tmp, detached=None):
     how = [detached, path] if detached else ["--output", out, path]
     if os.path.exists(out):
         os.unlink(out)
-    rc, status, _ = sh("gpgv", "--homedir", tmp, "--keyring", ring, "--status-fd", "1", *how)
-    signer = re.search(r"^\[GNUPG:\] VALIDSIG .*\b([0-9A-F]{40})$", status, re.M)
+    # the fetched ones first: gpgv takes the first it finds, and these know what was taken back since the package was made
+    rings = [a for r in (FRESH_KEYS, ring) if os.path.exists(r) for a in ("--keyring", r)]
+    rc, status, _ = sh("gpgv", "--homedir", tmp, *rings, "--status-fd", "1", *how)
+    signer = good_signer(status)
     trusted = {l.split(":")[0].strip() for l in word(KEYS + "-trusted").splitlines()}
     revoked = {l.strip() for l in word(KEYS + "-revoked").splitlines()}
-    if rc or not signer or signer[1] not in trusted - revoked:
+    if rc or not signer or signer not in trusted - revoked:
         return None
     if detached:
         return True
@@ -275,7 +302,7 @@ def read_list(tmp):
     fetch(base + "/" + LIST, f, 1024 ** 2)
     text = signed_text(f, tmp)
     if text is None:
-        raise Later("the list of small updates has no good signature: not used")
+        raise Later("the signature of the files is not good: " + BAD_SIGNATURE)
     d = json.loads(text)
     if d["format"] != 1 or d["channel"] != channel:
         raise Later("the list is for %s, format %s: not used" % (d["channel"], d["format"]))
@@ -816,6 +843,8 @@ def run(dry):
     FETCH_END = time.monotonic() + FETCH_LIMIT
     # awake for the downloads: the timer often fires in one of the short wakes of a sleeping phone
     with tempfile.TemporaryDirectory(prefix="small-updates-") as tmp, Awake("sleep", FETCH_LIMIT):
+        if not dry:
+            refresh_keys()
         d, base = read_list(tmp)
         if not dry:
             save(STATE + "/serial", d["serial"])
@@ -967,6 +996,8 @@ def release(dry):
         raise Later("nobody is logged in")
     FETCH_END = time.monotonic() + FETCH_LIMIT     # the signed list; pacman fetches the rest
     with tempfile.TemporaryDirectory(prefix="release-update-") as tmp:
+        if not dry:
+            refresh_keys()
         d, base = read_list(tmp)
         r = d.get("release")
         have = installed()

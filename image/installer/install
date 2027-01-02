@@ -52,6 +52,15 @@ attached() { fastboot devices 2>/dev/null | awk '$NF == "fastboot" { print $1 }'
 precheck() { python3 -I -u "$here/precheck.py" "$@" | sed '/^Nothing has been written to the phone\.$/d'; }
 
 # every end but the good one: what is wrong, what state the phone is in, what to do
+# The fingerprint of the main key behind a good signature, from gpg's --status-fd lines; nothing when it isn't good: exactly one signature
+# (GOODSIG and VALIDSIG once each), by a key that wasn't taken back and hasn't ended. gpg says VALIDSIG for those too. Only whole
+# words at a line's start count: the maker's name and a file's name are free text further on.
+good_signer() {
+  awk '!/^\[GNUPG:\] / { next }
+    $2 == "GOODSIG" { good++ } $2 == "VALIDSIG" { valid++; key = $NF }
+    $2 ~ /^(BADSIG|ERRSIG|EXPSIG|EXPKEYSIG|REVKEYSIG|NODATA|FAILURE|PLAINTEXT)$/ { bad = 1 }
+    END { if (good == 1 && valid == 1 && !bad && key ~ /^[0-9A-F]+$/ && length(key) == 40) print key }'
+}
 stop() {
   printf '\nSTOPPED: %s\n' "$*"
   if [[ -e ${me:-/nowhere}/finished ]]; then
@@ -140,10 +149,10 @@ get_files() {
   home=$(mktemp -d)
   gpg --homedir "$home" --batch --no-autostart -q --import "$here/omamobile-sm8150.asc" 2>/dev/null || true
   signer=$(gpg --homedir "$home" --batch --no-autostart --status-fd 1 --verify "$files/$INDEX.sig" "$files/$INDEX" 2>/dev/null |
-    awk '$2 == "VALIDSIG" { print $NF }') || signer=
+    good_signer) || signer=
   rm -rf "$home"
   [[ $signer == "$FINGERPRINT" ]] ||
-    stop "The signature of the files is wrong: they are not used. Don't try to get around this."
+    stop "The signature of the files is not good: they were changed on the way, aren't from us, or were signed with a key that is no longer used. Nothing of them is used. Download the installer again; if it still says this, don't go on and report it."
   # the signed list: only plain names of this phone's files, and exactly one of each kind (the system may be in parts)
   ! grep -qvE '^[0-9a-f]{64}  omamobile-guacamoleb-[A-Za-z0-9.+_-]+$' "$files/$INDEX" || stop "$INDEX holds something this script doesn't know."
   names=$(cut -c67- "$files/$INDEX")

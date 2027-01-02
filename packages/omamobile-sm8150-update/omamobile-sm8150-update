@@ -76,6 +76,7 @@ BOOTUPDATE=${OMAMOBILE_UPDATE_BOOTUPDATE:-/usr/bin/omamobile-sm8150-boot-update}
 CARDS=${OMAMOBILE_UPDATE_CARDS:-/proc/asound/cards}
 DRI=${OMAMOBILE_UPDATE_DRI:-/dev/dri}
 PROC=${OMAMOBILE_UPDATE_PROC:-/proc}
+KEYS=${OMAMOBILE_UPDATE_KEYS:-/usr/lib/omamobile/update-keys}   # the keyring package's: this year's signing key
 HEALTHD=${OMAMOBILE_UPDATE_HEALTHD:-/usr/lib/omamobile/update-health.d}
 IGNORE=${OMAMOBILE_UPDATE_IGNORE:-/etc/omamobile/update-health-ignore}
 IGNORED=${OMAMOBILE_UPDATE_IGNORED:-/usr/lib/omamobile/update-health-ignore.d}   # packaged known-flaky units
@@ -553,6 +554,7 @@ cmd_run() {
     OMAMOBILE_SNAPSHOT=off $PACMAN -U --noconfirm "${files[@]}" || rc=$?
   else
     # Omarchy's pacman hook refuses a -Syu that isn't "omarchy update"; this is its own switch for one that is meant
+    [[ ! -x $KEYS ]] || timeout 40 "$KEYS" || true     # pacman checks the database before it can fetch a new keyring
     OMARCHY_ALLOW_DIRECT_PACMAN=1 OMAMOBILE_SNAPSHOT=off $PACMAN -Syu --noconfirm "${ign[@]}" || rc=$?
     ((rc)) || install_ours "${ign[@]}" || rc=$?
   fi

@@ -85,3 +85,14 @@ GNUPGHOME=$t/g_esub gpg -q --batch --armor --export "$esfpr" > "$t/esub.asc"
 set +e; out=$(PATH=$t/bin:$PATH HEALTH_PAUSE=1 HEALTH_WAIT=4 HEALTH_RELEASES=http://x "$here/repo-health" testing "$t/esub.asc" 2>&1); rc=$?; set -e
 want 1 "KEYEXPIRED" "a signature from an expired subkey fails"
 rm -rf "$t/ch"; health; want 0 "no testing channel yet" "no release yet is a note"
+# The reminder: a signing subkey that ends soon, under a main key that doesn't
+for d in 30 90; do
+  mkdir -m700 "$t/g_soon$d"; q=(gpg --homedir "$t/g_soon$d" -q --batch --pinentry-mode loopback --passphrase '')
+  "${q[@]}" --quick-gen-key 'soon <so@example.invalid>' ed25519 cert never 2>/dev/null
+  sofpr=$("${q[@]}" --list-keys --with-colons | awk -F: '$1=="fpr"{print $10; exit}')
+  "${q[@]}" --quick-add-key "$sofpr" ed25519 sign ${d}d 2>/dev/null; "${q[@]}" --armor --export > "$t/soon.asc"
+  channel; for f in "$t"/ch/*[!g]; do [[ $f == *.sig ]] || "${q[@]}" --yes --detach-sign -o "$f.sig" "$f"; done
+  set +e; out=$(PATH=$t/bin:$PATH HEALTH_PAUSE=1 HEALTH_WAIT=4 HEALTH_RELEASES=http://x "$here/repo-health" testing "$t/soon.asc" 2>&1); rc=$?; set -e
+  if ((d == 30)); then want 0 "::warning title=Signing key ends in" "a working key that ends in 30 days: a reminder, and no failure"
+  else want 0 "1 packages checked" "one with 90 days left"; [[ $out != *::warning* ]] || { echo "not ok - reminded too early"; exit 1; }; fi
+done

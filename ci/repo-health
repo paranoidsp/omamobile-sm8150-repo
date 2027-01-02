@@ -36,6 +36,17 @@ verify() {  # file sig: GOODSIG + VALIDSIG for the repository key; reject expire
     && grep -Eq "^\[GNUPG:\] VALIDSIG .* $fpr\$" <<<"$st" \
     && ! grep -Eq "^\[GNUPG:\] (BADSIG|ERRSIG)\b" <<<"$st"
 }
+ending() {  # a reminder 60 days before the key that signs now (not the main key over it) ends: no phone can update after that
+  local key end days
+  key=$(gpg --batch --status-fd 1 --verify "$2" "$1" 2>/dev/null | awk '/^\[GNUPG:\] VALIDSIG / { print $3; exit }')
+  end=$(gpg --batch --with-colons --list-keys "$fpr" 2>/dev/null |
+    awk -F: -v k="$key" '$1 == "pub" || $1 == "sub" { e = $7 } $1 == "fpr" && $10 == k { print e; exit }')
+  [[ $end =~ ^[0-9]+$ ]] || return 0
+  days=$(((end - $(date +%s)) / 86400))
+  ((days <= 60)) || return 0
+  echo "note: the signing key $key ends in $days days"
+  echo "::warning title=Signing key ends in $days days::$ch is signed with $key, which ends on $(date -u -d "@$end" +%F). After that no phone updates. Make the next one: main-key renew."
+}
 get() { rm -f "$1"; curl -fsSL --retry 2 --retry-all-errors -o "$1" "$base/$2"; }
 
 look() {  # one whole check of the channel; sets fail
@@ -46,7 +57,7 @@ look() {  # one whole check of the channel; sets fail
     bad "$ch: the release has no database"; return
   fi
   get "$tmp/db.sig" omamobile-sm8150.db.sig || bad "$ch: no database signature"
-  if verify "$tmp/db" "$tmp/db.sig"; then echo "ok - $ch: database signed by $fpr"; else bad "$ch: database signature"; fi
+  if verify "$tmp/db" "$tmp/db.sig"; then echo "ok - $ch: database signed by $fpr"; ending "$tmp/db" "$tmp/db.sig"; else bad "$ch: database signature"; fi
   if ! bsdtar -xf "$tmp/db" -C "$tmp/x"; then bad "$ch: the database can't be read"; return; fi
   for d in "$tmp"/x/*/desc; do
     [[ -f $d ]] || { bad "$ch: the database lists no package"; return; }

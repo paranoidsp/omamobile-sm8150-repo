@@ -2,13 +2,15 @@
 # The key that signs the [omamobile-sm8150] repository, its pacman.conf section and its mirrorlist.
 # Phones install it once by hand (see the repository README); after that it updates itself like any package.
 pkgname=omamobile-sm8150-keyring
-pkgver=20261229
+pkgver=20261230
 pkgrel=1
 pkgdesc="Signing key, pacman.conf section and mirrorlist for the [omamobile-sm8150] repository (OnePlus 7 / 7T)"
 arch=(any)
 url="https://github.com/paranoidsp/omamobile-sm8150-repo"
 license=(MIT)
+depends=(bash pacman gnupg curl coreutils util-linux)   # omamobile-sm8150-keys-refresh
 install=$pkgname.install
+
 # the mirrorlist picks the channel (testing or stable): the owner's edit survives upgrades
 backup=(etc/pacman.d/omamobile-sm8150-mirrorlist)
 
@@ -21,5 +23,10 @@ package() {
   install -Dm644 "$startdir/omamobile-sm8150.conf" "$pkgdir/etc/pacman.d/omamobile-sm8150.conf"
   install -Dm644 "$startdir/omamobile-sm8150-mirrorlist" "$pkgdir/etc/pacman.d/omamobile-sm8150-mirrorlist"
   install -Dm755 "$startdir/omamobile-sm8150-repo-enable" "$pkgdir/usr/bin/omamobile-sm8150-repo-enable"
+  # the main key's public file, fetched again before an update: this year's signing key
+  install -Dm755 "$startdir/omamobile-sm8150-keys-refresh" "$pkgdir/usr/bin/omamobile-sm8150-keys-refresh"
+  install -d "$pkgdir/usr/lib/omamobile"
+  ln -s /usr/bin/omamobile-sm8150-keys-refresh "$pkgdir/usr/lib/omamobile/update-keys"   # its device-neutral name, for the update sheet
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$startdir"/omamobile-sm8150-keys.{service,timer}
   install -Dm644 "$startdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

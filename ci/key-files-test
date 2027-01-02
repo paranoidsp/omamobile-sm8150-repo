@@ -1,0 +1,23 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Offline test of ci/key-files with throwaway keys.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd); t=$(mktemp -d); trap 'gpgconf --homedir "$t/g" --kill all 2>/dev/null || true; rm -rf "$t"' EXIT
+mkdir -m700 "$t/g"; d=$t/r/packages/omamobile-sm8150-keyring; mkdir -p "$d"; k=$d/omamobile-sm8150
+g() { gpg --homedir "$t/g" -q --batch --pinentry-mode loopback --passphrase '' "$@"; }
+for n in one two three; do g --quick-gen-key $n ed25519 sign never 2>/dev/null; done
+mapfile -t f < <(g --with-colons --list-keys | awk -F: '$1 == "fpr" { print $10 }')
+files() { # the asc's and the ring's keys, in this order
+  : >"$t/r/omamobile-sm8150.asc"; g --export "$1" >"$t/r/omamobile-sm8150.asc"; for x in $2; do g --export "$x"; done >"$k.gpg"
+  echo "key $1" >"$t/r/README.md"; : >"$k-revoked"; : >"$k-trusted"; for x in $3; do echo "$x:4:" >>"$k-trusted"; done; }
+want() { local rc=0; out=$("$here/key-files" "$t/r" 2>&1) || rc=$?; if [[ $rc == "$1" && $out == *"$2"* ]]; then echo "ok - $3"; else echo "not ok - $3 (rc $rc): $out"; exit 1; fi; }
+files "${f[0]}" "${f[0]}" "${f[0]}"; want 0 agree "one key"
+files "${f[0]}" "${f[0]} ${f[1]}" "${f[0]} ${f[1]}"; want 0 agree "a second one that follows"
+files "${f[1]}" "${f[0]} ${f[1]}" "${f[0]} ${f[1]}"; want 1 "first keys differ" "the two in another order"
+files "${f[0]}" "${f[0]}" "${f[0]} ${f[1]}"; want 1 "not in the keyring file" "a trusted key that the keyring lacks"
+files "${f[0]}" "${f[0]} ${f[1]} ${f[2]}" "${f[0]} ${f[1]} ${f[2]}"; want 1 "3 trusted" "three"
+files "${f[0]}" "${f[0]} ${f[1]}" "${f[0]}"; echo "${f[1]}" >"$k-revoked"; want 0 agree "an old one in -revoked"
+echo "${f[1]}:4:" >"$k-revoked"; want 1 "bare fingerprint" "-revoked written like -trusted"
+printf %s "${f[1]}" >"$k-revoked"; want 1 "has no end" "-revoked without an end of line"
+echo "${f[0]}" >"$k-revoked"; want 1 "trusted and revoked" "trusted and revoked at once"
+echo x >"$t/r/README.md"; : >"$k-revoked"; want 1 README "a README that names another"

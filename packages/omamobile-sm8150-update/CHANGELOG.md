@@ -3,6 +3,11 @@
 What changes for someone using the phone, newest first. A version is what `pacman -Q` shows (without the
 final `-1`). Features raise the middle number, fixes the last.
 
+## 0.7.15 (unreleased)
+
+- Small updates no longer accept a signing key that was taken back or has ended, and the message says what that means.
+- Before an update the phone fetches the repository's current signing key, so one that was switched off for months still updates by itself.
+
 ## 0.7.14 (unreleased)
 
 - An update begun right after a start is no longer taken for one that a restart cut off, and undone. In the first two minutes it waits until the phone is up.

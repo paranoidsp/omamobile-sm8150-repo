@@ -1,0 +1,30 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# ci/key-files [FOLDER]: the files that name the repository's key agree. The first key of omamobile-sm8150.asc, of the keyring's
+# .gpg and of -trusted is the same one, and the README names it. While one key follows another a second may be trusted too; it
+# has to be in the .gpg, and nothing trusted may be in -revoked. Each line of -revoked is a bare fingerprint with an end of line:
+# pacman-key passes over anything else without a word.
+set -euo pipefail
+cd "${1:-$(dirname "$0")/..}"
+k=packages/omamobile-sm8150-keyring/omamobile-sm8150
+die() { echo "not ok - $*"; exit 1; }
+mains() { gpg --show-keys --with-colons "$1" 2>/dev/null | awk -F: '$1 == "pub" { p = 1 } $1 == "fpr" && p { print $10; p = 0 }'; }
+mapfile -t asc < <(mains omamobile-sm8150.asc)
+mapfile -t ring < <(mains "$k.gpg")
+mapfile -t trusted < <(cat "$k-trusted")
+((${#asc[@]} && ${#ring[@]} && ${#trusted[@]})) || die "a key file is empty"
+((${#trusted[@]} <= 2)) || die "${#trusted[@]} trusted keys: one, or two while one follows the other"
+for l in "${trusted[@]}"; do
+  [[ $l =~ ^[0-9A-F]{40}:4:$ ]] || die "-trusted: '$l' is not FINGERPRINT:4:"
+  [[ " ${ring[*]} " == *" ${l%%:*} "* ]] || die "${l%%:*} is trusted, but not in the keyring file"
+  ! grep -qF "${l%%:*}" "$k-revoked" || die "${l%%:*} is trusted and revoked"
+done
+if [[ -s $k-revoked ]]; then
+  ! grep -qvE '^[0-9A-F]{40}$' "$k-revoked" || die "-revoked: each line is a bare fingerprint"
+  [[ -z $(tail -c 1 "$k-revoked") ]] || die "-revoked: the last line has no end, so pacman-key would pass over it"
+fi
+a=${asc[0]}
+echo "asc $a / keyring ${ring[0]} / trusted ${trusted[*]}"
+[[ $a == "${ring[0]}" && $a == "${trusted[0]%%:*}" ]] || die "the first keys differ"
+grep -q "$a" README.md || die "the README doesn't name $a"
+echo "ok - the key files agree"
