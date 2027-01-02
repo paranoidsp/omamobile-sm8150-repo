@@ -26,6 +26,7 @@ First try once: hold **Power and Volume Up** for 15 seconds, then let the phone 
   | Fedora | `sudo dnf install android-tools python3 gnupg2 zstd` |
   | Arch | `sudo pacman -S android-tools android-udev python gnupg zstd` |
 
+- **A live system** (Linux started from a USB stick) keeps everything in memory and has little room; the repair needs about 250 MB. If the tool says the disk is full, run it as `./repair.py start-image --release v1.6.3 --out /tmp/repair-copy --cache /tmp/repair-cache` (a new `--out` folder each time), and don't shut the computer down until the phone works.
 - A phone battery that is not nearly empty. If the phone has been dark for long, charge it on a wall charger for 30 minutes first.
 
 Unplug other phones from the computer.
